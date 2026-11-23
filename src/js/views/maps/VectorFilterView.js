@@ -6,6 +6,20 @@ define([
   "text!templates/maps/vector-filter-panel.html",
   "views/searchSelect/SearchSelectView",
 ], (_, Backbone, Template, SearchSelect) => {
+  const CLASS_NAMES = {
+    attributeSelectClass: "layer-details--open",
+    selected: "list-item--selected",
+    filterPropertyDropdownContainer:
+      "filter-by-attribute__attributes-container",
+    valuesDropdownContainer: "filter-by-attribute__values-container",
+  };
+  const LABELS = {
+    property: "Select property",
+    propertyPlaceholder: "Property name",
+    values: "Select value(s)",
+    valuesPlaceholder: "Values",
+  };
+
   /**
    * @class VectorFilterView
    * @classdesc VectorFilterView is a shared component for visualizing data
@@ -44,185 +58,116 @@ define([
        * view.
        * @type {object}
        */
-      classes: {
-        attributeSelectClass: "layer-details--open",
-        selected: "list-item--selected",
-        filterPropertyDropdownContainer:
-          "filter-by-attribute__attributes-container",
-        valuesDropdownContainer: "filter-by-attribute__values-container",
-      },
+      classes: CLASS_NAMES,
 
-      /** Listen for changes to the first filter's selected values */
+      /** Start with the first filter in the layer config */
       initialize() {
         this.filters = this.model?.get("filters");
         this.filterModel = this.filters?.at(0);
-
-        // The legend can change the selected values too.
-        this.listenTo(
-          this.filterModel,
-          "change:values",
-          this.renderValueSelect,
-        );
       },
 
-      /**
-       * Renders this view
-       * @returns {VectorFilterView} This view
-       */
+      /** @inheritdoc */
       render() {
-        // Exit early if there's no filter model
+        this.onClose();
         if (!this.filterModel) {
           this.$el.empty();
           return this;
         }
 
-        // Clear the old dropdowns' jQuery data and event handlers on re-render.
         this.$el.html(this.template({}));
-
-        // Add filter properties dropdown (to select the attribute/property to
-        // filter on)
         this.renderPropertySelect();
-
-        // Add filter property values dropdown (to select specific values for
-        // the chosen attribute/property)
-        this.renderValueSelect();
-
+        this.showFilter(this.filterModel);
         return this;
       },
 
       /** Show the layer's filterable properties in the dropdown */
       renderPropertySelect() {
-        const filterPropertyOptions = this.filters.models.map((filterModel) => {
-          const propertyName = filterModel.get("property");
-          return { label: propertyName, value: propertyName };
-        });
-
-        const filterProperty = this.filterModel.get("property");
-
-        // Initialize the property selection dropdown using SearchSelect
+        const options = this.filters.pluck("property").map((property) => ({
+          label: property,
+          value: property,
+        }));
+        const property = this.filterModel.get("property");
         this.propertySelect = new SearchSelect({
-          options: filterPropertyOptions,
-          allowMulti: false, // Allow only a single attribute to be selected at a time
-          inputLabel: "Select property",
-          placeholderText: "Property name",
+          options,
+          allowMulti: false,
+          inputLabel: LABELS.property,
+          placeholderText: LABELS.propertyPlaceholder,
           clearable: false,
-          //  TODO: after a filter model is created is should not be part of
-          //  subsequent filter models This needs to be part of a parent
-          //  VectorFiltersView
-          selected: filterProperty ? [filterProperty] : [],
-          // disabled: true, // Can be enabled later when multiple properties
-          // are supported
+          selected: property ? [property] : [],
         });
 
-        // Append the dropdown to the DOM and render it
-        const propertySelectContainer = this.el.querySelector(
+        const container = this.el.querySelector(
           `.${this.classes.filterPropertyDropdownContainer}`,
         );
-        propertySelectContainer?.append(this.propertySelect.el);
+        container.append(this.propertySelect.el);
         this.propertySelect.render();
 
-        // Listen for changes to the selected property and update the value
-        // selector accordingly
-        this.stopListening(this.propertySelect.model, "change:selected");
         this.listenTo(
           this.propertySelect.model,
           "change:selected",
-          (_model, propertySelection) => {
-            this.handlePropertyChange(propertySelection);
+          (_model, [selectedProperty]) => {
+            const filter = this.filters.findWhere({
+              property: selectedProperty,
+            });
+            if (filter && filter !== this.filterModel) this.showFilter(filter);
           },
         );
       },
 
       /**
-       * Updates the property values dropdown for the selected filter property
-       * @param {string[]} selectedFilterProperty The property selected in the
-       * filter property dropdown in an array format
+       * Bind the value selector to the chosen property's filter.
+       * @param {VectorFilter} filter The filter to edit
+       * @since 0.0.0
        */
-      handlePropertyChange(selectedFilterProperty) {
-        const selectedProperty = selectedFilterProperty?.[0];
-        let allValues = this.filterModel.get("allValues") || [];
-        let selectedValues = [];
-        this.filters.models.forEach((filterModel) => {
-          if (
-            filterModel !== this.filterModel &&
-            filterModel.get("property") === selectedProperty
-          ) {
-            allValues = filterModel.get("allValues") || [];
-            selectedValues = filterModel.get("values") || [];
-          }
+      showFilter(filter) {
+        this.stopListening(this.filterModel);
+        this.filterModel = filter;
+        this.renderValueSelect();
+        this.listenTo(filter, "change:allValues", this.renderValueSelect);
+        this.listenTo(filter, "change:values", (_filter, values) => {
+          // For dropdown edits the selection already matches, so Backbone
+          // skips the change:selected event.
+          this.valuesSelect.model.set("selected", values || [], {
+            fromFilter: true,
+          });
         });
-
-        this.filterModel.set({
-          property: selectedProperty,
-          allValues,
-          values: selectedValues,
-        });
-
-        this.render();
       },
 
-      /** Show the available and selected values for the current property */
+      /** Show the values for the selected property */
       renderValueSelect() {
-        const propertyAllValues = this.filterModel.get("allValues");
-        const propertyAllValuesOptions = Array.isArray(propertyAllValues)
-          ? propertyAllValues.map((value) => ({ label: value, value }))
-          : [];
-        const selectedValues = [...(this.filterModel.get("values") || [])];
-
-        const valuesSelectContainer = this.el.querySelector(
+        this.removeSelect(this.valuesSelect);
+        const allValues = this.filterModel.get("allValues");
+        this.valuesSelect = new SearchSelect({
+          options: Array.isArray(allValues)
+            ? allValues.map((value) => ({ label: value, value }))
+            : [],
+          selected: this.filterModel.get("values") || [],
+          placeholderText: LABELS.valuesPlaceholder,
+          inputLabel: LABELS.values,
+          showSelectionCount: true,
+        });
+        const container = this.el.querySelector(
           `.${this.classes.valuesDropdownContainer}`,
         );
-
-        if (!this.valuesSelect) {
-          const filterValuesSelect = new SearchSelect({
-            options: propertyAllValuesOptions,
-            placeholderText: "Values",
-            inputLabel: "Select value(s)",
-            allowMulti: true,
-            allowAdditions: false,
-            separatorTextOptions: false,
-            selected: selectedValues,
-          });
-
-          valuesSelectContainer.append(filterValuesSelect.el);
-          filterValuesSelect.render();
-
-          this.valuesSelect = filterValuesSelect;
-
-          // Listen for changes Call the function to update layer visibility
-          // based on filter values set on the filter model
-          this.stopListening(this.valuesSelect.model, "change:selected");
-          this.listenTo(
-            this.valuesSelect.model,
-            "change:selected",
-            (_model, valuesSelected) => {
-              this.handleValueChange(valuesSelected);
-            },
-          );
-        } else {
-          // Update dropdown values later when the visibility of the layer is
-          // toggled on and off. The dropdown elements already exist at this
-          // stage.
-          this.valuesSelect.updateOptions(propertyAllValuesOptions);
-          // A refresh mirrors the filter and must preserve layer visibility.
-          this.valuesSelect.model.setSelected(selectedValues, { silent: true });
-
-          if (!valuesSelectContainer.contains(this.valuesSelect.el)) {
-            valuesSelectContainer.append(this.valuesSelect.el);
-          }
-          this.valuesSelect.render();
-        }
+        container.append(this.valuesSelect.el);
+        this.valuesSelect.render();
+        this.listenTo(
+          this.valuesSelect.model,
+          "change:selected",
+          (_model, selected, { fromFilter }) => {
+            if (fromFilter) this.valuesSelect.showSelected();
+            else this.handleValueChange(selected);
+          },
+        );
       },
 
       /**
        * Set the filter values. Show the layer when any values are selected and
        * hide it when the selection is cleared.
-       * @param {string[]} selectedValues The value dropdown selection
+       * @param {string[]|number[]} selectedValues Values selected in the dropdown
        */
       handleValueChange(selectedValues) {
-        const filterValues = (selectedValues || []).filter(
-          (value) => value !== "",
-        );
+        const filterValues = selectedValues.filter((value) => value !== "");
 
         // Empty filters match every feature, so hide the layer before clearing.
         if (!filterValues.length && this.model.isVisible()) {
@@ -236,12 +181,37 @@ define([
       },
 
       /**
-       * Stop listening to the filter and dropdowns when the panel closes or
-       * switches to another layer.
+       * Destroy the dropdown and remove its view.
+       * @param {SearchSelectView|null} [select] The dropdown to remove
+       * @since 0.0.0
+       */
+      removeSelect(select) {
+        if (!select) return;
+        this.stopListening(select.model);
+        select.$selectUI.dropdown("destroy");
+        select.remove();
+      },
+
+      /**
+       * Remove both dropdowns and stop listening to the filter.
        * @since 0.0.0
        */
       onClose() {
+        this.removeSelect(this.propertySelect);
+        this.removeSelect(this.valuesSelect);
+        this.propertySelect = null;
+        this.valuesSelect = null;
         this.stopListening();
+      },
+
+      /**
+       * Remove the dropdowns and the filter view.
+       * @returns {VectorFilterView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.onClose();
+        return Backbone.View.prototype.remove.call(this);
       },
     },
   );
