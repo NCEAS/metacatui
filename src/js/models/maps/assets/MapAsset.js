@@ -452,6 +452,10 @@ define([
           }
         }
 
+        // Use on() so stopListening() leaves the error listener in place.
+        this.on("change:status", (_model, status) => {
+          if (status === "error") this.handleError();
+        });
         this.setListeners();
       },
 
@@ -562,15 +566,6 @@ define([
        * @since 2.27.0
        */
       setListeners() {
-        // Listen for changes to the status
-        this.stopListening(this, "change:status");
-        this.listenTo(this, "change:status", () => {
-          const status = this.get("status");
-          if (status === "error") {
-            this.handleError();
-          }
-        });
-
         if (this.get("status") === "error") return;
 
         // Listen for changes to the cesiumOptions object

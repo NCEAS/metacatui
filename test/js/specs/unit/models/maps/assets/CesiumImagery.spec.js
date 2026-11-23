@@ -70,6 +70,63 @@ define([
     });
   });
 
+  describe("CesiumImagery provider errors", () => {
+    const state = cleanState(() => {
+      const sandbox = sinon.createSandbox();
+      const providerReady = Cesium.when.defer();
+      sandbox.stub(CesiumImagery.prototype, "getThumbnail");
+      sandbox
+        .stub(Cesium, PROVIDER_TYPES.WMTS)
+        .returns({ readyPromise: providerReady.promise });
+      const model = new CesiumImagery({
+        type: PROVIDER_TYPES.WMTS,
+        visible: true,
+      });
+      return { sandbox, providerReady, model };
+    }, beforeEach);
+
+    afterEach(() => {
+      state.model.stopListening();
+      state.sandbox.restore();
+    });
+
+    const cases = [
+      {
+        name: "hides a visible layer when its provider fails and shows it on recovery",
+        visibleBeforeError: true,
+      },
+      {
+        name: "keeps a layer hidden on recovery if it was hidden before its provider failed",
+        visibleBeforeError: false,
+      },
+    ];
+
+    cases.forEach(({ name, visibleBeforeError }) => {
+      it(name, async () => {
+        const { model, providerReady } = state;
+        expect(model.get("status")).to.equal("loading");
+        const ready = model.whenReady();
+        model.set("visible", visibleBeforeError);
+
+        const failed = new Promise((resolve) => {
+          model.once("change:status", resolve);
+        });
+        providerReady.reject({ statusCode: 404 });
+        await failed;
+
+        expect(model.get("status")).to.equal("error");
+        expect(model.get("statusDetails")).to.equal(
+          "The resource was not found (error code 404).",
+        );
+        expect(model.get("visible")).to.equal(false);
+
+        model.setReady();
+        await ready;
+        expect(model.get("visible")).to.equal(visibleBeforeError);
+      });
+    });
+  });
+
   describe("CesiumImagery source shortcuts", () => {
     const state = cleanState(() => {
       const sandbox = sinon.createSandbox();
