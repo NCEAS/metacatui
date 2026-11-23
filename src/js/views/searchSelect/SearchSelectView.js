@@ -67,6 +67,8 @@ define([
   // The delimiter used to separate values in the dropdown
   const DELIMITER = ";";
 
+  const selectionCountText = (count, total) => `${count} of ${total} selected`;
+
   /**
    * @class SearchSelectView
    * @classdesc A select interface that allows the user to search from within
@@ -93,6 +95,13 @@ define([
        * @since 2.31.0
        */
       ModelType: SearchSelect,
+
+      /**
+       * Show a count in the field and keep selected options in the menu.
+       * @type {boolean}
+       * @since 0.0.0
+       */
+      showSelectionCount: false,
 
       /**
        * Options and selected values for the search select interface show a
@@ -218,12 +227,16 @@ define([
           allowAdditions: view.model.get("allowAdditions"),
           hideAdditions: false,
           allowReselection: true,
+          useLabels: !view.showSelectionCount,
           onChange() {
             if (view.enabled) {
               // Update the model with the selected values
               const selected = view.$selectUI.dropdown("get values");
-              view.model.setSelected(selected);
+              view.model.setSelected(
+                view.showSelectionCount && selected === "" ? [] : selected,
+              );
             }
+            if (view.showSelectionCount) return;
             // ensure the DOM is updated before modifying the elements
             requestAnimationFrame(() => {
               view.addTooltipsToSelectionEls();
@@ -261,22 +274,26 @@ define([
        * @since 2.31.0
        */
       showSelected(silent = false) {
-        const enabledBefore = this.enabled;
-        this.inactivate();
-
         const selected = this.model.get("selected");
-        // Add one at a time so that labels appear in the correct order
-        selected.forEach((s) => {
-          this.$selectUI.dropdown("set selected", s);
-        });
-
-        if (!silent) {
-          // trigger once to ensure the model is updated
-          this.$selectUI.dropdown("set selected", selected);
-        }
-
-        if (enabledBefore) {
-          this.enable();
+        const enabledBefore = this.enabled;
+        this.enabled = false;
+        try {
+          if (this.showSelectionCount) {
+            const total = this.model.get("options").length;
+            this.$selectUI.dropdown("setting", {
+              message: { count: selectionCountText("{count}", total) },
+              placeholder: selectionCountText(0, total),
+            });
+            this.$selectUI.dropdown("set exactly", selected);
+          } else {
+            // Add one at a time so that labels appear in the correct order.
+            selected.forEach((value) => {
+              this.$selectUI.dropdown("set selected", value);
+            });
+            if (!silent) this.$selectUI.dropdown("set selected", selected);
+          }
+        } finally {
+          this.enabled = enabledBefore;
         }
       },
 
