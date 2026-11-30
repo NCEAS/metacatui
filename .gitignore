@@ -21,6 +21,7 @@ node_modules
 src/config/dev
 docs/_site
 docs/vendor
+docs/MapExport.MD
 *.code-workspace
 
 
