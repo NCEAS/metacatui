@@ -34,7 +34,17 @@ define([
     EXPORT_RESOLUTION_MULTIPLIER,
     EXPORT_MAX_RETRIES,
     EXPORT_RETRY_FACTOR,
+    EXPORT_LOGO_PATH,
   } = constants;
+
+  /** @returns {Promise<HTMLImageElement|null>} The logo, or null if it fails to load. */
+  const loadLogo = () =>
+    new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => resolve(null);
+      image.src = `${MetacatUI.root}${EXPORT_LOGO_PATH}`;
+    });
 
   const toBlob = (canvas) =>
     new Promise((resolve) => {
@@ -173,11 +183,13 @@ define([
       document.createElement("canvas").getContext("2d"),
       FONT_FAMILY,
     );
+    const logo = await loadLogo();
     const layout = ExportLayout.compute({
       frame: { width: frame.width, height: frame.height },
       entries,
       citations,
       measure,
+      logo,
     });
 
     const container = {

@@ -31,7 +31,7 @@ An **Export Map** link appears in the map toolbar, below **Download**. Clicking 
 - The on-screen legend, the feature info box and the layer details box are hidden, because the export has its own legend and these would cover the frame. Features on the map cannot be hovered, clicked or selected: the cursor does not change to a pointer, clicking does nothing, and the URL's feature selection is not changed. An existing selection is kept, and it is shown again when export mode ends.
 - The Export panel shows the output size in pixels, and notices such as "N layers did not fit in the legend", "the scale bar will be left out" or "the resolution will be reduced to fit within this device's memory limits".
 
-**Save PNG** produces a file named `map-export-YYYYMMDD-HHMMSS.png`. The image is the frame rendered at up to 2× the on-screen resolution. Its legend, scale bar and north arrow sit on the map. Below the map there is a white band for any legend entries that did not fit, and a band of data citations.
+**Save PNG** produces a file named `map-export-YYYYMMDD-HHMMSS.png`. The image is the frame rendered at up to 2× the on-screen resolution. Its legend, scale bar and north arrow sit on the map. Below the map there is a white band for any legend entries that did not fit, and a band of data citations. The citations band always ends with a Permafrost Discovery Gateway attribution on its own line below the last citation, and the PDG logo at its bottom right. The band is shown even when the map has no citations (the "DATA CITATIONS" header is then omitted).
 
 Export mode ends only through:
 
@@ -126,7 +126,7 @@ The rules are:
 | [src/js/views/maps/export/MapExportController.js](../src/js/views/maps/export/MapExportController.js) | The state machine that runs the tool |
 | [src/js/views/maps/export/ExportPanelView.js](../src/js/views/maps/export/ExportPanelView.js) | The docked panel (template inlined as a string) |
 | [src/js/views/maps/export/ExportOverlayView.js](../src/js/views/maps/export/ExportOverlayView.js) | The frame outline, the live preview canvas and the "Preparing export" mask |
-| [src/js/views/maps/export/constants.js](../src/js/views/maps/export/constants.js) | Limits, timeouts and the `STYLE` object that all painters and layouts share |
+| [src/js/views/maps/export/constants.js](../src/js/views/maps/export/constants.js) | Limits, timeouts and the `STYLE` object that all painters and layouts share. `EXPORT_ATTRIBUTION` (the attribution text) and `EXPORT_LOGO_PATH` (the logo, relative to the MetacatUI root; `src/img/pdg-logo.png`) are the constants to change to customize the citations band, along with `STYLE.citations.logoHeight` |
 | [src/js/views/maps/export/canvas/MapExporter.js](../src/js/views/maps/export/canvas/MapExporter.js) | Captures the scene and composes the PNG |
 | `canvas/layout/FrameLayout.js` | Frame rectangle, resolution scale and crop |
 | `canvas/layout/LegendLayout.js` | Measures legend entries and packs them into columns |
@@ -260,13 +260,13 @@ All layout code is pure maths. Text is measured through an injected `measure(tex
 
 - **FrameLayout**: `computeFrameRect`, `computeResolutionScale`, `computeCrop`.
 - **LegendLayout**: `measureEntry`, `packBlocks`, `layoutLegend`. The legend fills at most half the frame's width and height. It first tries the normal spacing at the full font, then tight spacing while shrinking the font from 13 px to 10 px. Entries that still do not fit are returned as `overflow`. In `band` mode there is no height limit and entries are balanced across columns.
-- **CitationsLayout**: `layoutCitations`, wrapped to the frame width.
+- **CitationsLayout**: `layoutCitations` wraps the citations, then the attribution (after a small gap), to the frame width less the logo's width. The logo is sized from `STYLE.citations.logoHeight` and its aspect ratio, and the band is at least as tall as the logo plus padding. It returns null only when there is no citation, attribution or logo.
 - **PlacementLayout**: `placeControls` places the scale bar and north arrow together, since the arrangement depends on room left by the legend. In order of preference the arrangements are `row` (bar, units and arrow side by side), `labelAbove` (units above the bar, arrow beside it) and `stacked` (arrow above the bar).
 - **ExportLayout**: `compute` combines the legend (bottom left of the frame), the overflow band and the citations band, and reports `overflowCount` and `extraHeight`.
 
 ### Painters
 
-Canvas 2D painters that draw in CSS pixels. The caller sets the context transform to scale the drawing, which is how one painter serves both the live preview (device pixel ratio) and the export (up to 2×). `FramePainter.paintFrame` is the single entry point that draws the legend, scale bar and north arrow; `CitationsPainter` draws the bands below the frame.
+Canvas 2D painters that draw in CSS pixels. The caller sets the context transform to scale the drawing, which is how one painter serves both the live preview (device pixel ratio) and the export (up to 2×). `FramePainter.paintFrame` is the single entry point that draws the legend, scale bar and north arrow; `CitationsPainter` draws the bands below the frame, including the logo at the bottom right of the citations band.
 
 ### Model readers
 
@@ -290,17 +290,18 @@ Canvas 2D painters that draw in CSS pixels. The caller sets the context transfor
 ```
 +--------------------------------------+
 | map (cropped frame)                  |
-|   legend (bottom left)               |
-|            scale bar + north arrow   |
-|            (bottom right)            |
+|                                      |
+| legend       scale bar + north arrow |
+| (bottom left)         (bottom right) |
 +--------------------------------------+
 | Legend (continued)  - overflow band  |
 +--------------------------------------+
 | DATA CITATIONS      - sources band   |
+| PDG attribution text         [logo]  |
 +--------------------------------------+
 ```
 
-The bands have a white background. Their heights are part of the output size shown in the panel.
+The bands have a white background. Their heights are part of the output size shown in the panel. The logo is loaded by `MapExporter` before the layout is computed; if it fails to load, the export continues without it.
 
 **Scale bar and north arrow.** The scale comes from the camera at a point three quarters across and at the bottom of the frame. If the ground cannot be picked there (for example the frame shows space), the scale bar is left out and the panel says so. The north arrow rotates with the camera heading.
 

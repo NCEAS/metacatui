@@ -27,12 +27,20 @@ define([
    * @param {LegendEntry[]} options.entries The legend entries.
    * @param {string[]} options.citations One string per source.
    * @param {Function} options.measure The `measure` function.
+   * @param {HTMLImageElement} [options.logo] The loaded logo, if any.
    * @param {object} [options.style] The style.
    * @returns {object} The layout: `legend` (in the frame, or null),
    * `overflowBand` and `citationsBand` (below the frame, or null),
    * `extraHeight` (the height of the bands) and `overflowCount`.
    */
-  function compute({ frame, entries, citations, measure, style = STYLE }) {
+  function compute({
+    frame,
+    entries,
+    citations,
+    measure,
+    logo = null,
+    style = STYLE,
+  }) {
     const { margin } = style;
     const maxWidth = Math.max(
       0,
@@ -92,6 +100,7 @@ define([
       width: frame.width,
       style,
       measure,
+      logo,
     });
     const citationsBand = citationsLayout
       ? {

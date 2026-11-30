@@ -50,16 +50,35 @@ define([
     ctx.fillRect(0, band.y, width, band.height);
     ctx.fillStyle = C.color;
     ctx.textBaseline = "top";
-    ctx.font = `bold ${layout.fontPx}px ${FONT_FAMILY}`;
-    ctx.fillText(layout.title, layout.padding, band.y + layout.padding);
     ctx.font = `${layout.fontPx}px ${FONT_FAMILY}`;
+    if (layout.title) {
+      ctx.font = `bold ${layout.fontPx}px ${FONT_FAMILY}`;
+      ctx.fillText(layout.title, layout.padding, band.y + layout.titleY);
+      ctx.font = `${layout.fontPx}px ${FONT_FAMILY}`;
+    }
     layout.lines.forEach((line, i) => {
       ctx.fillText(
         line,
         layout.padding,
-        band.y + layout.padding + (i + 1) * layout.lineHeight,
+        band.y + layout.linesY + i * layout.lineHeight,
       );
     });
+    layout.attributionLines.forEach((line, i) => {
+      ctx.fillText(
+        line,
+        layout.padding,
+        band.y + layout.attributionY + i * layout.lineHeight,
+      );
+    });
+    if (layout.logo) {
+      ctx.drawImage(
+        layout.logo.image,
+        width - layout.padding - layout.logo.width,
+        band.y + band.height - layout.padding - layout.logo.height,
+        layout.logo.width,
+        layout.logo.height,
+      );
+    }
     ctx.restore();
   }
 

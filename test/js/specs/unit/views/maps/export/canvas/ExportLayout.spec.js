@@ -143,8 +143,9 @@ define([
         );
         expect(layout.overflowCount).to.equal(0);
         expect(layout.overflowBand).to.equal(null);
-        expect(layout.citationsBand).to.equal(null);
-        expect(layout.extraHeight).to.equal(0);
+        expect(layout.citationsBand).to.not.equal(null);
+        expect(layout.citationsBand.layout.title).to.equal(null);
+        expect(layout.extraHeight).to.equal(layout.citationsBand.height);
       });
 
       it("has no legend when there are no entries", () => {
@@ -167,7 +168,9 @@ define([
         });
         expect(layout.overflowCount).to.be.above(0);
         expect(layout.overflowBand).to.not.equal(null);
-        expect(layout.extraHeight).to.equal(layout.overflowBand.height);
+        expect(layout.extraHeight).to.equal(
+          layout.overflowBand.height + layout.citationsBand.height,
+        );
         expect(layout.legend.layout.height).to.be.at.most(250);
       });
 
@@ -180,7 +183,30 @@ define([
         });
         expect(layout.citationsBand).to.not.equal(null);
         expect(layout.citationsBand.y).to.equal(frame.height);
+        expect(layout.citationsBand.layout.title).to.equal("DATA CITATIONS");
+        const { layout: c } = layout.citationsBand;
+        expect(c.attributionLines.length).to.be.above(0);
+        expect(c.attributionY).to.be.at.least(
+          c.linesY + c.lines.length * c.lineHeight,
+        );
         expect(layout.extraHeight).to.equal(layout.citationsBand.height);
+      });
+
+      it("reserves room for the logo at the bottom right", () => {
+        const logo = { naturalWidth: 200, naturalHeight: 100 };
+        const layout = ExportLayout.compute({
+          frame,
+          entries: [],
+          citations: [],
+          measure,
+          logo,
+        });
+        const { layout: c } = layout.citationsBand;
+        expect(c.logo.image).to.equal(logo);
+        expect(c.logo.width).to.equal(c.logo.height * 2);
+        expect(layout.citationsBand.height).to.be.at.least(
+          c.logo.height + 2 * c.padding,
+        );
       });
     });
 

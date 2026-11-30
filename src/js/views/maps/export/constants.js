@@ -31,6 +31,12 @@ define([], () => {
   const LEGEND_MAX_WIDTH_FRACTION = 0.5;
   const LEGEND_MIN_FONT_PX = 10;
 
+  /** Shown below the data citations on every export. */
+  const EXPORT_ATTRIBUTION =
+    "This map was generated in the Arctic Data Center's Permafrost Discovery Gateway: https://arcticdata.io/catalog/portals/permafrost";
+  /** Logo drawn at the bottom right of the citations band, under the MetacatUI root. */
+  const EXPORT_LOGO_PATH = "/img/pdg-logo.png";
+
   const EXPORT_BACKGROUND_COLOR = "#ffffff";
   /** Gap (CSS px) between the sidebar/edges and the frame. */
   const EXPORT_FRAME_INSET = 12;
@@ -83,6 +89,11 @@ define([], () => {
       background: "#ffffff",
       color: "#000000",
       title: "DATA CITATIONS",
+      attribution: EXPORT_ATTRIBUTION,
+      // Space (CSS px) between the last citation and the attribution.
+      attributionGap: 8,
+      // Height (CSS px) of the logo; the width follows its aspect ratio.
+      logoHeight: 48,
     },
     legendBand: {
       padding: 12,
@@ -104,6 +115,8 @@ define([], () => {
     EXPORT_HEADING_RAD_PER_PX,
     EXPORT_RETRY_FACTOR,
     EXPORT_FRAME_INSET,
+    EXPORT_ATTRIBUTION,
+    EXPORT_LOGO_PATH,
     EXPORT_MAX_RETRIES,
     EXPORT_BACKGROUND_COLOR,
     LEGEND_MAX_HEIGHT_FRACTION,
