@@ -652,6 +652,10 @@ define([
         sectionEl.linkEl.classList.remove(this.classes.linkPinned);
         this.inactivateSection(sectionEl);
         this.refreshDisabledLinks();
+        // Don't leave an empty toolbar open.
+        if (!this.sectionElements.some((section) => section.isActive)) {
+          this.close();
+        }
         this.trigger("toolbar:sectionReleased", key);
       },
 

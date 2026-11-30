@@ -717,6 +717,10 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   flex: 0 0 auto;
   min-height: 0;
   overflow: visible;
+  /* Keep docked panels below sections that come after them in the DOM (e.g. Help). */
+  order: 1;
+  /* Stay at the bottom even when no other section is showing. */
+  margin-top: auto;
 }
 
 .toolbar__link {

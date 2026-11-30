@@ -119,6 +119,20 @@ define([
         expect(toolbar.getSectionByKey("export").isActive).to.be.false;
       });
 
+      it("closes the toolbar when the released section was the only one showing", () => {
+        toolbar.getSectionByKey("export").linkEl.click();
+        toolbar.handleLinkClick(toolbar.getSectionByKey("layers"));
+        toolbar.releaseSection("export");
+        expect(toolbar.isOpen).to.be.false;
+      });
+
+      it("keeps the toolbar open when releasing leaves another section showing", () => {
+        toolbar.getSectionByKey("export").linkEl.click();
+        toolbar.releaseSection("export");
+        expect(toolbar.getSectionByKey("layers").isActive).to.be.true;
+        expect(toolbar.isOpen).to.be.true;
+      });
+
       it("disables the download link while a section is pinned", () => {
         const { linkEl } = toolbar.getSectionByKey("download");
         toolbar.pinSection("export");
