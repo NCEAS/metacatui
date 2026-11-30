@@ -16,6 +16,7 @@ src/js/themes/esa
 src/js/themes/goa
 src/js/themes/fwc
 src/js/themes/sdr
+src/js/themes/demo
 
 node_modules
 src/config/dev
