@@ -272,6 +272,21 @@ define([
         expect(scene.debugShowFramesPerSecond).to.equal(true);
       });
 
+      it("guardRenderLoop restarts a render loop stopped by an error", () => {
+        const scene = makeScene();
+        const widget = { useDefaultRenderLoop: true, _showRenderLoopErrors: true };
+        state.view.scene = scene;
+        state.view.widget = widget;
+
+        const restore = state.view.guardRenderLoop();
+        expect(widget._showRenderLoopErrors).to.equal(false);
+        widget.useDefaultRenderLoop = false;
+        restore();
+
+        expect(widget.useDefaultRenderLoop).to.equal(true);
+        expect(widget._showRenderLoopErrors).to.equal(true);
+      });
+
       it("counts visible layers that have not been added to the scene yet", () => {
         state.view.scene = makeScene();
         state.view.updateAllDataSources = () => true;

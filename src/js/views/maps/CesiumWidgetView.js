@@ -2372,6 +2372,7 @@ define([
             frames += 1;
           });
           let timer = null;
+          let removeRenderError = () => {};
 
           const finish = (settle, value) => {
             if (done) return;
@@ -2379,8 +2380,17 @@ define([
             clearInterval(timer);
             removeProgress();
             removeRender();
+            removeRenderError();
             settle(value);
           };
+
+          // Cesium stops its render loop on an error, so waiting longer is futile.
+          removeRenderError = scene.renderError.addEventListener((_scene, error) => {
+            finish(
+              reject,
+              error instanceof Error ? error : new Error(String(error)),
+            );
+          });
 
           const check = () => {
             if (view.isClosed) {
@@ -2482,6 +2492,31 @@ define([
       },
 
       /**
+       * Saves the render loop settings and hides Cesium's error panel, so that
+       * a render error during an export does not leave the map stopped.
+       * @returns {function(): void} A function that restores the settings and
+       * restarts the render loop if an error stopped it.
+       * @since 2.41.0
+       */
+      guardRenderLoop() {
+        const { scene, widget } = this;
+        const saved = {
+          rethrow: scene.rethrowRenderErrors,
+          loop: widget.useDefaultRenderLoop,
+          panel: widget._showRenderLoopErrors,
+        };
+        // Cesium shows an error panel and stops the render loop on an error.
+        // The panel flag is private; the widget has no public accessor.
+        widget._showRenderLoopErrors = false;
+        return () => {
+          scene.rethrowRenderErrors = saved.rethrow;
+          widget._showRenderLoopErrors = saved.panel;
+          widget.useDefaultRenderLoop = saved.loop;
+          scene.requestRender();
+        };
+      },
+
+      /**
        * Renders one frame and immediately passes the canvas to a callback.
        * The canvas does not preserve its drawing buffer, so the callback must
        * copy what it needs (e.g. with `drawImage`) synchronously.
@@ -2492,28 +2527,18 @@ define([
       renderTo(draw) {
         const { scene, widget } = this;
         const restore = this.applyCleanScene();
-        const saved = {
-          rethrow: scene.rethrowRenderErrors,
-          loop: widget.useDefaultRenderLoop,
-          panel: widget._showRenderLoopErrors,
-        };
+        const restoreRenderLoop = this.guardRenderLoop();
         // By default Cesium swallows render errors, which would give a blank
-        // image, and stops the widget's render loop and shows an error panel.
-        // The panel flag is private; the widget has no public accessor.
+        // image.
         scene.rethrowRenderErrors = true;
-        widget._showRenderLoopErrors = false;
         try {
           widget.resize();
           scene.requestRender();
           widget.render();
           draw(scene.canvas);
         } finally {
-          scene.rethrowRenderErrors = saved.rethrow;
-          widget._showRenderLoopErrors = saved.panel;
-          // Restarts the render loop if the error stopped it.
-          widget.useDefaultRenderLoop = saved.loop;
           restore();
-          scene.requestRender();
+          restoreRenderLoop();
         }
       },
 

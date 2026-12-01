@@ -36,11 +36,13 @@ define([
       scene: {
         canvas,
         postRender: { addEventListener: () => () => {} },
+        renderError: { addEventListener: () => () => {} },
         requestRender: sinon.spy(),
       },
       enterTopDownMode: sinon.spy(),
       exitTopDownMode: sinon.spy(),
       setCameraInputsEnabled: sinon.spy(),
+      guardRenderLoop: () => () => {},
       getPixelRatio: () => 1,
       getRenderLimits: () => ({}),
       getExportViewInfo: () => ({ metersPerPixel: 10, northRotation: 0 }),
@@ -618,6 +620,33 @@ define([
         expect(order).to.deep.equal(["settled", "content", "settled", "content"]);
         expect(result.blob).to.be.instanceof(Blob);
         expect(result.height).to.be.above(result.width * 0.6);
+      });
+
+      it("restores the render loop settings after a failed attempt", async () => {
+        const widget = makeWidget();
+        const restore = sinon.spy();
+        widget.guardRenderLoop = sinon.stub().returns(restore);
+        widget.whenSceneSettled = async () => {
+          throw new Error("render failed");
+        };
+        widget.setResolutionScale = sinon.spy();
+
+        let error = null;
+        try {
+          await MapExporter.exportMap({
+            widget,
+            frame: { left: 0, top: 0, width: 500, height: 300 },
+            entries: [],
+            citations: [],
+            logo: null,
+          });
+        } catch (e) {
+          error = e;
+        }
+
+        expect(error.message).to.equal("render failed");
+        expect(widget.guardRenderLoop.callCount).to.equal(restore.callCount);
+        expect(restore.callCount).to.be.above(0);
       });
     });
   });

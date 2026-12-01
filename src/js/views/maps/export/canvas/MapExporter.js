@@ -179,7 +179,8 @@ define([
    * Exports the map as a PNG. The scene is rendered at up to
    * `EXPORT_RESOLUTION_MULTIPLIER` times its on-screen resolution, less if
    * the GPU or memory limits require. If rendering fails, it is retried at a
-   * lower resolution. The widget's resolution is always restored.
+   * lower resolution. The widget's resolution and render loop settings are
+   * always restored.
    * @param {object} options Options.
    * @param {CesiumWidgetView} options.widget The map widget.
    * @param {object} options.frame The frame (`left`, `top`, `width` and
@@ -213,6 +214,7 @@ define([
     let lastError = null;
     for (let attempt = 0; attempt <= EXPORT_MAX_RETRIES; attempt += 1) {
       let scale = multiplier;
+      const restoreRenderLoop = widget.guardRenderLoop();
       try {
         // eslint-disable-next-line no-await-in-loop
         const result = await captureOnce(opts, multiplier, measure, logo, (s) => {
@@ -225,6 +227,7 @@ define([
         multiplier = scale * EXPORT_RETRY_FACTOR;
       } finally {
         widget.setResolutionScale(1);
+        restoreRenderLoop();
       }
     }
     throw lastError;
