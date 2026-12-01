@@ -325,14 +325,34 @@ define([
         state.view.model.set(
           "layers",
           new MapAssets([
-            { visible: true, opacity: 1, status: "error" },
-            { visible: false, opacity: 1, status: "error" },
+            { visible: true, opacity: 1, status: "loading" },
+            { visible: false, opacity: 1, status: "loading" },
             { visible: true, opacity: 1, status: "ready" },
           ]),
         );
+        // A failed asset is hidden by the model.
+        state.view.model.getAllLayers().forEach((layer) => {
+          if (layer.get("status") === "loading") layer.set("status", "error");
+        });
 
         expect(state.view.getFailedLayers()).to.have.lengthOf(1);
         expect(state.view.getUnsettledCount()).to.equal(0);
+      });
+
+      it("counts a visible terrain that is still loading, and reports one that failed", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        const terrain = new MapAssets([
+          { visible: true, opacity: 1, status: "loading" },
+          { visible: true, opacity: 1, status: "loading" },
+        ]);
+        state.view.model.set("layers", new MapAssets([]));
+        state.view.model.set("terrains", terrain);
+
+        expect(state.view.getUnsettledCount()).to.equal(1);
+        terrain.first().set("status", "error");
+        expect(state.view.getUnsettledCount()).to.equal(0);
+        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
       });
 
       it("keeps flights to an object target pointing straight down while locked", () => {

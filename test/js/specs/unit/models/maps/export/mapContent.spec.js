@@ -98,6 +98,24 @@ define([
         expect(getCitations(map)[0].text).to.equal("Credit");
       });
 
+      it("includes the attribution of the active terrain only", () => {
+        const terrain = (label, attribution, visible = true) =>
+          makeLayer({ visible, label, attribution });
+        const first = terrain("Elevation", "Terrain source");
+        const map = {
+          getAllLayers: () => [],
+          get: (key) =>
+            key === "terrains"
+              ? { first: () => first }
+              : undefined,
+        };
+        expect(getCitations(map)).to.deep.equal([
+          { layers: ["Elevation"], text: "Terrain source" },
+        ]);
+        first.get = (key) => ({ visible: false, opacity: 1 })[key];
+        expect(getCitations(map)).to.deep.equal([]);
+      });
+
       it("formats a citation with its layers", () => {
         expect(
           getCitations.formatCitation({ layers: ["A", "B"], text: "Text" }),

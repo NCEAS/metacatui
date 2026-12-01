@@ -11,6 +11,7 @@ define([
   "models/maps/Feature",
   "common/Utilities",
   "views/maps/export/constants",
+  "models/maps/export/exportLayers",
   "text!templates/maps/cesium-widget-view.html",
 ], (
   $,
@@ -23,6 +24,7 @@ define([
   Feature,
   Utilities,
   ExportConstants,
+  getExportLayers,
   Template,
 ) => {
   /**
@@ -2318,16 +2320,23 @@ define([
       },
 
       /**
-       * @returns {MapAsset[]} The visible layers that failed to load. They are
-       * never added to the scene, so they are missing from the export.
+       * @returns {MapAsset[]} The layers, and the terrain, that failed to load
+       * while they were meant to be shown. They are never added to the scene,
+       * so they are missing from the export. A failed asset is hidden, so its
+       * visibility before the error is used.
        * @since 2.41.0
        */
       getFailedLayers() {
-        return this.model
-          .getAllLayers()
-          .filter(
-            (layer) => layer.isVisible() && layer.get("status") === "error",
-          );
+        const terrain = this.model.get("terrains")?.first();
+        const assets = [...this.model.getAllLayers()];
+        if (terrain) assets.push(terrain);
+        return assets.filter(
+          (asset) =>
+            asset.get("status") === "error" &&
+            asset.get("visibilityBeforeError") === true &&
+            asset.get("opacity") > 0 &&
+            asset.get("temporarilyHidden") !== true,
+        );
       },
 
       /**
@@ -2340,11 +2349,11 @@ define([
         const { scene } = this;
         let count = 0;
         if (scene.globe && !scene.globe.tilesLoaded) count += 1;
-        // A layer is only added to the scene once its status is "ready".
-        count += this.model
-          .getAllLayers()
-          .filter((layer) => layer.isVisible() && layer.get("status") === "loading")
-          .length;
+        // A layer, or the terrain, is only added to the scene once its status
+        // is "ready".
+        count += getExportLayers(this.model).filter(
+          (layer) => layer.get("status") === "loading",
+        ).length;
         count += this.getPendingTilesets().length;
         // DataSourceDisplay#ready stays false because nothing calls its
         // update(), so poll the visualizers directly.

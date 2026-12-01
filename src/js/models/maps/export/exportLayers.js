@@ -10,14 +10,19 @@ define([], () => {
   /**
    * @param {Map} mapModel The map model.
    * @returns {MapAsset[]} The layers that are shown in the map: visible, with
-   * an opacity above zero, and not temporarily hidden. In legend order.
+   * an opacity above zero, and not temporarily hidden. In legend order, then
+   * the active terrain, if shown. Only the first terrain is rendered, and it is
+   * not part of `getAllLayers()`.
    */
   function getExportLayers(mapModel) {
-    const layers =
+    const layers = (
       typeof mapModel.getAllLayers === "function"
         ? mapModel.getAllLayers()
-        : mapModel.get("allLayers")?.models || [];
-    return layers.filter((layer) => layer.isVisible());
+        : mapModel.get("allLayers")?.models || []
+    ).filter((layer) => layer.isVisible());
+    const terrain = mapModel.get?.("terrains")?.first?.();
+    if (terrain?.isVisible()) layers.push(terrain);
+    return layers;
   }
 
   return getExportLayers;
