@@ -6,7 +6,10 @@
  * @classcategory Models/Maps/Export
  * @since 0.0.0
  */
-define(["common/HtmlUtilities"], (HtmlUtilities) => {
+define(["common/HtmlUtilities", "models/maps/export/exportLayers"], (
+  HtmlUtilities,
+  getExportLayers,
+) => {
   const { htmlToText } = HtmlUtilities;
 
   /**
@@ -14,11 +17,6 @@ define(["common/HtmlUtilities"], (HtmlUtilities) => {
    * @property {string[]} layers The names of the layers that share this text.
    * @property {string} text The attribution text.
    */
-
-  const getLayers = (mapModel) =>
-    typeof mapModel.getAllLayers === "function"
-      ? mapModel.getAllLayers()
-      : mapModel.get("allLayers")?.models || [];
 
   /**
    * @param {MapAsset} layer The layer.
@@ -40,8 +38,7 @@ define(["common/HtmlUtilities"], (HtmlUtilities) => {
    */
   function getCitations(mapModel) {
     const byText = new window.Map();
-    getLayers(mapModel).forEach((layer) => {
-      if (!layer.get("visible")) return;
+    getExportLayers(mapModel).forEach((layer) => {
       const text = getAttributionText(layer);
       if (!text) return;
       if (!byText.has(text)) byText.set(text, { layers: [], text });

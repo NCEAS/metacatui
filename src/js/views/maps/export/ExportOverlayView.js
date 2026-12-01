@@ -7,6 +7,7 @@ define([
   "views/maps/export/constants",
   "views/maps/export/canvas/layout/ExportLayout",
   "views/maps/export/canvas/layout/PlacementLayout",
+  "views/maps/export/canvas/loadLogo",
   "models/maps/export/legendEntries",
   "models/maps/export/citations",
   "models/maps/export/scaleBar",
@@ -18,6 +19,7 @@ define([
   constants,
   ExportLayout,
   PlacementLayout,
+  loadLogo,
   getLegendEntries,
   getCitations,
   ScaleBar,
@@ -33,7 +35,7 @@ define([
               <p class="${BLOCK}__mask-message"></p>
               <button class="map-view__button" type="button" data-action="cancel">Cancel</button>
             </div>
-          </div>`;;
+          </div>`;
 
   const { STYLE, FONT_FAMILY } = constants;
 
@@ -95,6 +97,9 @@ define([
         this.layout = null;
         this.entries = [];
         this.citationTexts = [];
+        // Undefined until the logo has loaded; null if it could not be loaded.
+        this.logo = undefined;
+        this.logoLoad = null;
         this.contentSignature = null;
         this.summary = null;
         this.frameRedrawRequest = null;
@@ -128,7 +133,24 @@ define([
           document.createElement("canvas").getContext("2d"),
           FONT_FAMILY,
         );
+        this.loadLogo();
         return this;
+      },
+
+      /**
+       * Load the logo that goes in the citations band, so that the preview is
+       * laid out with the same band height as the saved image.
+       */
+      loadLogo() {
+        if (this.logoLoad) return;
+        this.logoLoad = new AbortController();
+        loadLogo(this.logoLoad.signal)
+          .then((logo) => {
+            this.logo = logo;
+            this.updateLayout();
+            this.redraw();
+          })
+          .catch(() => {});
       },
 
       /**
@@ -223,17 +245,23 @@ define([
           entries: this.entries,
           citations: this.citationTexts,
           measure: this.measure,
+          logo: this.logo,
         });
         this.updateSummary({});
       },
 
       /**
-       * @returns {{entries: LegendEntry[], citations: string[]}} The content
-       * that will be exported.
+       * @returns {{entries: LegendEntry[], citations: string[],
+       * logo: (HTMLImageElement|null|undefined)}} The content that will be
+       * exported. `logo` is undefined if it has not finished loading.
        */
       getContent() {
         this.refreshContent();
-        return { entries: this.entries, citations: this.citationTexts };
+        return {
+          entries: this.entries,
+          citations: this.citationTexts,
+          logo: this.logo,
+        };
       },
 
       /**
@@ -325,6 +353,7 @@ define([
 
       /** Stop listening and remove the view. */
       onClose() {
+        this.logoLoad?.abort();
         this.stop();
         this.stopListening();
         this.remove();

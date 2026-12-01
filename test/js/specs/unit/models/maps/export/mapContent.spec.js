@@ -9,6 +9,10 @@ define([
 
   const makeLayer = (attributes) => ({
     get: (key) => attributes[key],
+    isVisible: () =>
+      attributes.temporarilyHidden !== true &&
+      Boolean(attributes.visible) &&
+      (attributes.opacity ?? 1) > 0,
   });
 
   const makeMap = (layers) => ({
@@ -39,6 +43,24 @@ define([
         expect(getCitations(map)).to.deep.equal([
           { layers: ["A"], text: "Source 1" },
         ]);
+      });
+
+      it("skips layers that are visible but fully transparent or temporarily hidden", () => {
+        const map = makeMap([
+          makeLayer({
+            visible: true,
+            opacity: 0,
+            label: "A",
+            attribution: "Source 1",
+          }),
+          makeLayer({
+            visible: true,
+            temporarilyHidden: true,
+            label: "B",
+            attribution: "Source 2",
+          }),
+        ]);
+        expect(getCitations(map)).to.deep.equal([]);
       });
 
       it("groups layers that share an attribution", () => {
@@ -146,6 +168,41 @@ define([
         expect(getLegendEntries(map)[0].categories).to.deep.equal([
           { label: "Water", css: "rgb(0, 0, 100)" },
         ]);
+      });
+
+      it("places gradient stops by value, not evenly", () => {
+        const palette = makePalette(
+          {
+            paletteType: "continuous",
+            property: "depth",
+            minVal: 0,
+            maxVal: 100,
+          },
+          [
+            makeColor("", "min", "a"),
+            makeColor("", 10, "b"),
+            makeColor("", "max", "c"),
+          ],
+        );
+        const map = makeMap([
+          makeLayer({ visible: true, label: "Depth", colorPalette: palette }),
+        ]);
+        const [entry] = getLegendEntries(map);
+        expect(entry.stops.map((stop) => stop.offset)).to.deep.equal([
+          0, 0.1, 1,
+        ]);
+      });
+
+      it("skips layers that are visible but fully transparent", () => {
+        const map = makeMap([
+          makeLayer({
+            visible: true,
+            opacity: 0,
+            label: "A",
+            colorPalette: categorical,
+          }),
+        ]);
+        expect(getLegendEntries(map)).to.deep.equal([]);
       });
 
       it("returns the gradient and labels of a continuous palette", () => {

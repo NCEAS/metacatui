@@ -347,6 +347,7 @@ define([
           frame,
           entries: content.entries,
           citations: content.citations,
+          logo: content.logo,
           signal: abortController.signal,
           onStatus: (status) => {
             const message = {

@@ -665,6 +665,10 @@ define([
         if (!map) {
           return false;
         }
+        // Selected features are not highlighted while the map is being exported.
+        if (map.get("interactions")?.get("featureInteractionDisabled")) {
+          return false;
+        }
         const selectedFeatures = map.getSelectedFeatures();
         if (!selectedFeatures) {
           return false;

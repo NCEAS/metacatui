@@ -7,10 +7,11 @@
  * @classcategory Models/Maps/Export
  * @since 0.0.0
  */
-define(["common/HtmlUtilities", "common/ValueUtilities"], (
-  HtmlUtilities,
-  ValueUtilities,
-) => {
+define([
+  "common/HtmlUtilities",
+  "common/ValueUtilities",
+  "models/maps/export/exportLayers",
+], (HtmlUtilities, ValueUtilities, getExportLayers) => {
   const { htmlToText } = HtmlUtilities;
 
   /**
@@ -18,17 +19,12 @@ define(["common/HtmlUtilities", "common/ValueUtilities"], (
    * @property {string} layerId The layer's id, label or an index-based fallback.
    * @property {string} name The layer name, with the palette property in
    * parentheses when there is one.
-   * @property {'categorical'|'continuous'} type
-   * @property {Array<{label: string, css: string}>} [categories] Categorical only.
+   * @property {'categorical'|'continuous'} type How the palette maps values.   * @property {Array<{label: string, css: string}>} [categories] Categorical only.
    * @property {Array<{offset: number, css: string}>} [stops] Continuous only,
-   * ordered from the top (min) to the bottom (max) of the gradient.
+   * ordered from the top (min) to the bottom (max) of the gradient. The
+   * offset is where the color's value falls between the min and the max.
    * @property {string[]} [labels] Continuous only: min, mid and max labels.
    */
-
-  const getLayers = (mapModel) =>
-    typeof mapModel.getAllLayers === "function"
-      ? mapModel.getAllLayers()
-      : mapModel.get("allLayers")?.models || [];
 
   /**
    * @param {AssetColorPalette} palette The palette.
@@ -43,6 +39,25 @@ define(["common/HtmlUtilities", "common/ValueUtilities"], (
     const max = last === "max" ? palette.get("maxVal") : last;
     if (typeof min !== "number" || typeof max !== "number") return null;
     return [min, (min + max) / 2, max, max - min];
+  }
+
+  /**
+   * @param {AssetColor} color A color in a continuous palette.
+   * @param {number} index The color's position in the palette.
+   * @param {number} count The number of colors in the palette.
+   * @param {number[]} range The result of `getContinuousRange`.
+   * @returns {number} Where the color sits along the gradient, from 0 to 1.
+   * Falls back to even spacing when the color has no usable value.
+   */
+  function getStopOffset(color, index, count, range) {
+    const [min, , max, span] = range;
+    let value = color.get("value");
+    if (value === "min") value = min;
+    else if (value === "max") value = max;
+    if (typeof value !== "number" || span <= 0) {
+      return index / Math.max(count - 1, 1);
+    }
+    return Math.min(Math.max((value - min) / span, 0), 1);
   }
 
   /**
@@ -82,10 +97,9 @@ define(["common/HtmlUtilities", "common/ValueUtilities"], (
    */
   function getLegendEntries(mapModel) {
     const entries = [];
-    getLayers(mapModel).forEach((layer, index) => {
+    getExportLayers(mapModel).forEach((layer, index) => {
       const palette = layer.get("colorPalette");
       if (
-        !layer.get("visible") ||
         layer.get("hideInLegend") ||
         !palette ||
         palette.get("colors").isEmpty()
@@ -121,9 +135,8 @@ define(["common/HtmlUtilities", "common/ValueUtilities"], (
         const range = getContinuousRange(palette);
         if (!range) return;
         const colors = palette.get("colors");
-        const last = Math.max(colors.length - 1, 1);
         entry.stops = colors.map((color, i) => ({
-          offset: i / last,
+          offset: getStopOffset(color, i, colors.length, range),
           css: color.getCss(),
         }));
         entry.labels = range

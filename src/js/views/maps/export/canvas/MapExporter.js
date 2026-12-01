@@ -11,6 +11,7 @@
 define([
   "common/CanvasTextUtilities",
   "views/maps/export/constants",
+  "views/maps/export/canvas/loadLogo",
   "views/maps/export/canvas/layout/ExportLayout",
   "views/maps/export/canvas/layout/FrameLayout",
   "views/maps/export/canvas/layout/PlacementLayout",
@@ -20,6 +21,7 @@ define([
 ], (
   CanvasTextUtilities,
   constants,
+  loadLogo,
   ExportLayout,
   FrameLayout,
   PlacementLayout,
@@ -34,17 +36,7 @@ define([
     EXPORT_RESOLUTION_MULTIPLIER,
     EXPORT_MAX_RETRIES,
     EXPORT_RETRY_FACTOR,
-    EXPORT_LOGO_PATH,
   } = constants;
-
-  /** @returns {Promise<HTMLImageElement|null>} The logo, or null if it fails to load. */
-  const loadLogo = () =>
-    new Promise((resolve) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => resolve(null);
-      image.src = `${MetacatUI.root}${EXPORT_LOGO_PATH}`;
-    });
 
   const toBlob = (canvas) =>
     new Promise((resolve) => {
@@ -167,6 +159,8 @@ define([
    * `height`), in CSS pixels relative to the widget's top left.
    * @param {LegendEntry[]} options.entries The legend entries.
    * @param {string[]} options.citations The citations, one string each.
+   * @param {HTMLImageElement|null} [options.logo] The logo, or null for none.
+   * Loaded here when omitted.
    * @param {AbortSignal} [options.signal] Aborts the export.
    * @param {function(string): void} [options.onStatus] Called with
    * "loadingPreview", "loadingDetail" and "rendering".
@@ -183,7 +177,8 @@ define([
       document.createElement("canvas").getContext("2d"),
       FONT_FAMILY,
     );
-    const logo = await loadLogo();
+    const logo =
+      opts.logo !== undefined ? opts.logo : await loadLogo(opts.signal);
     const layout = ExportLayout.compute({
       frame: { width: frame.width, height: frame.height },
       entries,
