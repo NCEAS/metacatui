@@ -183,7 +183,6 @@ define([
 
       this.panel?.setStatus("");
       this.updateFrame();
-      this.overlay.refreshContent();
       this.overlay.start();
     }
 
@@ -349,11 +348,7 @@ define([
           getContent: () => overlay.getContent(),
           signal: abortController.signal,
           onStatus: (status) => {
-            const message = {
-              loadingPreview: MESSAGES.loadingPreview,
-              loadingDetail: MESSAGES.loadingDetail,
-              rendering: MESSAGES.rendering,
-            }[status];
+            const message = MESSAGES[status];
             if (!message) return;
             overlay.showMask(message);
             panel?.setStatus(message);

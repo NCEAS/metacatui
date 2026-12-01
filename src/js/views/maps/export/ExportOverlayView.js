@@ -352,11 +352,10 @@ define([
         this.trigger("cancel");
       },
 
-      /** Stop listening and remove the view. */
+      /** Stop redrawing and remove the view, which also stops its listeners. */
       onClose() {
         this.logoLoad?.abort();
         this.stop();
-        this.stopListening();
         this.remove();
       },
     },

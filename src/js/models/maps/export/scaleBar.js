@@ -1,8 +1,8 @@
 "use strict";
 
 /**
- * Chooses a "nice" scale bar length. Uses the same table as the on-screen
- * {@link ScaleBarView}.
+ * Chooses a "nice" scale bar length. The table of lengths and the labels are
+ * shared with the on-screen {@link ScaleBarView}.
  * @module scaleBar
  * @classcategory Models/Maps/Export
  * @since 0.0.0
@@ -60,5 +60,5 @@ define([], () => {
     return null;
   }
 
-  return { chooseScaleBar, formatDistance };
+  return { chooseScaleBar, formatDistance, DISTANCES };
 });
