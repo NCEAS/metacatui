@@ -75,7 +75,8 @@ define([
    * @property {boolean} reducedResolution True if the factor is lower than
    * requested, because of memory limits.
    * @property {boolean} settled False if the map was still loading data when
-   * the time limit was reached.
+   * the time limit was reached, or if a visible layer failed to load.
+   * @property {number} failedLayers How many visible layers failed to load.
    * @property {boolean} scaleBarShown False if the scale could not be
    * determined, so the scale bar was left out.
    */
@@ -130,7 +131,9 @@ define([
     onScale(scale);
     widget.setResolutionScale(scale);
     onStatus("loadingDetail");
-    const { settled } = await widget.whenSceneSettled({ signal });
+    const { settled, failedLayers = 0 } = await widget.whenSceneSettled({
+      signal,
+    });
     if (signal?.aborted) throw abortError();
     onStatus("rendering");
 
@@ -193,6 +196,7 @@ define([
       height,
       scale,
       settled,
+      failedLayers,
       scaleBarShown: Boolean(scaleBar),
     };
   }

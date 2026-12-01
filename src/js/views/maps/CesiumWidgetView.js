@@ -2318,6 +2318,19 @@ define([
       },
 
       /**
+       * @returns {MapAsset[]} The visible layers that failed to load. They are
+       * never added to the scene, so they are missing from the export.
+       * @since 2.41.0
+       */
+      getFailedLayers() {
+        return this.model
+          .getAllLayers()
+          .filter(
+            (layer) => layer.isVisible() && layer.get("status") === "error",
+          );
+      },
+
+      /**
        * @returns {number} How many of the globe, the visible layers that have
        * not been added to the scene yet, the shown 3D tilesets and the vector
        * data are still loading for the current camera position.
@@ -2349,8 +2362,9 @@ define([
        * @param {object} [options] Options.
        * @param {AbortSignal} [options.signal] Rejects with an AbortError when
        * aborted.
-       * @returns {Promise<{settled: boolean}>} `settled` is false when a limit
-       * was reached first.
+       * @returns {Promise<{settled: boolean, failedLayers: number}>} `settled`
+       * is false when a limit was reached first, or when a visible layer failed
+       * to load. `failedLayers` is how many visible layers failed.
        * @since 2.41.0
        */
       whenSceneSettled({ signal } = {}) {
@@ -2425,7 +2439,8 @@ define([
               now - idleSince >= EXPORT_QUIET_MS &&
               frames >= EXPORT_SETTLE_STABLE_FRAMES
             ) {
-              finish(resolve, { settled: true });
+              const failedLayers = view.getFailedLayers().length;
+              finish(resolve, { settled: failedLayers === 0, failedLayers });
               return;
             }
             const stalled = now - lastProgress >= EXPORT_SETTLE_STALL_MS;
@@ -2459,7 +2474,10 @@ define([
                   hidden: document.hidden,
                 })}`,
               );
-              finish(resolve, { settled: false });
+              finish(resolve, {
+                settled: false,
+                failedLayers: view.getFailedLayers().length,
+              });
               return;
             }
             // With explicit rendering, nothing renders unless asked.

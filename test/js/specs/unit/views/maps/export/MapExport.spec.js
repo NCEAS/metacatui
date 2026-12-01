@@ -555,6 +555,23 @@ define([
         expect(seen[1]).to.contain("Loading higher resolution data");
       });
 
+      it("warns that layers are missing, and stays in export mode, when a layer failed to load", async () => {
+        exporter.exportMap.resolves({
+          blob: new Blob(["png"]),
+          settled: false,
+          failedLayers: 1,
+        });
+        toolbar.pinSection("export");
+        await controller.save();
+        expect(controller.state).to.equal("active");
+        const status = toolbar
+          .getSectionByKey("export")
+          .sectionView.getPart("status");
+        expect(status.textContent).to.contain("could not be loaded");
+        expect(status.classList.contains("export-panel__status--error")).to.be
+          .true;
+      });
+
       it("downloads the image but warns and stays in export mode when the map had not finished loading", async () => {
         exporter.exportMap.resolves({ blob: new Blob(["png"]), settled: false });
         toolbar.pinSection("export");

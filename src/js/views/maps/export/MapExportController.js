@@ -30,6 +30,8 @@ define([
       "The map was resized while the image was being created, so the export was canceled. Try again.",
     incomplete:
       "The map was still loading when this image was saved, so parts of it may be missing. Wait for the map to finish loading, then save again.",
+    layersFailed:
+      "Some layers could not be loaded, so they are missing from the saved image, although they may still be listed in the legend or citations.",
     failed:
       "The map could not be exported. Try zooming out, or making the window smaller, then try again.",
   };
@@ -391,7 +393,10 @@ define([
       this.downloadBlob(result.blob, makeFileName());
       if (!result.settled) {
         // Stay in export mode so the user can retry once the map has loaded.
-        panel?.setStatus(MESSAGES.incomplete, { isError: true });
+        panel?.setStatus(
+          result.failedLayers ? MESSAGES.layersFailed : MESSAGES.incomplete,
+          { isError: true },
+        );
         return;
       }
       this.exit();

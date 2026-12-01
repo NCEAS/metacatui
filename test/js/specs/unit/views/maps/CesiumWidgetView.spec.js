@@ -319,6 +319,22 @@ define([
         expect(state.view.getPendingTilesets()).to.deep.equal([shown]);
       });
 
+      it("finds visible layers that failed to load, but does not count them as loading", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        state.view.model.set(
+          "layers",
+          new MapAssets([
+            { visible: true, opacity: 1, status: "error" },
+            { visible: false, opacity: 1, status: "error" },
+            { visible: true, opacity: 1, status: "ready" },
+          ]),
+        );
+
+        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
+        expect(state.view.getUnsettledCount()).to.equal(0);
+      });
+
       it("keeps flights to an object target pointing straight down while locked", () => {
         const flyTo = sinon.spy();
         state.view.camera = { flyTo, heading: 1 };
