@@ -250,13 +250,17 @@ define([
         this.exportController?.onClose();
         this.exportController = null;
         const widget = this.mapWidgetContainer?.mapWidget;
+        const exportSection = this.toolbar?.getSectionByKey("export");
         if (
           !this.model.get("showExportMap") ||
-          !this.toolbar?.getSectionByKey("export") ||
+          !exportSection ||
           !widget?.scene
         ) {
+          // Without a controller, pinning the section would trap the toolbar.
+          if (exportSection) exportSection.linkEl.hidden = true;
           return null;
         }
+        exportSection.linkEl.hidden = false;
         this.exportController = new MapExportController({
           model: this.model,
           toolbar: this.toolbar,

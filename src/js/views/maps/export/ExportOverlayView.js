@@ -328,15 +328,25 @@ define([
        */
       showMask(message) {
         this.maskMessageEl.textContent = message;
+        if (this.maskEl.hidden) this.focusBeforeMask = document.activeElement;
         this.maskEl.hidden = false;
         this.maskEl.querySelector("button")?.focus();
       },
 
       /**
-       * Remove the mask.
+       * Remove the mask, and return focus to where it was before the mask.
        */
       hideMask() {
+        const wasHidden = this.maskEl.hidden;
         this.maskEl.hidden = true;
+        const previous = this.focusBeforeMask;
+        this.focusBeforeMask = null;
+        if (wasHidden || !previous?.isConnected) return;
+        // Only move focus that is still on the mask, which has just been hidden.
+        const { activeElement } = document;
+        if (activeElement === document.body || this.maskEl.contains(activeElement)) {
+          previous.focus();
+        }
       },
 
       /**

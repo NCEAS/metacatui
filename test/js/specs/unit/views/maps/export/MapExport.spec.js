@@ -5,12 +5,14 @@ define([
   "views/maps/export/ExportPanelView",
   "views/maps/export/ExportOverlayView",
   "views/maps/export/MapExportController",
+  "views/maps/export/canvas/MapExporter",
   "models/maps/Map",
 ], (
   ToolbarView,
   ExportPanelView,
   ExportOverlayView,
   MapExportController,
+  MapExporter,
   Map,
 ) => {
   const { expect } = chai;
@@ -112,6 +114,13 @@ define([
         off.render();
         expect(off.getSectionByKey("export")).to.equal(undefined);
         off.remove();
+      });
+
+      it("renders each link as a labelled button so it can be used with the keyboard", () => {
+        toolbar.sectionElements.forEach(({ linkEl, key }) => {
+          expect(linkEl.tagName, key).to.equal("BUTTON");
+          expect(linkEl.getAttribute("aria-label"), key).to.not.equal("");
+        });
       });
 
       it("shows the layers panel and the export panel when the link is clicked", () => {
@@ -543,6 +552,23 @@ define([
         overlay.onClose();
       });
 
+      it("returns focus to where it was before the mask", () => {
+        const widget = makeWidget();
+        document.body.appendChild(widget.el);
+        const opener = document.createElement("button");
+        widget.el.appendChild(opener);
+        const overlay = new ExportOverlayView({ model, widget });
+        overlay.render();
+        widget.el.appendChild(overlay.el);
+        opener.focus();
+        overlay.showMask("Working");
+        expect(document.activeElement).to.not.equal(opener);
+        overlay.hideMask();
+        expect(document.activeElement).to.equal(opener);
+        overlay.onClose();
+        widget.el.remove();
+      });
+
       it("reports a missing scale bar", () => {
         const widget = makeWidget();
         widget.getExportViewInfo = () => ({
@@ -557,6 +583,41 @@ define([
         expect(overlay.summary.scaleBarShown).to.be.false;
         expect(summary.callCount).to.be.above(0);
         overlay.onClose();
+      });
+    });
+
+    describe("MapExporter", () => {
+      it("reads the legend and citations again after the map has loaded", async () => {
+        const widget = makeWidget();
+        const order = [];
+        widget.whenSceneSettled = async () => {
+          order.push("settled");
+          return { settled: true };
+        };
+        widget.setResolutionScale = sinon.spy();
+        widget.renderTo = (draw) => {
+          const source = document.createElement("canvas");
+          source.width = 2000;
+          source.height = 1200;
+          draw(source);
+        };
+        const getContent = () => {
+          order.push("content");
+          return { entries: [], citations: ["A source"] };
+        };
+
+        const result = await MapExporter.exportMap({
+          widget,
+          frame: { left: 0, top: 0, width: 500, height: 300 },
+          entries: [],
+          citations: [],
+          logo: null,
+          getContent,
+        });
+
+        expect(order).to.deep.equal(["settled", "content", "settled", "content"]);
+        expect(result.blob).to.be.instanceof(Blob);
+        expect(result.height).to.be.above(result.width * 0.6);
       });
     });
   });

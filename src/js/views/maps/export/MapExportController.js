@@ -348,6 +348,7 @@ define([
           entries: content.entries,
           citations: content.citations,
           logo: content.logo,
+          getContent: () => overlay.getContent(),
           signal: abortController.signal,
           onStatus: (status) => {
             const message = {

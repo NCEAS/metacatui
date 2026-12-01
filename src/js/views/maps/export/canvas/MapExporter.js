@@ -62,28 +62,66 @@ define([
   /**
    * Renders and draws one image.
    * @param {object} options See {@link exportMap}.
-   * @param {number} scale The resolution factor.
-   * @param {object} layout The result of `ExportLayout.compute`.
+   * @param {number} multiplier The preferred resolution factor.
    * @param {Function} measure The `measure` function.
+   * @param {HTMLImageElement|null} logo The logo, if any.
+   * @param {function(number): void} onScale Called with the resolution factor
+   * in use, so that the caller knows it if this rejects.
    * @returns {Promise<object>} The blob and image details.
    */
-  async function captureOnce(options, scale, layout, measure) {
+  async function captureOnce(options, multiplier, measure, logo, onScale) {
     const { widget, frame, signal, onStatus } = options;
     const container = {
       width: widget.scene.canvas.clientWidth,
       height: widget.scene.canvas.clientHeight,
     };
+    const baseRatio = widget.getPixelRatio();
+    const limits = widget.getRenderLimits();
+
+    // Imagery credits and palette ranges can arrive while layers load, so the
+    // content is read again after each wait.
+    const computeLayout = () => {
+      const content = options.getContent ? options.getContent() : options;
+      return ExportLayout.compute({
+        frame: { width: frame.width, height: frame.height },
+        entries: content.entries,
+        citations: content.citations,
+        measure,
+        logo,
+      });
+    };
+    const chooseScale = (layout) =>
+      FrameLayout.computeResolutionScale({
+        desired: multiplier,
+        baseRatio,
+        container,
+        frame,
+        extraHeight: layout.extraHeight,
+        limits,
+      }).scale;
 
     // The preview's own tiles load first, at the resolution already on screen.
     onStatus("loadingPreview");
     await widget.whenSceneSettled({ signal });
     if (signal?.aborted) throw abortError();
 
+    let scale = chooseScale(computeLayout());
+    onScale(scale);
     widget.setResolutionScale(scale);
     onStatus("loadingDetail");
     const { settled } = await widget.whenSceneSettled({ signal });
     if (signal?.aborted) throw abortError();
     onStatus("rendering");
+
+    // Taller bands can leave less room for resolution; shorter ones are not
+    // worth another wait.
+    const layout = computeLayout();
+    const finalScale = Math.min(scale, chooseScale(layout));
+    if (finalScale < scale) {
+      scale = finalScale;
+      onScale(scale);
+      widget.setResolutionScale(scale);
+    }
 
     const viewInfo = widget.getExportViewInfo(frame);
     const choice = ScaleBar.chooseScaleBar(
@@ -159,6 +197,9 @@ define([
    * `height`), in CSS pixels relative to the widget's top left.
    * @param {LegendEntry[]} options.entries The legend entries.
    * @param {string[]} options.citations The citations, one string each.
+   * @param {Function} [options.getContent] Returns `{entries, citations}`.
+   * Called again after the map has loaded, so it replaces `entries` and
+   * `citations`.
    * @param {HTMLImageElement|null} [options.logo] The logo, or null for none.
    * Loaded here when omitted.
    * @param {AbortSignal} [options.signal] Aborts the export.
@@ -170,7 +211,7 @@ define([
    */
   async function exportMap(options) {
     const opts = { onStatus: () => {}, ...options };
-    const { widget, frame, entries, citations } = opts;
+    const { widget } = opts;
     const desired = opts.multiplier || EXPORT_RESOLUTION_MULTIPLIER;
 
     const measure = CanvasTextUtilities.createMeasurer(
@@ -179,36 +220,17 @@ define([
     );
     const logo =
       opts.logo !== undefined ? opts.logo : await loadLogo(opts.signal);
-    const layout = ExportLayout.compute({
-      frame: { width: frame.width, height: frame.height },
-      entries,
-      citations,
-      measure,
-      logo,
-    });
-
-    const container = {
-      width: widget.scene.canvas.clientWidth,
-      height: widget.scene.canvas.clientHeight,
-    };
-    const baseRatio = widget.getPixelRatio();
-    const limits = widget.getRenderLimits();
 
     let multiplier = desired;
     let lastError = null;
     for (let attempt = 0; attempt <= EXPORT_MAX_RETRIES; attempt += 1) {
-      const { scale } = FrameLayout.computeResolutionScale({
-        desired: multiplier,
-        baseRatio,
-        container,
-        frame,
-        extraHeight: layout.extraHeight,
-        limits,
-      });
+      let scale = multiplier;
       try {
         // eslint-disable-next-line no-await-in-loop
-        const result = await captureOnce(opts, scale, layout, measure);
-        return { ...result, reducedResolution: scale < desired };
+        const result = await captureOnce(opts, multiplier, measure, logo, (s) => {
+          scale = s;
+        });
+        return { ...result, reducedResolution: result.scale < desired };
       } catch (error) {
         if (error?.name === "AbortError") throw error;
         lastError = error;

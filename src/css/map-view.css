@@ -735,6 +735,8 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   padding: 0;
   border-radius: var(--map-border-radius-small);
   border: 1px solid var(--portal-col-primary-2);
+  color: inherit;
+  font: inherit;
 }
 
 .toolbar__link:hover {
@@ -742,6 +744,15 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
     --portal-col-primary-2,
     var(--map-col-bkg-lighter__deprecate)
   );
+}
+
+.toolbar__link[hidden] {
+  display: none;
+}
+
+.toolbar__link:focus-visible {
+  outline: 2px solid var(--portal-col-primary-6, currentColor);
+  outline-offset: 2px;
 }
 
 .toolbar__link--active {

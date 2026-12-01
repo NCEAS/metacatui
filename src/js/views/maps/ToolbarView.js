@@ -466,8 +466,11 @@ define([
        */
       renderSectionLink(sectionOption) {
         // Create a container, label
-        const link = document.createElement("div");
-        const title = document.createElement("div");
+        // A button, so that keyboard users can focus and activate the link
+        const link = document.createElement("button");
+        link.type = "button";
+        link.setAttribute("aria-label", sectionOption.label);
+        const title = document.createElement("span");
         // Create the icon
         const icon = this.createIcon(sectionOption.icon);
 
