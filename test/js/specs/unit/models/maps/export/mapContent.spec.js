@@ -170,6 +170,32 @@ define([
         ]);
       });
 
+      it("matches filters against the stored value, not the label", () => {
+        const palette = makePalette(
+          { paletteType: "categorical", property: "type" },
+          [
+            makeColor("water", "forest", "rgb(0, 100, 0)"),
+            makeColor("Water", "water", "rgb(0, 0, 100)"),
+          ],
+        );
+        const filter = new Backbone.Model({
+          property: "type",
+          filterType: "categorical",
+          values: ["water"],
+        });
+        const map = makeMap([
+          makeLayer({
+            visible: true,
+            label: "Land cover",
+            colorPalette: palette,
+            filters: new Backbone.Collection([filter]),
+          }),
+        ]);
+        expect(getLegendEntries(map)[0].categories).to.deep.equal([
+          { label: "Water", css: "rgb(0, 0, 100)" },
+        ]);
+      });
+
       it("places gradient stops by value, not evenly", () => {
         const palette = makePalette(
           {

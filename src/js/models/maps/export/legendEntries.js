@@ -84,9 +84,7 @@ define([
     const values = filter.get("values");
     // An empty list means the filter is not hiding anything.
     if (!Array.isArray(values) || !values.length) return true;
-    return (
-      values.includes(color.get("value")) || values.includes(color.get("label"))
-    );
+    return values.includes(color.get("value"));
   }
 
   /**
