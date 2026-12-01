@@ -26,6 +26,8 @@ define([
     loadingDetail: "Loading higher resolution data\u2026",
     rendering: "Creating the image\u2026",
     canceled: "Export canceled.",
+    resized:
+      "The map was resized while the image was being created, so the export was canceled. Try again.",
     incomplete:
       "The map was still loading when this image was saved, so parts of it may be missing. Wait for the map to finish loading, then save again.",
     failed:
@@ -68,6 +70,17 @@ define([
     return (
       frame.width < constants.EXPORT_MIN_FRAME_PX ||
       frame.height < constants.EXPORT_MIN_FRAME_PX / 2
+    );
+  }
+
+  /**
+   * @param {object} a A frame.
+   * @param {object} b A frame.
+   * @returns {boolean} True when the frames differ by less than a pixel.
+   */
+  function isSameFrame(a, b) {
+    return ["left", "top", "width", "height"].every(
+      (key) => Math.abs(a[key] - b[key]) < 1,
     );
   }
 
@@ -238,7 +251,16 @@ define([
      */
     updateFrame() {
       if (!this.overlay) return;
-      this.frame = this.getFrame();
+      const frame = this.getFrame();
+      if (this.state === "capturing") {
+        // The image is being made for the old frame.
+        if (!isSameFrame(frame, this.frame)) {
+          this.resizedDuringCapture = true;
+          this.abortController?.abort();
+        }
+        return;
+      }
+      this.frame = frame;
       this.overlay.setFrame(this.frame);
       this.updatePanel();
     }
@@ -304,6 +326,8 @@ define([
       if (isTooSmall(frame)) return;
 
       this.state = "capturing";
+      this.frame = frame;
+      this.resizedDuringCapture = false;
       const abortController = new AbortController();
       this.abortController = abortController;
       const { overlay, panel } = this;
@@ -338,7 +362,9 @@ define([
         if (abortController.signal.aborted) result = null;
       } catch (error) {
         if (error?.name === "AbortError") {
-          panel?.setStatus(MESSAGES.canceled);
+          panel?.setStatus(
+            this.resizedDuringCapture ? MESSAGES.resized : MESSAGES.canceled,
+          );
         } else {
           // eslint-disable-next-line no-console
           console.error("Failed to export the map.", error);
@@ -356,17 +382,15 @@ define([
       this.widget.setCameraInputsEnabled(true);
       this.setInert(false);
       overlay.start();
+      // The frame may have changed while the image was being created.
+      this.updateFrame();
 
-      if (!result) {
-        this.updatePanel();
-        return;
-      }
+      if (!result) return;
       this.downloadBlob(result.blob, makeFileName());
       // Triggers "export:complete" with the ExportResult.
       this.trigger("export:complete", result);
       if (!result.settled) {
         // Stay in export mode so the user can retry once the map has loaded.
-        this.updatePanel();
         panel?.setStatus(MESSAGES.incomplete, { isError: true });
         return;
       }

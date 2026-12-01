@@ -658,7 +658,12 @@ define([
           return false;
         }
 
-        this.selectFeatures(remainingFeatures);
+        // Not selectFeatures(), which is blocked while exporting the map.
+        this.get("interactions")?.setFeatures(
+          remainingFeatures,
+          "selectedFeatures",
+          true,
+        );
         return true;
       },
 

@@ -1050,7 +1050,7 @@ define([
               target = Object.assign(target, options);
             }
             // Fly to the target
-            view.camera.flyTo(target);
+            view.camera.flyTo(view.applyTopDownToFlightTarget(target));
             view.resetZoomTarget();
           }
         } catch (e) {
@@ -2185,12 +2185,14 @@ define([
       },
 
       /**
-       * Allow or block the user from moving the camera.
+       * Allow or block the user from moving the camera. Blocking also stops a
+       * flight that is in progress, so the camera does not move afterwards.
        * @param {boolean} enabled Whether inputs are enabled.
        * @since 2.41.0
        */
       setCameraInputsEnabled(enabled) {
         this.scene.screenSpaceCameraController.enableInputs = Boolean(enabled);
+        if (!enabled) this.camera.cancelFlight();
       },
 
       /**
@@ -2319,14 +2321,20 @@ define([
       },
 
       /**
-       * @returns {number} How many of the globe, the shown 3D tilesets and the
-       * vector data are still loading for the current camera position.
+       * @returns {number} How many of the globe, the visible layers that have
+       * not been added to the scene yet, the shown 3D tilesets and the vector
+       * data are still loading for the current camera position.
        * @since 2.41.0
        */
       getUnsettledCount() {
         const { scene } = this;
         let count = 0;
         if (scene.globe && !scene.globe.tilesLoaded) count += 1;
+        // A layer is only added to the scene once its status is "ready".
+        count += this.model
+          .getAllLayers()
+          .filter((layer) => layer.isVisible() && layer.get("status") === "loading")
+          .length;
         count += this.getPendingTilesets().length;
         // DataSourceDisplay#ready stays false because nothing calls its
         // update(), so poll the visualizers directly.
@@ -2498,12 +2506,26 @@ define([
       renderTo(draw) {
         const { scene, widget } = this;
         const restore = this.applyCleanScene();
+        const saved = {
+          rethrow: scene.rethrowRenderErrors,
+          loop: widget.useDefaultRenderLoop,
+          panel: widget._showRenderLoopErrors,
+        };
+        // By default Cesium swallows render errors, which would give a blank
+        // image, and stops the widget's render loop and shows an error panel.
+        // The panel flag is private; the widget has no public accessor.
+        scene.rethrowRenderErrors = true;
+        widget._showRenderLoopErrors = false;
         try {
           widget.resize();
           scene.requestRender();
           widget.render();
           draw(scene.canvas);
         } finally {
+          scene.rethrowRenderErrors = saved.rethrow;
+          widget._showRenderLoopErrors = saved.panel;
+          // Restarts the render loop if the error stopped it.
+          widget.useDefaultRenderLoop = saved.loop;
           restore();
           scene.requestRender();
         }

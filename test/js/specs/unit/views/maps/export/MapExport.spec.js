@@ -78,6 +78,23 @@ define([
       it("does not show the export tool by default", () => {
         expect(new Map().get("showExportMap")).to.equal(false);
       });
+
+      it("removes a hidden layer's selected features while feature interaction is disabled", () => {
+        const layer = {};
+        const kept = { get: () => ({}) };
+        const hidden = { get: () => layer };
+        const interactions = model.get("interactions");
+        interactions.disableFeatureInteraction();
+        sinon.stub(model, "getSelectedFeatures").returns({
+          models: [hidden, kept],
+        });
+        const setFeatures = sinon.stub(interactions, "setFeatures");
+
+        expect(model.clearSelectedFeaturesForLayer(layer)).to.be.true;
+
+        expect(setFeatures.firstCall.args[0]).to.deep.equal([kept]);
+        expect(setFeatures.firstCall.args[1]).to.equal("selectedFeatures");
+      });
     });
 
     describe("ToolbarView", () => {
@@ -410,6 +427,36 @@ define([
         expect(controller.state).to.equal("active");
         pressEscape();
         expect(controller.state).to.equal("idle");
+      });
+
+      it("cancels the capture when the frame changes during it", async () => {
+        exporter.exportMap.callsFake(
+          ({ signal }) =>
+            new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new DOMException("Aborted", "AbortError"));
+              });
+            }),
+        );
+        toolbar.pinSection("export");
+        const saving = controller.save();
+        widget.scene.canvas.getBoundingClientRect = () => ({
+          left: 0,
+          top: 0,
+          right: 800,
+          bottom: 500,
+          width: 800,
+          height: 500,
+        });
+        controller.updateFrame();
+        await saving;
+        expect(controller.state).to.equal("active");
+        expect(download.callCount).to.equal(0);
+        const status = toolbar
+          .getSectionByKey("export")
+          .sectionView.getPart("status");
+        expect(status.textContent).to.contain("resized");
+        expect(controller.frame.width).to.be.below(800);
       });
 
       it("stays in export mode and shows a message when the export fails", async () => {

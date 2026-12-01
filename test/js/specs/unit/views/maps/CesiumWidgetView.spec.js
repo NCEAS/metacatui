@@ -235,6 +235,84 @@ define([
       });
     });
 
+    describe("map export support", () => {
+      const makeScene = () => ({
+        rethrowRenderErrors: false,
+        debugShowFramesPerSecond: true,
+        canvas: {},
+        globe: { tilesLoaded: true },
+        primitives: { length: 0 },
+        requestRender: sinon.spy(),
+        screenSpaceCameraController: { enableInputs: true },
+      });
+
+      it("renderTo rethrows render errors and restores the render loop", () => {
+        const scene = makeScene();
+        const widget = {
+          useDefaultRenderLoop: true,
+          _showRenderLoopErrors: true,
+          resize: sinon.spy(),
+          render: () => {
+            expect(scene.rethrowRenderErrors).to.equal(true);
+            // Cesium stops its render loop when a render fails.
+            widget.useDefaultRenderLoop = false;
+            throw new Error("out of memory");
+          },
+        };
+        state.view.scene = scene;
+        state.view.widget = widget;
+        const draw = sinon.spy();
+
+        expect(() => state.view.renderTo(draw)).to.throw("out of memory");
+
+        expect(draw.callCount).to.equal(0);
+        expect(scene.rethrowRenderErrors).to.equal(false);
+        expect(widget.useDefaultRenderLoop).to.equal(true);
+        expect(widget._showRenderLoopErrors).to.equal(true);
+        expect(scene.debugShowFramesPerSecond).to.equal(true);
+      });
+
+      it("counts visible layers that have not been added to the scene yet", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        state.view.model.set(
+          "layers",
+          new MapAssets([
+            { visible: true, opacity: 1, status: "loading" },
+            { visible: false, opacity: 1, status: "loading" },
+            { visible: true, opacity: 1, status: "ready" },
+          ]),
+        );
+
+        expect(state.view.getUnsettledCount()).to.equal(1);
+      });
+
+      it("keeps flights to an object target pointing straight down while locked", () => {
+        const flyTo = sinon.spy();
+        state.view.camera = { flyTo, heading: 1 };
+        state.view.topDownLocked = true;
+        const destination = new Cesium.Cartesian3(1, 2, 3);
+
+        state.view.completeFlight({ destination });
+
+        const target = flyTo.firstCall.args[0];
+        expect(target.destination).to.equal(destination);
+        expect(target.orientation.pitch).to.equal(-Cesium.Math.PI_OVER_TWO);
+        expect(target.orientation.heading).to.equal(1);
+      });
+
+      it("stops a flight in progress when the camera inputs are disabled", () => {
+        const cancelFlight = sinon.spy();
+        state.view.scene = makeScene();
+        state.view.camera = { cancelFlight };
+
+        state.view.setCameraInputsEnabled(false);
+        expect(cancelFlight.callCount).to.equal(1);
+        state.view.setCameraInputsEnabled(true);
+        expect(cancelFlight.callCount).to.equal(1);
+      });
+    });
+
     describe("cleanup", () => {
       it("destroys the Cesium widget on close", () => {
         state.view.render();
