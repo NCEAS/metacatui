@@ -15,7 +15,6 @@ define([
   "views/maps/export/canvas/layout/ExportLayout",
   "views/maps/export/canvas/layout/FrameLayout",
   "views/maps/export/canvas/layout/PlacementLayout",
-  "models/maps/export/scaleBar",
   "views/maps/export/canvas/painters/FramePainter",
   "views/maps/export/canvas/painters/CitationsPainter",
 ], (
@@ -25,12 +24,10 @@ define([
   ExportLayout,
   FrameLayout,
   PlacementLayout,
-  ScaleBar,
   FramePainter,
   CitationsPainter,
 ) => {
   const {
-    STYLE,
     FONT_FAMILY,
     EXPORT_BACKGROUND_COLOR,
     EXPORT_RESOLUTION_MULTIPLIER,
@@ -83,7 +80,7 @@ define([
     const computeLayout = () => {
       const content = options.getContent ? options.getContent() : options;
       return ExportLayout.compute({
-        frame: { width: frame.width, height: frame.height },
+        frame,
         entries: content.entries,
         citations: content.citations,
         measure,
@@ -124,18 +121,11 @@ define([
     }
 
     const viewInfo = widget.getExportViewInfo(frame);
-    const choice = ScaleBar.chooseScaleBar(
-      viewInfo.metersPerPixel,
-      STYLE.scaleBar.maxBarWidth,
-    );
-    const frameSize = { width: frame.width, height: frame.height };
-    const { scaleBar, northArrow } = PlacementLayout.placeControls({
-      frame: frameSize,
-      choice,
+    const { scaleBar, northArrow } = PlacementLayout.placeForView({
+      frame,
+      layout,
+      metersPerPixel: viewInfo.metersPerPixel,
       measure,
-      legendRight: layout.legend
-        ? layout.legend.x + layout.legend.layout.width
-        : 0,
     });
 
     const out = document.createElement("canvas");
@@ -170,8 +160,7 @@ define([
     });
     if (!drawn) throw new Error("The map could not be rendered.");
 
-    const {width} = out;
-    const {height} = out;
+    const { width, height } = out;
     const blob = await toBlob(out);
     out.width = 0;
     out.height = 0;
@@ -205,14 +194,13 @@ define([
    * @param {AbortSignal} [options.signal] Aborts the export.
    * @param {function(string): void} [options.onStatus] Called with
    * "loadingPreview", "loadingDetail" and "rendering".
-   * @param {number} [options.multiplier] The preferred resolution factor.
    * @returns {Promise<ExportResult>} The image. Rejects with an AbortError if
    * aborted.
    */
   async function exportMap(options) {
     const opts = { onStatus: () => {}, ...options };
     const { widget } = opts;
-    const desired = opts.multiplier || EXPORT_RESOLUTION_MULTIPLIER;
+    const desired = EXPORT_RESOLUTION_MULTIPLIER;
 
     const measure = CanvasTextUtilities.createMeasurer(
       document.createElement("canvas").getContext("2d"),

@@ -8,7 +8,10 @@
  * @classcategory Views/Maps/Export/Canvas/Layout
  * @since 0.0.0
  */
-define(["views/maps/export/constants"], (constants) => {
+define(["views/maps/export/constants", "models/maps/export/scaleBar"], (
+  constants,
+  ScaleBar,
+) => {
   const { STYLE } = constants;
 
   /**
@@ -115,5 +118,29 @@ define(["views/maps/export/constants"], (constants) => {
     return { scaleBar, northArrow };
   }
 
-  return { placeControls };
+  /**
+   * Places the controls for the current view, next to the layout's legend.
+   * @param {object} options Options.
+   * @param {{width: number, height: number}} options.frame The frame.
+   * @param {object} options.layout The `ExportLayout` layout.
+   * @param {number} options.metersPerPixel Ground distance per frame pixel.
+   * @param {Function} options.measure The `measure` function.
+   * @returns {{scaleBar: (object|null), northArrow: object}} See
+   * {@link placeControls}.
+   */
+  function placeForView({ frame, layout, metersPerPixel, measure }) {
+    return placeControls({
+      frame: { width: frame.width, height: frame.height },
+      choice: ScaleBar.chooseScaleBar(
+        metersPerPixel,
+        STYLE.scaleBar.maxBarWidth,
+      ),
+      measure,
+      legendRight: layout.legend
+        ? layout.legend.x + layout.legend.layout.width
+        : 0,
+    });
+  }
+
+  return { placeControls, placeForView };
 });

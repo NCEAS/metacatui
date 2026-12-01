@@ -2251,12 +2251,9 @@ define([
        * so that the extra pixels show finer detail rather than a blown-up
        * version of the usual detail. Call with 1 to restore.
        * @param {number} [scale] The factor to multiply the resolution by.
-       * @param {object} [options] Options.
-       * @param {boolean} [options.scaleDetail] Set to false to leave the
-       * screen space error alone.
        * @since 2.41.0
        */
-      setResolutionScale(scale = 1, { scaleDetail = true } = {}) {
+      setResolutionScale(scale = 1) {
         const { scene, widget } = this;
         if (!widget || widget.isDestroyed()) return;
 
@@ -2271,7 +2268,7 @@ define([
             });
             this.detailBaseline = null;
           }
-        } else if (scaleDetail) {
+        } else {
           if (!this.detailBaseline) {
             this.detailBaseline = {
               globe: scene.globe.maximumScreenSpaceError,
@@ -2295,15 +2292,6 @@ define([
         // Otherwise the canvas keeps its old size until the next frame.
         widget.resize();
         scene.requestRender();
-      },
-
-      /**
-       * @returns {boolean} True when the globe, the 3D tilesets and the vector
-       * data have everything they need for the current camera position.
-       * @since 2.41.0
-       */
-      isSceneIdle() {
-        return this.getUnsettledCount() === 0;
       },
 
       /**
@@ -2345,29 +2333,24 @@ define([
       /**
        * Waits until the map has finished loading the data for the current view.
        * Resolves when the scene has been idle for a quiet period, when nothing
-       * has progressed for `stallMs`, or when `timeoutMs` has passed in total.
+       * has progressed for `EXPORT_SETTLE_STALL_MS`, or when
+       * `EXPORT_SETTLE_TIMEOUT_MS` has passed in total.
        * Progress is a tileset loading another tile, the globe finishing a
        * tile, or a layer finishing loading.
        * @param {object} [options] Options.
        * @param {AbortSignal} [options.signal] Rejects with an AbortError when
        * aborted.
-       * @param {number} [options.timeoutMs] The limit on the total wait.
-       * @param {number} [options.stallMs] The limit on the wait without
-       * progress.
-       * @param {number} [options.stableFrames] How many frames must render
-       * while idle.
-       * @param {number} [options.quietMs] How long the scene must stay idle.
        * @returns {Promise<{settled: boolean}>} `settled` is false when a limit
        * was reached first.
        * @since 2.41.0
        */
-      whenSceneSettled({
-        signal,
-        timeoutMs = ExportConstants.EXPORT_SETTLE_TIMEOUT_MS,
-        stallMs = ExportConstants.EXPORT_SETTLE_STALL_MS,
-        stableFrames = ExportConstants.EXPORT_SETTLE_STABLE_FRAMES,
-        quietMs = ExportConstants.EXPORT_QUIET_MS,
-      } = {}) {
+      whenSceneSettled({ signal } = {}) {
+        const {
+          EXPORT_SETTLE_TIMEOUT_MS,
+          EXPORT_SETTLE_STALL_MS,
+          EXPORT_SETTLE_STABLE_FRAMES,
+          EXPORT_QUIET_MS,
+        } = ExportConstants;
         const view = this;
         const { scene } = view;
         return new Promise((resolve, reject) => {
@@ -2419,12 +2402,15 @@ define([
             } else if (idleSince === null) {
               idleSince = now;
               frames = 0;
-            } else if (now - idleSince >= quietMs && frames >= stableFrames) {
+            } else if (
+              now - idleSince >= EXPORT_QUIET_MS &&
+              frames >= EXPORT_SETTLE_STABLE_FRAMES
+            ) {
               finish(resolve, { settled: true });
               return;
             }
-            const stalled = now - lastProgress >= stallMs;
-            if (stalled || now - start >= timeoutMs) {
+            const stalled = now - lastProgress >= EXPORT_SETTLE_STALL_MS;
+            if (stalled || now - start >= EXPORT_SETTLE_TIMEOUT_MS) {
               // Stringified so the details show without expanding the object.
               // eslint-disable-next-line no-console
               console.warn(

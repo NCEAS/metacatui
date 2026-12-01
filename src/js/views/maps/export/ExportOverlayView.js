@@ -10,7 +10,6 @@ define([
   "views/maps/export/canvas/loadLogo",
   "models/maps/export/legendEntries",
   "models/maps/export/citations",
-  "models/maps/export/scaleBar",
   "views/maps/export/canvas/painters/FramePainter",
 ], (
   _,
@@ -22,7 +21,6 @@ define([
   loadLogo,
   getLegendEntries,
   getCitations,
-  ScaleBar,
   FramePainter,
 ) => {
   const BLOCK = "map-export-overlay";
@@ -37,7 +35,7 @@ define([
             </div>
           </div>`;
 
-  const { STYLE, FONT_FAMILY } = constants;
+  const { FONT_FAMILY } = constants;
 
   /**
    * @class ExportOverlayView
@@ -276,18 +274,11 @@ define([
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
         const info = this.widget.getExportViewInfo(this.frame);
-        const choice = ScaleBar.chooseScaleBar(
-          info.metersPerPixel,
-          STYLE.scaleBar.maxBarWidth,
-        );
-        const frameSize = { width: this.frame.width, height: this.frame.height };
-        const { scaleBar, northArrow } = PlacementLayout.placeControls({
-          frame: frameSize,
-          choice,
+        const { scaleBar, northArrow } = PlacementLayout.placeForView({
+          frame: this.frame,
+          layout: this.layout,
+          metersPerPixel: info.metersPerPixel,
           measure: this.measure,
-          legendRight: this.layout.legend
-            ? this.layout.legend.x + this.layout.legend.layout.width
-            : 0,
         });
         FramePainter.paintFrame(ctx, {
           layout: this.layout,

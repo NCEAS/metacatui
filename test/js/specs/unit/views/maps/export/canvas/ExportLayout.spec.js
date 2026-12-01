@@ -284,5 +284,42 @@ define([
         expect(northArrow).to.be.an("object");
       });
     });
+
+    describe("placeForView", () => {
+      const frame = { width: 800, height: 500, left: 10, top: 10 };
+      const layout = { legend: null };
+
+      it("chooses a scale bar from the view", () => {
+        const { scaleBar } = PlacementLayout.placeForView({
+          frame,
+          layout,
+          metersPerPixel: 10,
+          measure,
+        });
+        expect(scaleBar.label).to.be.a("string");
+      });
+
+      it("leaves the scale bar out when the scale is unknown", () => {
+        const { scaleBar, northArrow } = PlacementLayout.placeForView({
+          frame,
+          layout,
+          metersPerPixel: null,
+          measure,
+        });
+        expect(scaleBar).to.be.null;
+        expect(northArrow).to.be.an("object");
+      });
+
+      it("keeps clear of the legend", () => {
+        const legendLayout = { width: frame.width - 16 - 16 - 120 };
+        const { scaleBar } = PlacementLayout.placeForView({
+          frame,
+          layout: { legend: { x: 0, layout: legendLayout } },
+          metersPerPixel: 10,
+          measure,
+        });
+        expect(scaleBar.x).to.be.at.least(legendLayout.width + 16);
+      });
+    });
   });
 });

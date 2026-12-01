@@ -185,7 +185,6 @@ define([
       this.updateFrame();
       this.overlay.refreshContent();
       this.overlay.start();
-      this.trigger("export:start");
     }
 
     /**
@@ -217,7 +216,6 @@ define([
       this.panel?.setStatus("");
       this.toolbar.releaseSection(SECTION_KEY);
       this.widget.scene?.requestRender();
-      this.trigger("export:end");
     }
 
     /**
@@ -389,8 +387,6 @@ define([
 
       if (!result) return;
       this.downloadBlob(result.blob, makeFileName());
-      // Triggers "export:complete" with the ExportResult.
-      this.trigger("export:complete", result);
       if (!result.settled) {
         // Stay in export mode so the user can retry once the map has loaded.
         panel?.setStatus(MESSAGES.incomplete, { isError: true });

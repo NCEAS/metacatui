@@ -60,5 +60,5 @@ define([], () => {
     return null;
   }
 
-  return { chooseScaleBar, formatDistance, DISTANCES };
+  return { chooseScaleBar, formatDistance };
 });

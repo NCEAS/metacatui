@@ -111,7 +111,6 @@ define([
       : null;
 
     return {
-      frame: { width: frame.width, height: frame.height },
       legend,
       overflowBand,
       citationsBand,

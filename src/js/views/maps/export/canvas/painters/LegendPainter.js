@@ -124,5 +124,5 @@ define(["views/maps/export/constants"], (constants) => {
     ctx.restore();
   }
 
-  return { paintLegend, roundedRect };
+  return { paintLegend };
 });
