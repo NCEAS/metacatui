@@ -807,7 +807,8 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   );
 }
 
-.toolbar__link:hover .toolbar__link-title:not(.toolbar__link-title--hidden) {
+.toolbar__link:is(:hover, :focus-visible)
+  .toolbar__link-title:not(.toolbar__link-title--hidden) {
   display: block;
   padding: 0.25rem 0.5rem;
   border-radius: var(--map-border-radius-small);
