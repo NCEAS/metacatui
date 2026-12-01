@@ -27,6 +27,24 @@ define(["common/CanvasTextUtilities"], (CanvasTextUtilities) => {
       });
     });
 
+    describe("fitText", () => {
+      const m = (text) => text.length;
+
+      it("leaves text that fits", () => {
+        expect(CanvasTextUtilities.fitText("abc", 3, m)).to.equal("abc");
+      });
+
+      it("shortens text with an ellipsis", () => {
+        expect(CanvasTextUtilities.fitText("abcdefgh", 4, m)).to.equal(
+          "abc\u2026",
+        );
+      });
+
+      it("returns an empty string when nothing fits", () => {
+        expect(CanvasTextUtilities.fitText("abc", 0, m)).to.equal("");
+      });
+    });
+
     describe("createMeasurer", () => {
       it("sets the font on the context before measuring", () => {
         const ctx = {

@@ -64,6 +64,26 @@ define([], () => {
       if (line) lines.push(line);
       return lines.length ? lines : [""];
     },
+
+    /**
+     * Shortens text with an ellipsis so that it is no wider than `maxWidth`.
+     * @param {string} text The text.
+     * @param {number} maxWidth The width limit.
+     * @param {function(string): number} measure Returns the width of a string.
+     * @returns {string} The text, unchanged if it fits. Empty if not even the
+     * ellipsis fits.
+     */
+    fitText(text, maxWidth, measure) {
+      const full = String(text ?? "");
+      if (measure(full) <= maxWidth) return full;
+      const chars = Array.from(full);
+      while (chars.length) {
+        chars.pop();
+        const candidate = `${chars.join("").trimEnd()}\u2026`;
+        if (measure(candidate) <= maxWidth) return candidate;
+      }
+      return measure("\u2026") <= maxWidth ? "\u2026" : "";
+    },
   };
 
   return CanvasTextUtilities;

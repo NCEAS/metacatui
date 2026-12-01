@@ -329,10 +329,12 @@ define([
       this.abortController = abortController;
       const { overlay, panel } = this;
 
+      // Read before Save is disabled, which can drop focus from the button.
+      const focusBefore = document.activeElement;
       overlay.stop();
       panel?.setSaveEnabled(false);
       panel?.setStatus(MESSAGES.loadingPreview);
-      overlay.showMask(MESSAGES.loadingPreview);
+      overlay.showMask(MESSAGES.loadingPreview, { returnFocusTo: focusBefore });
       this.widget.setCameraInputsEnabled(false);
       this.setInert(true);
 
@@ -354,9 +356,12 @@ define([
             panel?.setStatus(message);
           },
         });
-        if (abortController.signal.aborted) result = null;
+        if (abortController.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
       } catch (error) {
         if (error?.name === "AbortError") {
+          result = null;
           panel?.setStatus(
             this.resizedDuringCapture ? MESSAGES.resized : MESSAGES.canceled,
           );
@@ -373,12 +378,14 @@ define([
       }
       this.abortController = null;
       this.state = "active";
-      overlay.hideMask();
+      overlay.hideMask({ restoreFocus: false });
       this.widget.setCameraInputsEnabled(true);
       this.setInert(false);
       overlay.start();
       // The frame may have changed while the image was being created.
       this.updateFrame();
+      // Save can still be disabled after the update, so fall back to Cancel.
+      overlay.restoreFocus(panel?.getCancelButton());
 
       if (!result) return;
       this.downloadBlob(result.blob, makeFileName());

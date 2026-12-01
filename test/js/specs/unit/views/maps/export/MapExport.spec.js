@@ -440,6 +440,47 @@ define([
         expect(controller.state).to.equal("idle");
       });
 
+      it("returns focus to Cancel when Save stays disabled after a cancellation", async () => {
+        exporter.exportMap.callsFake(
+          ({ signal }) =>
+            new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new DOMException("Aborted", "AbortError"));
+              });
+            }),
+        );
+        toolbar.pinSection("export");
+        const panel = toolbar.getSectionByKey("export").sectionView;
+        document.body.appendChild(panel.el);
+        panel.getSaveButton().focus();
+        const saving = controller.save();
+        sinon.stub(controller, "updatePanel").callsFake(() => {
+          panel.setSaveEnabled(false);
+        });
+        controller.cancel();
+        await saving;
+        expect(document.activeElement).to.equal(panel.getCancelButton());
+      });
+
+      it("shows a canceled message when the export resolves after being canceled", async () => {
+        let finish;
+        exporter.exportMap.returns(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        );
+        toolbar.pinSection("export");
+        const saving = controller.save();
+        controller.cancel();
+        finish({ blob: new Blob(["png"]), settled: true });
+        await saving;
+        const status = toolbar
+          .getSectionByKey("export")
+          .sectionView.getPart("status");
+        expect(status.textContent).to.equal("Export canceled.");
+        expect(download.callCount).to.equal(0);
+      });
+
       it("cancels the capture when the frame changes during it", async () => {
         exporter.exportMap.callsFake(
           ({ signal }) =>
@@ -571,6 +612,25 @@ define([
         widget.el.remove();
       });
 
+      it("returns focus to a disabled element, or else to the fallback", () => {
+        const widget = makeWidget();
+        document.body.appendChild(widget.el);
+        const opener = document.createElement("button");
+        const fallback = document.createElement("button");
+        widget.el.append(opener, fallback);
+        const overlay = new ExportOverlayView({ model, widget });
+        overlay.render();
+        widget.el.appendChild(overlay.el);
+        opener.focus();
+        overlay.showMask("Working", { returnFocusTo: opener });
+        opener.disabled = true;
+        overlay.hideMask({ restoreFocus: false });
+        overlay.restoreFocus(fallback);
+        expect(document.activeElement).to.equal(fallback);
+        overlay.onClose();
+        widget.el.remove();
+      });
+
       it("reports a missing scale bar", () => {
         const widget = makeWidget();
         widget.getExportViewInfo = () => ({
@@ -647,6 +707,50 @@ define([
         expect(error.message).to.equal("render failed");
         expect(widget.guardRenderLoop.callCount).to.equal(restore.callCount);
         expect(restore.callCount).to.be.above(0);
+      });
+
+      it("rejects promptly when aborted while the PNG is being encoded", async () => {
+        const widget = makeWidget();
+        widget.whenSceneSettled = async () => ({ settled: true });
+        widget.setResolutionScale = sinon.spy();
+        widget.renderTo = (draw) => {
+          const source = document.createElement("canvas");
+          source.width = 2000;
+          source.height = 1200;
+          draw(source);
+        };
+        let encoded;
+        const toBlob = sinon
+          .stub(HTMLCanvasElement.prototype, "toBlob")
+          .callsFake((callback) => {
+            encoded = callback;
+          });
+        try {
+          const controller = new AbortController();
+          const exporting = MapExporter.exportMap({
+            widget,
+            frame: { left: 0, top: 0, width: 500, height: 300 },
+            entries: [],
+            citations: [],
+            logo: null,
+            signal: controller.signal,
+          });
+          while (!encoded) {
+            // eslint-disable-next-line no-await-in-loop
+            await tick();
+          }
+          controller.abort();
+          let error = null;
+          try {
+            await exporting;
+          } catch (e) {
+            error = e;
+          }
+          expect(error?.name).to.equal("AbortError");
+          encoded(new Blob(["png"]));
+        } finally {
+          toBlob.restore();
+        }
       });
     });
   });

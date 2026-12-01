@@ -3,8 +3,9 @@
 define([
   "views/maps/export/canvas/layout/ExportLayout",
   "views/maps/export/canvas/layout/FrameLayout",
+  "views/maps/export/canvas/layout/LegendLayout",
   "views/maps/export/canvas/layout/PlacementLayout",
-], (ExportLayout, FrameLayout, PlacementLayout) => {
+], (ExportLayout, FrameLayout, LegendLayout, PlacementLayout) => {
   const { expect } = chai;
 
   // Every character is half as wide as the font size is tall.
@@ -207,6 +208,35 @@ define([
         expect(layout.citationsBand.height).to.be.at.least(
           c.logo.height + 2 * c.padding,
         );
+      });
+    });
+
+    describe("layoutLegend", () => {
+      it("shortens continuous labels so they stay inside the legend", () => {
+        const entry = {
+          layerId: "depth",
+          name: "Depth",
+          type: "continuous",
+          stops: [
+            { offset: 0, css: "rgb(0, 0, 0)" },
+            { offset: 1, css: "rgb(255, 255, 255)" },
+          ],
+          labels: ["1234567890123456789012345678901234567890", "5", "0"],
+        };
+        const layout = LegendLayout.layoutLegend({
+          entries: [entry],
+          maxWidth: 160,
+          measure,
+        });
+        expect(layout.overflow).to.have.lengthOf(0);
+        const { block } = layout.columns[0].items[0];
+        const inner = layout.width - 2 * layout.padding;
+        block.gradient.labels.forEach((label) => {
+          expect(
+            block.gradient.labelX + measure(label, layout.fontPx),
+          ).to.be.at.most(inner);
+        });
+        expect(block.gradient.labels[0]).to.match(/\u2026$/);
       });
     });
 

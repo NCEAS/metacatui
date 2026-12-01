@@ -87,6 +87,13 @@ define(["backbone"], (Backbone) => {
       },
 
       /**
+       * @returns {HTMLButtonElement|null} The Cancel button.
+       */
+      getCancelButton() {
+        return this.el.querySelector("[data-action='cancel']");
+      },
+
+      /**
        * Show the size of the image that will be saved.
        * @param {{width: number, height: number}|null} size The size in pixels,
        * or null when it is not known.

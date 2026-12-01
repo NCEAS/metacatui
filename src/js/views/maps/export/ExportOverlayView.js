@@ -316,28 +316,49 @@ define([
       /**
        * Cover the map with a message and a Cancel button.
        * @param {string} message The message.
+       * @param {object} [options] Options.
+       * @param {HTMLElement} [options.returnFocusTo] The element to give focus
+       * back to afterwards, when it is not the one focused now (e.g. because it
+       * has just been disabled).
        */
-      showMask(message) {
+      showMask(message, { returnFocusTo } = {}) {
         this.maskMessageEl.textContent = message;
-        if (this.maskEl.hidden) this.focusBeforeMask = document.activeElement;
+        if (this.maskEl.hidden) {
+          this.focusBeforeMask = returnFocusTo || document.activeElement;
+        }
         this.maskEl.hidden = false;
         this.maskEl.querySelector("button")?.focus();
       },
 
       /**
-       * Remove the mask, and return focus to where it was before the mask.
+       * Remove the mask.
+       * @param {object} [options] Options.
+       * @param {boolean} [options.restoreFocus] Whether to also call
+       * {@link ExportOverlayView#restoreFocus}. Pass false to do it later.
        */
-      hideMask() {
-        const wasHidden = this.maskEl.hidden;
+      hideMask({ restoreFocus = true } = {}) {
         this.maskEl.hidden = true;
+        if (restoreFocus) this.restoreFocus();
+      },
+
+      /**
+       * Return focus to where it was before the mask, if it is still on the
+       * mask or has been lost.
+       * @param {HTMLElement} [fallback] Gets focus when the original element is
+       * gone or disabled.
+       */
+      restoreFocus(fallback) {
         const previous = this.focusBeforeMask;
         this.focusBeforeMask = null;
-        if (wasHidden || !previous?.isConnected) return;
-        // Only move focus that is still on the mask, which has just been hidden.
         const { activeElement } = document;
-        if (activeElement === document.body || this.maskEl.contains(activeElement)) {
-          previous.focus();
+        if (
+          activeElement !== document.body &&
+          !this.maskEl.contains(activeElement)
+        ) {
+          return;
         }
+        const usable = (el) => el?.isConnected && !el.disabled;
+        [previous, fallback].find(usable)?.focus();
       },
 
       /**

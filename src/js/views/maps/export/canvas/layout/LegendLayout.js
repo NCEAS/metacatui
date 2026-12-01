@@ -12,7 +12,7 @@ define([
   "common/CanvasTextUtilities",
   "views/maps/export/constants",
 ], (CanvasTextUtilities, constants) => {
-  const { wrapText } = CanvasTextUtilities;
+  const { wrapText, fitText } = CanvasTextUtilities;
   const { STYLE, LEGEND_MIN_FONT_PX } = constants;
 
   /**
@@ -50,19 +50,23 @@ define([
 
     let bodyWidth = 0;
     let bodyHeight = 0;
+    const labelMax = Math.max(maxWidth - swatch - L.swatchGap, fontPx * 4);
     if (entry.type === "continuous") {
-      const labelWidth = Math.max(...entry.labels.map(regular));
+      // Each label has one line, so a long one is shortened instead.
+      const labels = entry.labels.map((label) =>
+        fitText(label, labelMax, regular),
+      );
+      const labelWidth = Math.max(...labels.map(regular));
       bodyHeight = lineHeight * L.gradientRows;
       bodyWidth = swatch + L.swatchGap + labelWidth;
       block.gradient = {
         width: swatch,
         height: bodyHeight,
         stops: entry.stops,
-        labels: entry.labels,
+        labels,
         labelX: swatch + L.swatchGap,
       };
     } else {
-      const labelMax = Math.max(maxWidth - swatch - L.swatchGap, fontPx * 4);
       let y = 0;
       block.rows = entry.categories.map((category) => {
         const lines = wrapText(category.label, labelMax, regular);

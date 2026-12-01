@@ -35,12 +35,36 @@ define([
     EXPORT_RETRY_FACTOR,
   } = constants;
 
-  const toBlob = (canvas) =>
-    new Promise((resolve) => {
-      canvas.toBlob(resolve, "image/png");
-    });
-
   const abortError = () => new DOMException("Aborted", "AbortError");
+
+  /**
+   * Encodes the canvas, then frees it. The encoder cannot be interrupted, so
+   * an abort rejects at once and the canvas is freed when encoding finishes.
+   * @param {HTMLCanvasElement} canvas The canvas.
+   * @param {AbortSignal} [signal] Aborts the wait.
+   * @returns {Promise<Blob|null>} The PNG.
+   */
+  const encodePng = (canvas, signal) =>
+    new Promise((resolve, reject) => {
+      const release = () => {
+        // eslint-disable-next-line no-param-reassign
+        canvas.width = 0;
+        // eslint-disable-next-line no-param-reassign
+        canvas.height = 0;
+      };
+      if (signal?.aborted) {
+        release();
+        reject(abortError());
+        return;
+      }
+      const onAbort = () => reject(abortError());
+      signal?.addEventListener("abort", onAbort, { once: true });
+      canvas.toBlob((blob) => {
+        signal?.removeEventListener("abort", onAbort);
+        release();
+        resolve(blob);
+      }, "image/png");
+    });
 
   /**
    * @typedef {object} ExportResult
@@ -161,9 +185,7 @@ define([
     if (!drawn) throw new Error("The map could not be rendered.");
 
     const { width, height } = out;
-    const blob = await toBlob(out);
-    out.width = 0;
-    out.height = 0;
+    const blob = await encodePng(out, signal);
     if (!blob) throw new Error("The image could not be created.");
     return {
       blob,
