@@ -2295,17 +2295,26 @@ define([
       },
 
       /**
-       * @returns {Cesium.Cesium3DTileset[]} The tilesets that are still loading
-       * and belong to a layer that is visible. Hidden layers keep requesting
+       * @returns {Cesium.Cesium3DTileset[]} The tilesets that are shown and
+       * belong to a layer that is visible. Hidden layers keep requesting
        * tiles, but nothing they load appears in the export.
        * @since 2.41.0
        */
-      getPendingTilesets() {
+      getVisibleTilesets() {
         return this.getTilesets().filter((t) => {
-          if (!t.show || t.tilesLoaded) return false;
+          if (!t.show) return false;
           const mapAsset = t.mapAssetModel;
           return !mapAsset || mapAsset.isVisible();
         });
+      },
+
+      /**
+       * @returns {Cesium.Cesium3DTileset[]} The visible tilesets that are still
+       * loading.
+       * @since 2.41.0
+       */
+      getPendingTilesets() {
+        return this.getVisibleTilesets().filter((t) => !t.tilesLoaded);
       },
 
       /**
@@ -2400,7 +2409,7 @@ define([
             const now = Date.now();
             const unsettled = view.getUnsettledCount();
             const loaded = view
-              .getTilesets()
+              .getVisibleTilesets()
               .reduce((n, t) => n + t.statistics.numberOfLoadedTilesTotal, 0);
             if (unsettled < lastUnsettled || loaded > mostLoaded) {
               lastProgress = now;

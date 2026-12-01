@@ -302,6 +302,23 @@ define([
         expect(state.view.getUnsettledCount()).to.equal(1);
       });
 
+      it("ignores hidden tilesets when looking for loading progress", () => {
+        const tileset = (show, visible) => ({
+          show,
+          tilesLoaded: false,
+          mapAssetModel: { isVisible: () => visible },
+        });
+        const shown = tileset(true, true);
+        state.view.getTilesets = () => [
+          shown,
+          tileset(false, true),
+          tileset(true, false),
+        ];
+
+        expect(state.view.getVisibleTilesets()).to.deep.equal([shown]);
+        expect(state.view.getPendingTilesets()).to.deep.equal([shown]);
+      });
+
       it("keeps flights to an object target pointing straight down while locked", () => {
         const flyTo = sinon.spy();
         state.view.camera = { flyTo, heading: 1 };
