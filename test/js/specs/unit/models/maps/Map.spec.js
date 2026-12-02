@@ -95,12 +95,13 @@ define([
         const map = new Map({
           layers: [
             { layerId: "layer-1", visible: true },
-            { layerId: "layer-2", visible: true },
+            { layerId: "layer-2", visible: true, opacity: 0 },
           ],
         });
 
         expect(map.get("layers").at(0).get("visible")).to.be.false;
         expect(map.get("layers").at(1).get("visible")).to.be.false;
+        expect(map.get("layers").at(1).get("opacity")).to.equal(0);
       });
 
       it("preserves configured visibility for flat layers", () => {
@@ -131,6 +132,36 @@ define([
 
         expect(map.getAllLayers()[0].get("visible")).to.be.false;
         expect(map.getAllLayers()[1].get("visible")).to.be.true;
+      });
+
+      it("shows a layer at 0% configured opacity when a shared URL enables it", () => {
+        SearchParams.updateStateInUrl({
+          enabledLayerIds: ["water", "streams"],
+        });
+        const map = new Map({
+          showShareUrl: true,
+          layerCategories: [
+            {
+              layers: [
+                { layerId: "water", visible: true, opacity: 0 },
+                { layerId: "streams", visible: false, opacity: 0.01 },
+                { layerId: "roads", visible: true, opacity: 0 },
+              ],
+            },
+          ],
+        });
+        const [water, streams, roads] = map.getAllLayers();
+
+        expect(water.attributes).to.include({ visible: true, opacity: 0.5 });
+        expect(water.toConfig()).to.include({ visible: true, opacity: 0 });
+        expect(streams.attributes).to.include({ visible: true, opacity: 0.01 });
+        expect(roads.attributes).to.include({ visible: false, opacity: 0 });
+
+        map.updateSearchParams();
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
+          "water",
+          "streams",
+        ]);
       });
 
       it("defaults flat layers with undefined visibility to visible", () => {
@@ -357,6 +388,41 @@ define([
         expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
           "layer-1",
         ]);
+      });
+    });
+
+    describe("resetLayerVisibility", () => {
+      it("keeps a failed layer hidden when restoring configured visibility", () => {
+        const map = new Map({
+          layers: [
+            { layerId: "water", visible: true },
+            { layerId: "roads", visible: true },
+          ],
+        });
+        const [water, roads] = map.getAllLayers();
+        water.set("visible", false);
+        roads.setError(new Error("Layer failed to load"));
+
+        map.resetLayerVisibility();
+        map.set("showShareUrl", true);
+        map.updateSearchParams();
+
+        expect(roads.get("visible")).to.be.false;
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
+          "water",
+        ]);
+      });
+
+      it("hides a layer at 0% configured opacity after it was shown", () => {
+        const map = new Map({
+          layers: [{ layerId: "water", visible: true, opacity: 0 }],
+        });
+        const [water] = map.getAllLayers();
+
+        water.show();
+        expect(water.attributes).to.include({ visible: true, opacity: 0.5 });
+        map.resetLayerVisibility();
+        expect(water.attributes).to.include({ visible: false, opacity: 0.5 });
       });
     });
 
