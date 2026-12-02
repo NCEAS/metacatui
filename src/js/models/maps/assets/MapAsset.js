@@ -7,6 +7,8 @@ define([
   "common/IconUtilities",
   `${MetacatUI.root}/components/dayjs.min.js`,
 ], (_, Backbone, AssetColorPalette, IconUtilities, dayjs) => {
+  const TERRAIN_MODEL_TYPE = "CesiumTerrain";
+
   // These settings stay the same while someone uses the map. Read them from
   // the model so changes to a label or link appear in the saved config.
   const CONFIG_FIELDS_FROM_MODEL = [
@@ -419,6 +421,11 @@ define([
         });
         this._configValues = JSON.parse(JSON.stringify(configValues));
 
+        // Match moving the opacity slider to zero before loading the asset.
+        if (this.startsTransparent()) {
+          this.set("visible", false);
+        }
+
         // Set the color palette
         if (assetConfigCopy.colorPalette) {
           this.set(
@@ -445,7 +452,22 @@ define([
           }
         }
 
+        // Use on() so stopListening() leaves the error listener in place.
+        this.on("change:status", (_model, status) => {
+          if (status === "error") this.handleError();
+        });
         this.setListeners();
+      },
+
+      /**
+       * Check if the layer starts at 0% opacity. Terrain ignores opacity.
+       * @returns {boolean} Whether the layer config starts it at 0% opacity
+       * @since 0.0.0
+       */
+      startsTransparent() {
+        return (
+          this.type !== TERRAIN_MODEL_TYPE && this._configValues.opacity === 0
+        );
       },
 
       /**
@@ -555,15 +577,6 @@ define([
        * @since 2.27.0
        */
       setListeners() {
-        // Listen for changes to the status
-        this.stopListening(this, "change:status");
-        this.listenTo(this, "change:status", () => {
-          const status = this.get("status");
-          if (status === "error") {
-            this.handleError();
-          }
-        });
-
         if (this.get("status") === "error") return;
 
         // Listen for changes to the cesiumOptions object
