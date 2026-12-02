@@ -422,7 +422,7 @@ define([
         this._configValues = JSON.parse(JSON.stringify(configValues));
 
         // Match moving the opacity slider to zero before loading the asset.
-        if (this.type !== TERRAIN_MODEL_TYPE && this.get("opacity") === 0) {
+        if (this.startsTransparent()) {
           this.set("visible", false);
         }
 
@@ -457,6 +457,17 @@ define([
           if (status === "error") this.handleError();
         });
         this.setListeners();
+      },
+
+      /**
+       * Check if the layer starts at 0% opacity. Terrain ignores opacity.
+       * @returns {boolean} Whether the layer config starts it at 0% opacity
+       * @since 0.0.0
+       */
+      startsTransparent() {
+        return (
+          this.type !== TERRAIN_MODEL_TYPE && this._configValues.opacity === 0
+        );
       },
 
       /**
