@@ -72,6 +72,15 @@ define(["backbone"], (Backbone) => {
       },
 
       /**
+       * Moves keyboard focus to the panel, so that it leaves the toolbar link
+       * that was used to open it.
+       */
+      focus() {
+        this.el.setAttribute("tabindex", "-1");
+        this.el.focus({ preventScroll: true });
+      },
+
+      /**
        * @param {string} role The value of the element's data-role attribute.
        * @returns {HTMLElement|null} The element.
        */

@@ -186,6 +186,8 @@ define([
       this.panel?.setStatus("");
       this.updateFrame();
       this.overlay.start();
+      // The links stay fully visible while one of them has focus.
+      this.panel?.focus?.();
     }
 
     /**
