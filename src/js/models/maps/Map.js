@@ -57,18 +57,6 @@ define([
   }
 
   /**
-   * Parse layer visibility state from URL once for initialization.
-   * @returns {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}}
-   * URL-derived layer visibility state.
-   * @since 2.38.0
-   */
-  function parseLayerVisibilityStateFromUrl() {
-    const { enabledLayerIds, enabledLayerStateProvided } =
-      SearchParams.parseStateFromUrl();
-    return { enabledLayerIds, enabledLayerStateProvided };
-  }
-
-  /**
    * Ensure layer config entries are plain objects, not preconstructed models.
    * @param {Array<object>} layers Candidate layer config entries.
    * @param {string} configKey Name of the config property being validated.
@@ -84,56 +72,38 @@ define([
   }
 
   /**
-   * Apply URL visibility override for a layer when the `el` state is present.
-   * @param {object} layer A layer config object
+   * Check whether the URL's `el` parameter enables this layer.
+   * @param {string|undefined} layerId The layer ID, if configured
    * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} [visibilityState]
    * Parsed URL visibility
-   * @returns {boolean|undefined} The overridden visible value, if applicable
+   * @returns {boolean|undefined} Whether `el` includes the layer, or undefined
+   * if `el` or the layer ID is missing
    * @since 2.38.0
    */
-  function getUrlVisibilityOverride(layer, visibilityState) {
-    if (!visibilityState?.enabledLayerStateProvided) return undefined;
-    if (!layer.layerId) return undefined;
-    return visibilityState.enabledLayerIds.includes(layer.layerId);
+  function getUrlVisibilityOverride(layerId, visibilityState) {
+    if (!visibilityState?.enabledLayerStateProvided || !layerId) {
+      return undefined;
+    }
+    return visibilityState.enabledLayerIds.includes(layerId);
   }
 
   /**
-   * Normalize configured and runtime visibility for a layer config.
-   * configuredVisibility tracks the value configured in the portal. Visible
-   * tracks the current runtime value (which may be overridden from URL state).
-   * The function is idempotent to protect against calls where both visible and
-   * configuredVisibility are already set. If only one of the two is set, the
-   * other is inferred from it. If neither is set, the default is visible.
-   * @param {object} layer A layer config object
-   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}}
-   * [visibilityState] Parsed URL visibility state used to override runtime
-   * visible state
-   * @returns {object} The normalized layer config
+   * Keep configured visibility separate from any URL override.
+   * @param {object} layer A layer config
+   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} [visibilityState]
+   * Parsed URL visibility
+   * @returns {object} The layer config with its configured and current visibility
    * @since 2.38.0
    */
   function normalizeLayerVisibility(layer, visibilityState) {
-    const hasConfiguredVisibility = layer.configuredVisibility != null;
-    const hasVisible = layer.visible != null;
-    const configuredVisibilityIsTrue = layer.configuredVisibility === true;
-    const visibleIsTrue = layer.visible === true;
-
-    let configuredVisibility;
-    if (hasConfiguredVisibility) {
-      configuredVisibility = configuredVisibilityIsTrue;
-    } else if (hasVisible) {
-      configuredVisibility = visibleIsTrue;
-    } else {
-      configuredVisibility = true; // neither is configured: default to shown
-    }
-
-    const urlVisible = getUrlVisibilityOverride(layer, visibilityState);
-    const runtimeVisibility =
-      urlVisible ?? (hasVisible ? visibleIsTrue : configuredVisibility);
+    const { configuredVisibility: configured, visible } = layer;
+    const configuredVisibility = (configured ?? visible ?? true) === true;
+    const urlVisible = getUrlVisibilityOverride(layer.layerId, visibilityState);
 
     return {
       ...layer,
       configuredVisibility,
-      visible: runtimeVisibility,
+      visible: (urlVisible ?? visible ?? configuredVisibility) === true,
     };
   }
 
@@ -488,7 +458,7 @@ define([
         const config = options || {};
 
         if (config instanceof Object) {
-          const visibilityState = parseLayerVisibilityStateFromUrl();
+          const visibilityState = SearchParams.parseStateFromUrl();
           if (isNonEmptyArray(config.layerCategories)) {
             config.layerCategories.forEach((category) => {
               if (isNonEmptyArray(category?.layers)) {
@@ -517,6 +487,19 @@ define([
             this.set("layers", layers);
             this.get("layers").setMapModel(this);
             this.unset("layerCategories");
+          }
+
+          // Restore layers the shared link enables after their 0% opacity
+          // config initially hides them.
+          if (visibilityState.enabledLayerIds.length) {
+            this.getAllLayers().forEach((layer) => {
+              if (
+                layer.startsTransparent() &&
+                getUrlVisibilityOverride(layer.get("layerId"), visibilityState)
+              ) {
+                layer.show();
+              }
+            });
           }
 
           // Backward compatibility: keep legacy allLayers attribute populated.
@@ -1075,13 +1058,14 @@ define([
         this.zoomTo(this.get("homePosition"));
       },
 
-      /**
-       * Reset the visibility of all layers to the value that was in the intial
-       * configuration.
-       */
+      /** Reset visibility from config and keep failed layers hidden */
       resetLayerVisibility() {
         this.getAllLayers().forEach((layer) => {
-          layer.set("visible", layer.get("configuredVisibility"));
+          const visible =
+            layer.get("status") !== "error" &&
+            layer.get("configuredVisibility") &&
+            !layer.startsTransparent();
+          layer.set("visible", visible);
         });
       },
 

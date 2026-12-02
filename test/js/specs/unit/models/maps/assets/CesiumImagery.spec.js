@@ -125,6 +125,60 @@ define([
         expect(model.get("visible")).to.equal(visibleBeforeError);
       });
     });
+
+    it("keeps the layer hidden when an old provider finishes after a replacement fails", async () => {
+      const { model, providerReady } = state;
+      const error = new Error("Invalid imagery source");
+      Cesium[PROVIDER_TYPES.WMTS].throws(error);
+      model.createCesiumModel(true);
+      expect(model.get("status")).to.equal("error");
+      expect(model.isVisible()).to.be.false;
+
+      providerReady.resolve();
+      await providerReady.promise;
+      expect(model.get("statusDetails")).to.equal(error);
+      expect(model.get("cesiumModel")).to.be.null;
+    });
+  });
+
+  describe("CesiumImagery thumbnails", () => {
+    const state = cleanState(() => {
+      const requestImage = sinon.stub();
+      const layer = {
+        getViewableRectangle: () =>
+          Cesium.Rectangle.fromDegrees(10, 10, 20, 20),
+        imageryProvider: {
+          tilingScheme: new Cesium.GeographicTilingScheme(),
+          minimumLevel: 2,
+          requestImage,
+        },
+      };
+      const model = new CesiumImagery({ visible: false, thumbnail: "old.png" });
+      model.set({ cesiumModel: layer, status: "ready" }, { silent: true });
+      return { model, requestImage };
+    }, beforeEach);
+
+    afterEach(() => state.model.off("change:status", state.model.getThumbnail));
+
+    it("uses the tile that covers the centre of the imagery", async () => {
+      state.requestImage.resolves({ blob: new Blob(["tile"]) });
+      await state.model.getThumbnail();
+
+      expect(state.requestImage.calledOnceWithExactly(4, 1, 2)).to.be.true;
+      const thumbnail = state.model.get("thumbnail");
+      expect(thumbnail).to.match(/^blob:/);
+      URL.revokeObjectURL(thumbnail);
+    });
+
+    it("keeps the previous thumbnail and ready status when the tile is unavailable", async () => {
+      state.requestImage.onFirstCall().returns(undefined);
+      state.requestImage.onSecondCall().rejects(new Error("Tile unavailable"));
+      await state.model.getThumbnail();
+      await state.model.getThumbnail();
+
+      expect(state.model.get("thumbnail")).to.equal("old.png");
+      expect(state.model.get("status")).to.equal("ready");
+    });
   });
 
   describe("CesiumImagery source shortcuts", () => {
