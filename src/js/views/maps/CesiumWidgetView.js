@@ -2340,6 +2340,28 @@ define([
       },
 
       /**
+       * Logs the layers that failed to load, so a missing layer can be traced.
+       * @returns {number} How many layers failed.
+       * @since 2.41.0
+       */
+      reportFailedLayers() {
+        const failed = this.getFailedLayers();
+        if (failed.length) {
+          // eslint-disable-next-line no-console
+          console.warn(
+            `Map export: layers failed to load. ${JSON.stringify(
+              failed.map((asset) => ({
+                label: asset.get("label"),
+                type: asset.get("type"),
+                details: String(asset.get("statusDetails")),
+              })),
+            )}`,
+          );
+        }
+        return failed.length;
+      },
+
+      /**
        * @returns {number} How many of the globe, the visible layers that have
        * not been added to the scene yet, the shown 3D tilesets and the vector
        * data are still loading for the current camera position.
@@ -2448,7 +2470,7 @@ define([
               now - idleSince >= EXPORT_QUIET_MS &&
               frames >= EXPORT_SETTLE_STABLE_FRAMES
             ) {
-              const failedLayers = view.getFailedLayers().length;
+              const failedLayers = view.reportFailedLayers();
               finish(resolve, { settled: failedLayers === 0, failedLayers });
               return;
             }
@@ -2462,6 +2484,16 @@ define([
                   waitedMs: now - start,
                   pendingTiles: pending,
                   globeTilesLoaded: scene.globe?.tilesLoaded,
+                  terrain: (() => {
+                    const asset = view.model.get("terrains")?.first();
+                    return asset
+                      ? {
+                          status: asset.get("status"),
+                          visible: asset.isVisible(),
+                          providerReady: scene.terrainProvider?.ready,
+                        }
+                      : null;
+                  })(),
                   tilesetsLoading: view.getPendingTilesets().length,
                   tilesets: view
                     .getPendingTilesets()
@@ -2485,7 +2517,7 @@ define([
               );
               finish(resolve, {
                 settled: false,
-                failedLayers: view.getFailedLayers().length,
+                failedLayers: view.reportFailedLayers(),
               });
               return;
             }
