@@ -319,7 +319,7 @@ define([
         expect(state.view.getPendingTilesets()).to.deep.equal([shown]);
       });
 
-      it("finds visible layers that failed to load, but does not count them as loading", () => {
+      it("reports a failed layer only while the user has it switched on, and does not count it as loading", () => {
         state.view.scene = makeScene();
         state.view.updateAllDataSources = () => true;
         state.view.model.set(
@@ -330,13 +330,21 @@ define([
             { visible: true, opacity: 1, status: "ready" },
           ]),
         );
-        // A failed asset is hidden by the model.
         state.view.model.getAllLayers().forEach((layer) => {
           if (layer.get("status") === "loading") layer.set("status", "error");
         });
 
-        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
+        // The model switches a failed layer off.
+        expect(state.view.getFailedLayers()).to.have.lengthOf(0);
         expect(state.view.getUnsettledCount()).to.equal(0);
+
+        const failed = state.view.model
+          .getAllLayers()
+          .filter((layer) => layer.get("status") === "error");
+        failed.forEach((layer) => layer.set("visible", true));
+        expect(state.view.getFailedLayers()).to.have.lengthOf(2);
+        failed[0].set("visible", false);
+        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
       });
 
       it("counts a visible terrain that is still loading, and reports one that failed", () => {

@@ -2321,22 +2321,26 @@ define([
 
       /**
        * @returns {MapAsset[]} The layers, and the terrain, that failed to load
-       * while they were meant to be shown. They are never added to the scene,
-       * so they are missing from the export. A failed asset is hidden, so its
-       * visibility before the error is used.
+       * while they are meant to be shown. They are never added to the scene,
+       * so they are missing from the export. A failed layer is switched off,
+       * so it only counts once the user switches it back on.
        * @since 2.41.0
        */
       getFailedLayers() {
         const terrain = this.model.get("terrains")?.first();
-        const assets = [...this.model.getAllLayers()];
-        if (terrain) assets.push(terrain);
-        return assets.filter(
-          (asset) =>
-            asset.get("status") === "error" &&
-            asset.get("visibilityBeforeError") === true &&
-            asset.get("opacity") > 0 &&
-            asset.get("temporarilyHidden") !== true,
-        );
+        const failed = this.model
+          .getAllLayers()
+          .filter(
+            (layer) => layer.get("status") === "error" && layer.isVisible(),
+          );
+        // The terrain has no switch, so its visibility before the error is used.
+        if (
+          terrain?.get("status") === "error" &&
+          terrain.get("visibilityBeforeError") === true
+        ) {
+          failed.push(terrain);
+        }
+        return failed;
       },
 
       /**
