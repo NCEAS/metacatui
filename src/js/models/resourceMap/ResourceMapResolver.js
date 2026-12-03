@@ -223,6 +223,9 @@ define([
      * @property {string} pid The PID of the object to find a resource map for
      * (generally an EML PID)
      * @property {string} [rm] The resolved resource map PID if successful
+     * @property {object} [meta] Details from the last resolution step
+     * @property {boolean} [meta.metadataOnly] Whether the lookups confirmed
+     * standalone metadata
      * @property {Array} log The event log for the resolution process,
      * including an array of events with timestamps, messages, and metadata.
      * @property {boolean} [unauthorized] Set to true when the resolution
@@ -356,7 +359,12 @@ define([
           rms,
         };
         if (metadataSearchResult.rm) {
-          if (await this.verify(metadataSearchResult.rm, pid, options)) {
+          const { isMember } = await this.verify(
+            metadataSearchResult.rm,
+            pid,
+            options,
+          );
+          if (isMember) {
             return this.status(
               pid,
               STATUS.indexMatch,
@@ -413,13 +421,15 @@ define([
 
       // ---- STORAGE ----
       let storedRM = null;
+      let storageMissConfirmed = false;
       try {
         storedRM = await this.checkStorage(pid);
+        storageMissConfirmed = !storedRM;
       } catch (error) {
         if (ErrorUtilities.isAbortError(error)) throw error;
         this.warn(`Error checking local storage for PID ${pid}`, error);
       }
-      if (storedRM && (await this.verify(storedRM, pid, options))) {
+      if (storedRM && (await this.verify(storedRM, pid, options)).isMember) {
         return this.status(pid, STATUS.storageMatch, storedRM, {
           ...resolutionMeta,
           source: "storage",
@@ -429,7 +439,10 @@ define([
 
       // ---- SYS META ----
       const smResult = await this.walkSysmeta(pid, options);
-      if (smResult.rm && (await this.verify(smResult.rm, pid, options))) {
+      if (
+        smResult.rm &&
+        (await this.verify(smResult.rm, pid, options)).isMember
+      ) {
         return this.status(pid, STATUS.smMatch, smResult.rm, {
           ...resolutionMeta,
           ...(smResult.meta || {}),
@@ -448,9 +461,8 @@ define([
       this.status(pid, STATUS.smMiss, null, smResult.meta);
 
       // ---- GUESS BY NAMING CONVENTION ----
-      const guessedPid = await this.guessPid(pid, options);
+      const { rm: guessedPid, fetchStatus } = await this.guessPid(pid, options);
       if (guessedPid) {
-        // Already verified in guessPid, so just return the result
         return this.status(pid, STATUS.guessMatch, guessedPid, {
           ...resolutionMeta,
           source: "guess",
@@ -459,6 +471,16 @@ define([
       this.status(pid, STATUS.guessMiss, null, { guessedPid });
 
       // ---- NOT FOUND ----
+      if (
+        resolutionMeta.isMetadata === true &&
+        resolutionMeta.indexMatch?.id === pid &&
+        resolutionMeta.rms?.length === 0 &&
+        storageMissConfirmed &&
+        smResult.meta?.cleanMiss === true &&
+        (fetchStatus === 404 || fetchStatus === 200)
+      ) {
+        resolutionMeta.metadataOnly = true;
+      }
       return this.status(pid, STATUS.allMiss, null, resolutionMeta);
     }
 
@@ -904,6 +926,7 @@ define([
       let currentPid = pid;
       const pastPids = [];
       let rm = null;
+      let earlierVersionsHaveNoMaps = true;
       const meta = { stepsBack: 0, pastPids };
 
       /* eslint-disable no-await-in-loop */
@@ -923,7 +946,10 @@ define([
           break;
         }
 
-        if (!prevPid) break;
+        if (!prevPid) {
+          meta.cleanMiss = earlierVersionsHaveNoMaps;
+          break;
+        }
         currentPid = prevPid;
         pastPids.push(currentPid);
         let indexResult = null;
@@ -939,6 +965,12 @@ define([
         if (indexResult.rm) {
           rm = indexResult.rm;
           break;
+        }
+        if (
+          indexResult.meta?.indexMatch?.id !== currentPid ||
+          indexResult.meta?.rms?.length !== 0
+        ) {
+          earlierVersionsHaveNoMaps = false;
         }
       }
 
@@ -980,31 +1012,34 @@ define([
     }
 
     /**
-     * Guesses the resource map PID based on the PID. The guessed PID is
-     * constructed by appending the PID to a predefined prefix.
-     * @param {string} pid The PID of the document to guess the RM PID for
+     * Check the resource map PID formed by adding the resource map prefix
+     * to the object PID.
+     * @param {string} pid The object PID
      * @param {object} [options] Verification options
      * @param {AbortSignal} [options.signal] Signal used to cancel resolver work
-     * @returns {Promise<string|null>} The guessed resource map PID if it exists
-     * and is linked to the PID, null otherwise
+     * @returns {Promise<{rm: string|null, fetchStatus: number}>} The matching
+     * resource map PID, if found, and the object fetch status
      */
     async guessPid(pid, options = {}) {
       const guessed = `${ResourceMap.RESOURCE_MAP_PID_PREFIX}${pid}`;
-      const isValid = await this.verify(guessed, pid, options);
-      return isValid ? guessed : null;
+      const { isMember, fetchStatus } = await this.verify(
+        guessed,
+        pid,
+        options,
+      );
+      return { rm: isMember ? guessed : null, fetchStatus };
     }
 
     /**
-     * Verifies that the given resource map PID exists and contains the pid
-     * as a member.
+     * Check whether the resource map contains the object and log the result.
      * @param {string} rm The PID of the resource map to verify
      * @param {string} pid The PID of the document to check
      * @param {object} [options] Fetch options
      * @param {number} [options.timeoutMs] The maximum time to wait for the
      * fetch.
      * @param {AbortSignal} [options.signal] Signal used to cancel the fetch
-     * @returns {Promise<boolean>} True if the RM is valid and contains the PID,
-     * false otherwise
+     * @returns {Promise<{isMember: boolean, fetchStatus: number}>} Membership
+     * result and fetch status
      */
     async verify(rm, pid, options = {}) {
       const { isMember, memberPids, fetchStatus } =
@@ -1021,7 +1056,7 @@ define([
       }
 
       this.status(pid, status, isMember ? rm : null, meta);
-      return isMember;
+      return { isMember, fetchStatus };
     }
 
     /**
