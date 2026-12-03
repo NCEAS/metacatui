@@ -7,6 +7,7 @@ define([
   "views/citations/CitationModalView",
   "views/notifications/NotificationModalView",
   "common/Utilities",
+  "common/ValueUtilities",
 ], (
   $,
   Backbone,
@@ -16,6 +17,7 @@ define([
   CitationModalView,
   NotificationModalView,
   Utilities,
+  ValueUtilities,
 ) => {
   "use strict";
 
@@ -398,7 +400,7 @@ define([
         const model = this.viewModel.get("metricsModel");
 
         // Check if the model's been fetched yet
-        if (!model.get("synced") && !model.get("fetching")) {
+        if (model.get("synced") === undefined) {
           model.fetch();
         }
 
@@ -756,7 +758,7 @@ define([
 
       /**
        * Temporarily show that notification changes were saved.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       showNotificationsSavedIndicator() {
         this.clearNotificationsSavedIndicator(true);
@@ -771,7 +773,7 @@ define([
       /**
        * Clear the temporary saved indicator timeout.
        * @param {boolean} [restore] Whether to restore the Watch button now.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       clearNotificationsSavedIndicator(restore = false) {
         if (this.notificationsSavedTimer) {
@@ -810,7 +812,7 @@ define([
         const mdqFormatIds = MetacatUI.appModel.get("mdqFormatIds") || [];
 
         return mdqFormatIds.some((pattern) =>
-          Utilities.wildcardToRegex(pattern).test(formatId),
+          ValueUtilities.wildcardToRegex(pattern).test(formatId),
         );
       },
 

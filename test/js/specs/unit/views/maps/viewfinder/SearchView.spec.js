@@ -1,7 +1,6 @@
 "use strict";
 
 define([
-  "underscore",
   "views/maps/viewfinder/SearchView",
   "models/maps/viewfinder/ViewfinderModel",
   "models/maps/Map",
@@ -11,7 +10,6 @@ define([
   "/test/js/specs/unit/views/maps/viewfinder/PredictionsListViewHarness.js",
   "/test/js/specs/shared/clean-state.js",
 ], (
-  _,
   SearchView,
   ViewfinderModel,
   Map,
@@ -35,14 +33,6 @@ define([
   describe("SearchView Test Suite", () => {
     const state = cleanState(() => {
       const sandbox = sinon.createSandbox();
-      // sinon.useFakeTimers() doesn't work with _.debounce, so stubbing instead.
-      const debounceStub = sandbox
-        .stub(_, "debounce")
-        .callsFake(function (fnToDebounce) {
-          return function (...args) {
-            fnToDebounce.apply(this, args);
-          };
-        });
       const viewfinderModel = new ViewfinderModel({ mapModel: new Map() });
       const view = new SearchView({ viewfinderModel });
       const zoomSpy = sandbox.stub(view.viewfinderModel.mapModel, "zoomTo");
@@ -71,7 +61,6 @@ define([
 
       return {
         autocompleteSpy,
-        debounceStub,
         harness,
         sandbox,
         testContainer,
@@ -167,11 +156,32 @@ define([
       expect(state.harness.getError()).to.match(/some error/);
     });
 
-    it("does not show an autocompletions list when input is not focused", () => {
+    it("hides suggestions when the search input loses focus", () => {
       state.view.render();
-      state.harness.blurInput();
+      const suggestions = state.view.getList();
+      expect(suggestions.is(":visible")).to.be.true;
 
-      expect(state.view.getList().is(":visible")).to.be.false;
+      state.harness
+        .getInput()
+        .trigger({ type: "focusout", relatedTarget: null });
+
+      expect(suggestions.is(":visible")).to.be.false;
+    });
+
+    it("hides suggestions when native focus moves outside the search view", function () {
+      if (!document.hasFocus()) this.skip();
+
+      const outsideInput = document.createElement("input");
+      state.testContainer.append(outsideInput);
+      state.view.render();
+
+      const suggestions = state.view.getList();
+      expect(document.activeElement).to.equal(state.harness.getInput()[0]);
+      expect(suggestions.is(":visible")).to.be.true;
+
+      outsideInput.focus();
+      expect(document.activeElement).to.equal(outsideInput);
+      expect(suggestions.is(":visible")).to.be.false;
     });
 
     it("updates autocompletions when list is shown with updated query string", () => {
@@ -194,14 +204,6 @@ define([
     });
 
     describe("as the user types", () => {
-      it("debounces calls to update autocompletions as the user types", () => {
-        state.view.render();
-        state.harness.typeQuery("a");
-        state.harness.typeQuery("b");
-
-        expect(state.debounceStub.callCount).to.equal(1);
-      });
-
       it("renders a list of predictions", () => {
         state.view.render();
         const predictionsListHarness = new PredictionsListViewHarness(

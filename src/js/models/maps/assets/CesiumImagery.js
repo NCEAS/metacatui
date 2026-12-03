@@ -7,6 +7,28 @@ define([
   "cesium",
   "models/maps/assets/MapAsset",
 ], function ($, _, Backbone, Cesium, MapAsset) {
+  const PROVIDER_TYPES = {
+    WMTS: "WebMapTileServiceImageryProvider",
+    WMS: "WebMapServiceImageryProvider",
+    TMS: "TileMapServiceImageryProvider",
+    ION: "IonImageryProvider",
+    OSM: "OpenStreetMapImageryProvider",
+    BING: "BingMapsImageryProvider",
+    NATURAL_EARTH: "NaturalEarthII",
+    USGS: "USGSImageryTopo",
+  };
+  const OSM_DEFAULT_URL = "https://tile.openstreetmap.org/";
+  const BING_DEFAULT_URL = "https://dev.virtualearth.net";
+  const VALIDATION_MESSAGES = {
+    WMTS_URL: "Enter a tile URL with {TileMatrix}, {TileCol}, and {TileRow}.",
+    ION_ID: "Enter a Cesium Ion asset ID as a whole number greater than 0.",
+    SERVICE_URL: "Enter the URL of the imagery service.",
+    WMS_LAYERS:
+      "Enter at least one layer name from the WMS service. Separate multiple names with commas.",
+    RECTANGLE:
+      "Enter all four coordinates in degrees, or leave all four blank. Longitudes must be between -180 and 180; latitudes between -90 and 90. South must be less than or equal to north.",
+  };
+
   /**
    * @classdesc A CesiumImagery Model contains the information required for Cesium to
    * request and draw high-resolution image tiles using several standards (Cesium
@@ -86,9 +108,7 @@ define([
         try {
           MapAsset.prototype.initialize.call(this, assetConfig);
 
-          if (assetConfig.type == "NaturalEarthII") {
-            this.initNaturalEarthII(assetConfig);
-          } else if (assetConfig.type == "USGSImageryTopo") {
+          if (this.get("type") === PROVIDER_TYPES.USGS) {
             this.initUSGSImageryTopo(assetConfig);
           }
 
@@ -101,55 +121,26 @@ define([
       },
 
       /**
-       * Initializes a CesiumImagery model for the Natural Earth II asset.
-       * @param {MapConfig#MapAssetConfig} [assetConfig] The initial values of the
-       * attributes, which will be set on the model.
+       * Save the current imagery source. Provider creation expands shortcuts
+       * and converts options on a copy, leaving these attributes as config.
+       * @returns {MapConfig#MapAssetConfig} A detached object of settings to save.
+       * @since 2.41.0
        */
-      initNaturalEarthII: function (assetConfig) {
-        try {
-          if (
-            !assetConfig.cesiumOptions ||
-            typeof assetConfig.cesiumOptions !== "object"
-          ) {
-            assetConfig.cesiumOptions = {};
-          }
-
-          assetConfig.cesiumOptions.url = Cesium.buildModuleUrl(
-            "Assets/Textures/NaturalEarthII",
-          );
-          this.set("type", "TileMapServiceImageryProvider");
-          this.set("cesiumOptions", assetConfig.cesiumOptions);
-        } catch (error) {
-          console.log(
-            "There was an error initializing NaturalEarthII in a CesiumImagery" +
-              ". Error details: " +
-              error,
-          );
-        }
+      toConfig() {
+        return {
+          ...MapAsset.prototype.toConfig.call(this),
+          type: this.get("type"),
+          cesiumOptions: this.getCesiumOptions(),
+        };
       },
 
       /**
-       * Initializes a CesiumImagery model for the USGS Imagery Topo asset.
+       * Set default metadata for the USGS Imagery Topo asset.
        * @param {MapConfig#MapAssetConfig} [assetConfig] The initial values of the
        * attributes, which will be set on the model.
        */
       initUSGSImageryTopo: function (assetConfig) {
         try {
-          if (
-            !assetConfig.cesiumOptions ||
-            typeof assetConfig.cesiumOptions !== "object"
-          ) {
-            assetConfig.cesiumOptions = {};
-          }
-          this.set("type", "WebMapServiceImageryProvider");
-          assetConfig.cesiumOptions.url =
-            "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryTopo/MapServer/WmsServer";
-          assetConfig.cesiumOptions.layers = "0";
-          assetConfig.cesiumOptions.parameters = {
-            transparent: true,
-            format: "image/png",
-          };
-          this.set("cesiumOptions", assetConfig.cesiumOptions);
           if (!assetConfig.moreInfoLink) {
             this.set(
               "moreInfoLink",
@@ -190,9 +181,8 @@ define([
        */
       createCesiumModel: function (recreate = false) {
         var model = this;
-        const cesiumOptions = this.getCesiumOptions();
-        var type = this.get("type");
-        var providerFunction = Cesium[type];
+        const cesiumOptions = this.getCesiumOptions() || {};
+        let type = this.get("type");
 
         // If the cesium model already exists, don't create it again unless specified
         if (!recreate && this.get("cesiumModel")) {
@@ -209,17 +199,31 @@ define([
           // TODO: brightness, contrast, gamma, etc.
         };
 
-        if (type === "BingMapsImageryProvider") {
+        if (type === PROVIDER_TYPES.NATURAL_EARTH) {
+          type = PROVIDER_TYPES.TMS;
+          cesiumOptions.url = Cesium.buildModuleUrl(
+            "Assets/Textures/NaturalEarthII",
+          );
+        } else if (type === PROVIDER_TYPES.USGS) {
+          type = PROVIDER_TYPES.WMS;
+          cesiumOptions.url =
+            "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryTopo/MapServer/WmsServer";
+          cesiumOptions.layers = "0";
+          cesiumOptions.parameters = {
+            transparent: true,
+            format: "image/png",
+          };
+        } else if (type === PROVIDER_TYPES.BING) {
+          cesiumOptions.url = cesiumOptions.url || BING_DEFAULT_URL;
           cesiumOptions.key =
             cesiumOptions.key || MetacatUI.AppConfig.bingMapsKey;
-        } else if (type === "IonImageryProvider") {
+        } else if (type === PROVIDER_TYPES.ION) {
           cesiumOptions.assetId = Number(cesiumOptions.ionAssetId);
           delete cesiumOptions.ionAssetId;
           cesiumOptions.accessToken =
             cesiumOptions.cesiumToken || MetacatUI.appModel.get("cesiumToken");
-        } else if (type === "OpenStreetMapImageryProvider") {
-          cesiumOptions.url =
-            cesiumOptions.url || "https://a.tile.openstreetmap.org/";
+        } else if (type === PROVIDER_TYPES.OSM) {
+          cesiumOptions.url = cesiumOptions.url || OSM_DEFAULT_URL;
         }
         if (cesiumOptions && cesiumOptions.tilingScheme) {
           const ts = cesiumOptions.tilingScheme;
@@ -243,6 +247,7 @@ define([
           );
         }
 
+        const providerFunction = Cesium[type];
         if (providerFunction && typeof providerFunction === "function") {
           let provider = new providerFunction(cesiumOptions);
           provider.readyPromise
@@ -250,10 +255,12 @@ define([
               // Imagery must be converted from a Cesium Imagery Provider to a Cesium
               // Imagery Layer. See
               // https://cesium.com/learn/cesiumjs-learn/cesiumjs-imagery/#imagery-providers-vs-layers
-              model.set(
-                "cesiumModel",
-                new Cesium.ImageryLayer(provider, initialAppearance),
+              const imageryLayer = new Cesium.ImageryLayer(
+                provider,
+                initialAppearance,
               );
+              imageryLayer.mapAssetModel = model;
+              model.set("cesiumModel", imageryLayer);
               model.set("status", "ready");
               model.setListeners();
             })
@@ -315,6 +322,192 @@ define([
               error,
           );
         }
+      },
+
+      /**
+       * Returns true when this imagery layer has at least one drawable tile
+       * in cache and is currently shown in the scene.
+       * @param {Cesium.Scene} scene The scene where this imagery is rendered.
+       * @returns {boolean} True when imagery should be considered display-ready.
+       * @since 2.41.0
+       */
+      isDisplayReadyInScene: function (scene) {
+        const imageryLayer = this.get("cesiumModel");
+        if (!imageryLayer || !scene || !scene.imageryLayers) {
+          return false;
+        }
+        if (!imageryLayer.show || !scene.imageryLayers.contains(imageryLayer)) {
+          return false;
+        }
+
+        const imageryCache = imageryLayer._imageryCache;
+        if (!imageryCache || typeof imageryCache !== "object") {
+          return false;
+        }
+
+        const cacheEntries = Object.values(imageryCache);
+        if (!cacheEntries.length) {
+          return false;
+        }
+
+        const imageryState = Cesium.ImageryState;
+        return cacheEntries.some(function (entry) {
+          if (!entry) {
+            return false;
+          }
+          return (
+            entry.state === imageryState.READY ||
+            entry.state === imageryState.TEXTURE_LOADED
+          );
+        });
+      },
+
+      /**
+       * Wrap this layer's imagery provider so outstanding tile requests can
+       * be counted directly from the promises Cesium creates, instead of
+       * inferred from Cesium's internal tile cache. The cache can retain
+       * stale/orphaned entries in a transient state indefinitely - for
+       * example, an ancestor tile kept around for level-of-detail fallback
+       * that Cesium stops reprocessing once it's no longer needed for the
+       * current view - which would otherwise look like "still loading" even
+       * though there is no real network/processing activity. Counting
+       * requestImage calls avoids that: a call either returns undefined
+       * synchronously (Cesium declined to make a request - no work done) or
+       * a promise that settles when the real work finishes.
+       * @param {Cesium.ImageryProvider} provider The provider to wrap.
+       * @param {Function} onPendingCountChange Called with the current
+       * pending request count whenever it changes.
+       * @returns {Function} A function that restores the original
+       * requestImage function.
+       * @since 2.41.0
+       */
+      wrapRequestImageForPendingCount: function (
+        provider,
+        onPendingCountChange,
+      ) {
+        if (!provider || typeof provider.requestImage !== "function") {
+          return function () {};
+        }
+
+        const originalRequestImage = provider.requestImage.bind(provider);
+        let pendingCount = 0;
+        let isUnwrapped = false;
+
+        provider.requestImage = function (x, y, level, request) {
+          const result = originalRequestImage(x, y, level, request);
+          if (result && typeof result.then === "function") {
+            pendingCount += 1;
+            onPendingCountChange(pendingCount);
+            const onSettled = function () {
+              if (isUnwrapped) {
+                return;
+              }
+              pendingCount = Math.max(0, pendingCount - 1);
+              onPendingCountChange(pendingCount);
+            };
+            result.then(onSettled, onSettled);
+          }
+          return result;
+        };
+
+        return function unwrap() {
+          isUnwrapped = true;
+          if (provider.requestImage !== originalRequestImage) {
+            provider.requestImage = originalRequestImage;
+          }
+        };
+      },
+
+      /**
+       * Start watching scene render events to mark this asset display-ready
+       * after its first drawable tile, and wrap the imagery provider to
+       * continuously track whether the layer currently has outstanding tile
+       * requests. Unlike displayReady (a one-time latch), tilesLoading is
+       * kept in sync for as long as the layer is in the scene, so the map
+       * loading indicator does not get stuck when no tiles are ever in view
+       * (or when Cesium abandons stale cache entries), and keeps working
+       * while panning brings new tiles into view after the first one loads.
+       * @param {object} context A context object with a Cesium scene.
+       * @param {Cesium.Scene} context.scene The scene where imagery is drawn.
+       * @since 2.41.0
+       */
+      startLoadingStateTracking: function (context) {
+        const scene = context?.scene;
+        const model = this;
+        this.stopLoadingStateTracking();
+
+        const imageryLayer = this.get("cesiumModel");
+        if (!scene || !imageryLayer) {
+          return;
+        }
+
+        model.set("tilesLoading", false);
+
+        let isCanceled = false;
+        let removePostRenderListener = null;
+        let unwrapRequestImage = null;
+
+        const cleanupListeners = function () {
+          if (isCanceled) {
+            return;
+          }
+          isCanceled = true;
+          if (typeof removePostRenderListener === "function") {
+            removePostRenderListener();
+            removePostRenderListener = null;
+          }
+          if (typeof unwrapRequestImage === "function") {
+            unwrapRequestImage();
+            unwrapRequestImage = null;
+          }
+          model.loadingStateTrackerCancel = null;
+        };
+
+        const checkDisplayReady = function () {
+          if (isCanceled) {
+            return;
+          }
+          if (model.get("status") === "error") {
+            model.set("tilesLoading", false);
+            cleanupListeners();
+            return;
+          }
+          if (
+            model.get("displayReady") !== true &&
+            model.isDisplayReadyInScene(scene)
+          ) {
+            model.set("displayReady", true);
+          }
+        };
+
+        unwrapRequestImage = model.wrapRequestImageForPendingCount(
+          imageryLayer.imageryProvider,
+          function (pendingCount) {
+            if (isCanceled) {
+              return;
+            }
+            model.set("tilesLoading", pendingCount > 0);
+          },
+        );
+
+        removePostRenderListener =
+          scene.postRender.addEventListener(checkDisplayReady);
+        this.loadingStateTrackerCancel = cleanupListeners;
+
+        checkDisplayReady();
+      },
+
+      /**
+       * Stop any pending display-ready/loading-state watcher for this
+       * imagery layer.
+       * @since 2.41.0
+       */
+      stopLoadingStateTracking: function () {
+        if (typeof this.loadingStateTrackerCancel === "function") {
+          this.loadingStateTrackerCancel();
+        }
+        this.loadingStateTrackerCancel = null;
+        this.set("tilesLoading", null);
       },
 
       /**
@@ -411,64 +604,110 @@ define([
         }
       },
 
-      // /**
-      //  * Parses the given input into a JSON object to be set on the model.
-      //  *
-      //  * @param {TODO} input - The raw response object
-      //  * @return {TODO} - The JSON object of all the Imagery attributes
-      //    */
-      // parse: function (input) {
+      /**
+       * Validate candidate imagery source options without changing them.
+       * @param {object} attrs The candidate model attributes
+       * @returns {object|undefined} Field messages, or no error when valid
+       * @since 2.41.0
+       */
+      validate(attrs) {
+        const source = attrs.cesiumOptions || {};
+        const errors = {};
 
-      //   try {
+        if (attrs.type === PROVIDER_TYPES.WMTS) {
+          const isTileTemplate =
+            typeof source.url === "string" &&
+            ["{TileMatrix}", "{TileCol}", "{TileRow}"].every((placeholder) =>
+              source.url.includes(placeholder),
+            );
+          const isKvpService =
+            typeof source.url === "string" &&
+            source.url.trim() &&
+            // Cesium also supports a single {s} subdomain token in KVP URLs.
+            !source.url.replace("{s}", "").includes("{") &&
+            ["layer", "style", "tileMatrixSetID"].every(
+              (key) => typeof source[key] === "string",
+            );
+          if (!isTileTemplate && !isKvpService) {
+            errors["cesiumOptions.url"] = VALIDATION_MESSAGES.WMTS_URL;
+          }
+        }
 
-      //     var modelJSON = {};
+        if (attrs.type === PROVIDER_TYPES.ION) {
+          const id =
+            typeof source.ionAssetId === "number" ||
+            typeof source.ionAssetId === "string"
+              ? Number(source.ionAssetId)
+              : NaN;
+          if (!Number.isInteger(id) || id <= 0) {
+            errors["cesiumOptions.ionAssetId"] = VALIDATION_MESSAGES.ION_ID;
+          }
+        }
 
-      //     return modelJSON
+        const url =
+          attrs.type === PROVIDER_TYPES.BING
+            ? source.url || BING_DEFAULT_URL
+            : source.url;
+        if (
+          [
+            PROVIDER_TYPES.WMS,
+            PROVIDER_TYPES.TMS,
+            PROVIDER_TYPES.BING,
+          ].includes(attrs.type) &&
+          (typeof url !== "string" || !url.trim())
+        ) {
+          errors["cesiumOptions.url"] = VALIDATION_MESSAGES.SERVICE_URL;
+        }
 
-      //   }
-      //   catch (error) {console.log('There was an error parsing a Imagery model' + '.
-      //     Error details: ' + error
-      //     );
-      //   }
+        if (
+          attrs.type === PROVIDER_TYPES.WMS &&
+          (typeof source.layers !== "string" || !source.layers.trim())
+        ) {
+          errors["cesiumOptions.layers"] = VALIDATION_MESSAGES.WMS_LAYERS;
+        }
 
-      // },
+        const { rectangle } = source;
+        if (
+          rectangle !== undefined &&
+          !(
+            Array.isArray(rectangle) &&
+            rectangle.length === 4 &&
+            rectangle.every(Number.isFinite) &&
+            Math.abs(rectangle[0]) <= 180 &&
+            Math.abs(rectangle[1]) <= 90 &&
+            Math.abs(rectangle[2]) <= 180 &&
+            Math.abs(rectangle[3]) <= 90 &&
+            rectangle[1] <= rectangle[3]
+          )
+        ) {
+          errors["cesiumOptions.rectangle"] = VALIDATION_MESSAGES.RECTANGLE;
+        }
 
-      // /**
-      //  * Overrides the default Backbone.Model.validate.function() to check if this if
-      //  * the values set on this model are valid.
-      //  *
-      //  * @param {Object} [attrs] - A literal object of model attributes to validate.
-      //  * @param {Object} [options] - A literal object of options for this validation
-      //  * process
-      //  *
-      //  * @return {Object} - Returns a literal object with the invalid attributes and
-      //  * their corresponding error message, if there are any. If there are no errors,
-      //  * returns nothing.
-      //    */
-      // validate: function (attrs, options) {try {
-
-      //   }
-      //   catch (error) {console.log('There was an error validating a CesiumImagery
-      //     model' + '. Error details: ' + error
-      //     );
-      //   }
-      // },
-
-      // /**
-      //  * Creates a string using the values set on this model's attributes.
-      //  * @return {string} The Imagery string
-      //    */
-      // serialize: function () {try {var serializedImagery = "";
-
-      //     return serializedImagery;
-      //   }
-      //   catch (error) {console.log('There was an error serializing a CesiumImagery
-      //     model' + '. Error details: ' + error
-      //     );
-      //   }
-      // },
+        return Object.keys(errors).length ? errors : undefined;
+      },
     },
   );
+
+  /**
+   * Imagery source type identifiers shared by the model and editor.
+   * @type {Object<string, string>}
+   * @since 2.41.0
+   */
+  CesiumImagery.PROVIDER_TYPES = PROVIDER_TYPES;
+
+  /**
+   * Standard OpenStreetMap tile server URL shared by the model and editor.
+   * @type {string}
+   * @since 2.41.0
+   */
+  CesiumImagery.OSM_DEFAULT_URL = OSM_DEFAULT_URL;
+
+  /**
+   * Standard Bing Maps service URL shared by the model and editor.
+   * @type {string}
+   * @since 2.41.0
+   */
+  CesiumImagery.BING_DEFAULT_URL = BING_DEFAULT_URL;
 
   return CesiumImagery;
 });

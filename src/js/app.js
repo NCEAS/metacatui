@@ -50,6 +50,7 @@ require.config({
     dataoneNotifications:
       MetacatUI.root + "/components/dataone-notifications.bundle.umd",
     citation: MetacatUI.root + "/components/citation.min",
+    uriTemplatesEs: MetacatUI.root + "/components/uri-templates-es",
     promise: MetacatUI.root + "/components/es6-promise.min",
     metacatuiConnectors: MetacatUI.root + "/js/connectors/Filters-Search",
     // showdown + extensions (used in the MarkdownView to convert markdown to html)
@@ -205,6 +206,7 @@ require(["bootstrap", "views/AppView", "models/AppModel"], function (
     "underscore",
     "backbone",
     "routers/router",
+    "collections/ObjectFormats",
     "collections/SolrResults",
     "models/Search",
     "models/Stats",
@@ -213,11 +215,11 @@ require(["bootstrap", "views/AppView", "models/AppModel"], function (
     "models/NodeModel",
     "models/UserModel",
     "models/DataONEObject",
-    "collections/DataPackage",
   ], function (
     _,
     Backbone,
     UIRouter,
+    ObjectFormats,
     SolrResultList,
     Search,
     Stats,
@@ -226,11 +228,16 @@ require(["bootstrap", "views/AppView", "models/AppModel"], function (
     NodeModel,
     UserModel,
     DataONEObject,
-    DataPackage,
   ) {
     "use strict";
 
     //Create all the other models and collections first
+    MetacatUI.objectFormats = new ObjectFormats(undefined, {
+      formatsServiceUrl: MetacatUI.appModel.get("formatsServiceUrl"),
+    });
+    // Keep the built-in formats when the remote request fails.
+    MetacatUI.objectFormats.fetchPromise().catch(() => MetacatUI.objectFormats);
+
     MetacatUI.appSearchResults = new SolrResultList([], {});
 
     MetacatUI.appSearchModel = new Search();

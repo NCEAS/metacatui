@@ -1,10 +1,24 @@
 define([
   "jquery",
-  "underscore",
-  "backbone",
-  "text!templates/portals/portalVisualizations.html",
   "views/portals/PortalSectionView",
-], function ($, _, Backbone, PortalVisualizationsTemplate, PortalSectionView) {
+  "common/TrustedContentUtilities",
+], ($, PortalSectionView, TrustedContentUtilities) => {
+  const CLASS_NAMES = {
+    ALERT: "alert",
+    WARNING: "alert-warning",
+    SECTION_LINKS: "section-links-container",
+  };
+  const VISUALIZATION_TYPES = {
+    FEVER: "fever",
+    CESIUM: "cesium",
+    IFRAME: "iframe",
+  };
+  const UNTRUSTED_IFRAME_MESSAGE =
+    "This visualization has not been approved for inclusion on this site. Please contact support for assistance.";
+  const PANELS_LAYOUT = "panels";
+  const MIN_MAP_HEIGHT = "var(--max-map-toolbar-link-height)";
+  const MIN_IFRAME_HEIGHT = 300;
+
   /**
    * @class PortalVisualizationsView
    * @classdesc The PortalVisualizationsView is a view to render the
@@ -32,31 +46,22 @@ define([
        */
       model: null,
 
+      /**
+       * The parent portal, if provided
+       * @type {Portal|null}
+       */
+      portalModel: null,
+
       /* The list of subview instances contained in this view*/
       subviews: [], // Could be a literal object {}
-
-      /**
-       * Renders the compiled template into HTML
-       * @type {Underscore.Template}
-       */
-      template: _.template(PortalVisualizationsTemplate),
 
       /**
        * Construct a new instance of PortalVisualizationsView
        * @param {Object} options - A literal object with options to pass to the view
        */
       initialize: function (options) {
-        // Get all the options and apply them to this view
-        if (typeof options == "object") {
-          var optionKeys = Object.keys(options);
-          _.each(
-            optionKeys,
-            function (key, i) {
-              this[key] = options[key];
-            },
-            this,
-          );
-        }
+        PortalSectionView.prototype.initialize.call(this, options);
+        this.adjustVizHeight = this.adjustVizHeight.bind(this);
       },
 
       /**
@@ -87,16 +92,44 @@ define([
         this.$el.html(iframe);
       },
 
+      /** Render the portal's iframe using the site's embed policy */
+      renderIframe() {
+        const url = this.model.get("iframeUrl");
+        const iframe = document.createElement("iframe");
+        if (!TrustedContentUtilities.configureTrustedIframe(iframe, url)) {
+          const message = document.createElement("p");
+          message.className = `${CLASS_NAMES.ALERT} ${CLASS_NAMES.WARNING}`;
+          message.textContent = UNTRUSTED_IFRAME_MESSAGE;
+          this.$el.html(message);
+          return;
+        }
+
+        iframe.title = this.model.get("label");
+        iframe.src = new URL(url).href;
+        iframe.style.display = "block";
+        iframe.style.width = "100%";
+        this.$el.html(iframe);
+      },
+
       /**
        * Renders a {@link MapView} and inserts into this view
        */
       renderMap: function () {
+        const mapConfigError = this.model.get("mapConfigError");
+        if (mapConfigError) {
+          const message = document.createElement("p");
+          message.className = `${CLASS_NAMES.ALERT} ${CLASS_NAMES.WARNING}`;
+          message.textContent = mapConfigError;
+          this.$el.html(message);
+          return;
+        }
         //Exit if Cesium is disabled
         if (!MetacatUI.appModel.get("enableCesium")) {
           return;
         }
 
-        let thisView = this;
+        this.$el.addClass("portal-map-section-view");
+        const thisView = this;
 
         //Create a MapView and render it in this view
         require(["views/maps/MapView", "models/maps/Map"], function (
@@ -108,7 +141,7 @@ define([
             mapModel = new Map();
             thisView.model.set("mapModel", mapModel);
           }
-          let mapView = new MapView({
+          const mapView = new MapView({
             model: mapModel,
             isPortalMap: true,
           });
@@ -120,33 +153,36 @@ define([
       /**
        * Function called by the PortalView when the section that contains this
        * visualization becomes active (e.g. the user clicks on the section tab). Render
-       * the visualization and, if this is a fever viz, adjust the height.
+       * the visualization and size it to the available viewport height.
        */
       postRender: function () {
         try {
           if (!this.hasRendered) {
-            if (this.model.get("visualizationType") == "fever") {
-              this.renderFEVer();
-              this.hasRendered = true;
-            } else if (this.model.get("visualizationType") == "cesium") {
-              this.renderMap();
-              this.hasRendered = true;
+            switch (this.model.get("visualizationType")) {
+              case VISUALIZATION_TYPES.FEVER:
+                this.renderFEVer();
+                break;
+              case VISUALIZATION_TYPES.IFRAME:
+                this.renderIframe();
+                break;
+              case VISUALIZATION_TYPES.CESIUM:
+                this.renderMap();
+                break;
+              default:
+                return;
             }
+            this.hasRendered = true;
           }
 
-          if (this.model.get("visualizationType") == "cesium") {
-            document.body.style.setProperty("height", "100%");
-          } else {
-            document.body.style.removeProperty("height");
+          if (!this.resizeObserver) {
+            $(window).on("resize", this.adjustVizHeight);
+            this.resizeObserver = new ResizeObserver(this.adjustVizHeight);
+            $(".auto-height-member:not(#Footer)").each((i, el) => {
+              this.resizeObserver.observe(el);
+            });
           }
 
-          if (this.model.get("visualizationType") == "fever") {
-            $(window).resize(this.adjustVizHeight);
-            $(".auto-height-member").resize(this.adjustVizHeight);
-
-            //Get the height of the visible part of the page for the iframe
-            this.adjustVizHeight();
-          }
+          this.adjustVizHeight();
         } catch (error) {
           console.log(
             "Failed to render the visualization in the PortalVisualizationsView " +
@@ -156,9 +192,40 @@ define([
         }
       },
 
+      /** Adjusts height of the viz based on the available viewport height */
       adjustVizHeight: function () {
-        // Get the heights of the header, navbar, and footer
-        var otherHeight = 0;
+        const vizType = this.model.get("visualizationType");
+        const isCesium = vizType === VISUALIZATION_TYPES.CESIUM;
+        const isIframe = vizType === VISUALIZATION_TYPES.IFRAME;
+        if (isCesium && this.portalModel?.get("layout") === PANELS_LAYOUT) {
+          return;
+        }
+
+        if (isIframe || isCesium) {
+          const tabs = this.$el
+            .parent()
+            .siblings(`.${CLASS_NAMES.SECTION_LINKS}`);
+          const fixedTabsHeight =
+            tabs.css("position") === "fixed" ? tabs.outerHeight(true) : 0;
+          const height =
+            $(window).outerHeight(true) -
+            this.$el.offset().top -
+            fixedTabsHeight;
+          if (isIframe) {
+            // Leave room to scroll past the fixed tabs in short viewports.
+            this.$("iframe").css({
+              height: Math.max(MIN_IFRAME_HEIGHT, height),
+              marginBottom: fixedTabsHeight,
+            });
+          } else {
+            // Keep room for map controls in short windows.
+            this.$el.css("min-height", `max(${height}px, ${MIN_MAP_HEIGHT})`);
+          }
+          return;
+        }
+
+        // Get the heights above the visualization, excluding the footer
+        let otherHeight = 0;
         $(".auto-height-member").each(function (i, el) {
           if ($(el).css("display") != "none" && !$(el).is("#Footer")) {
             otherHeight += $(el).outerHeight(true);
@@ -166,7 +233,7 @@ define([
         });
 
         // Get the remaining height left based on the window size
-        var remainingHeight = $(window).outerHeight(true) - otherHeight;
+        let remainingHeight = $(window).outerHeight(true) - otherHeight;
         if (remainingHeight < 0) {
           remainingHeight = $(window).outerHeight(true) || 600;
         } else if (remainingHeight <= 120) {
@@ -181,19 +248,8 @@ define([
        * Clean up
        */
       onClose: function () {
-        // Remove body height style tag
-        document.body.style.removeProperty("height");
-
-        // this is failing for Cesium pages but might be necessary in FEVer ones
-        try {
-          $(window).removeListener("resize", this.adjustVizHeight);
-        } catch (error) {
-          console.log(
-            "Failed to remove resize listener in portal viz onClose function. " +
-              "Error details: " +
-              error,
-          );
-        }
+        $(window).off("resize", this.adjustVizHeight);
+        this.resizeObserver?.disconnect();
       },
     },
   );

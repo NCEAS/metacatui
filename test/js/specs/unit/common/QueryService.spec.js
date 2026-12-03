@@ -443,9 +443,7 @@ define([
         const fetchStub = sandbox
           .stub(window, "fetch")
           .resolves({ ok: false, status: 500 });
-        sandbox.stub(window, "MetacatUI").value({
-          appUserModel: { createFetchSettings: sandbox.stub().returns({}) },
-        });
+        sandbox.stub(MetacatUI.appUserModel, "createFetchSettings").returns({});
 
         try {
           await QueryService.queryWithFetch();
@@ -487,6 +485,29 @@ define([
         const [, opts] = fetchStub.firstCall.args;
         // headers should be empty object (no merge)
         Object.keys(opts.headers).length.should.equal(0);
+      });
+
+      it("passes an AbortSignal to fetch", async () => {
+        const { sandbox } = state;
+        const controller = new AbortController();
+        sandbox
+          .stub(QueryService, "queryServiceUrl")
+          .returns("https://api.test");
+        sandbox.stub(QueryService, "buildQueryObject").returns({ q: "x" });
+        sandbox.stub(QueryService, "decidePost").returns(false);
+
+        const fetchStub = sandbox.stub(window, "fetch").resolves({
+          ok: true,
+          json: sandbox.stub().resolves({ ok: 1 }),
+        });
+        sandbox
+          .stub(MetacatUI, "appUserModel")
+          .value({ createFetchSettings: sandbox.stub().returns({}) });
+
+        await QueryService.queryWithFetch({ signal: controller.signal });
+
+        const [, opts] = fetchStub.firstCall.args;
+        opts.signal.should.equal(controller.signal);
       });
     });
 
@@ -571,11 +592,6 @@ define([
       it("escapes Lucene metacharacters", () => {
         const input = '(title:(a+b) AND path:"/tmp")?';
         const out = QueryService.escapeLucene(input);
-        console.log({
-          out,
-          exp: '\\(title\\:\\(a\\+b\\) AND path\\:\\"/tmp\\"\\)\\?',
-          // inputttt: input,
-        });
         out.should.equal(
           '\\(title\\:\\(a\\+b\\) AND path\\:\\"\\/tmp\\"\\)\\?',
         );

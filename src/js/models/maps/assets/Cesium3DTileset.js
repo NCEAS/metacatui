@@ -5,7 +5,14 @@ define([
   "models/maps/assets/MapAsset",
   "models/maps/AssetColorPalette",
   "collections/maps/VectorFilters",
-], function (Cesium, MapAsset, AssetColorPalette, VectorFilters) {
+  "models/maps/featureIdHelpers",
+], function (
+  Cesium,
+  MapAsset,
+  AssetColorPalette,
+  VectorFilters,
+  { getIdFromProperties, propertyMatchesId },
+) {
   // Don't allow full 1 opacity for Cesium 3D tiles. Otherwise, overlapping
   // polygons will not render correctly, and will cause z-fighting. 0.996 shows
   // as 100% in the slider, but 0.999 still results in z-fighting.
@@ -129,6 +136,7 @@ define([
             this.getCesiumURL(cesiumOptions) || cesiumOptions.url;
 
           cesiumModel = new Cesium.Cesium3DTileset(cesiumOptions);
+          cesiumModel.mapAssetModel = model;
           model.set("cesiumModel", cesiumModel);
           cesiumModel.readyPromise
             .then(function () {
@@ -160,6 +168,7 @@ define([
               ". Error details: " +
               error,
           );
+          this.setError(error?.message || error);
         }
       },
 
@@ -357,7 +366,178 @@ define([
        */
       getIDFromFeature: function (feature) {
         if (!this.usesFeatureType(feature)) return null;
-        return feature.pickId ? feature.pickId.key : null;
+        // Use property-based ID; pickId.key is a session-scoped number that gets
+        // filtered out of URL state by the typeof === 'string' guard.
+        return getIdFromProperties(this.getPropertiesFromFeature(feature));
+      },
+
+      /**
+       * Search all currently-loaded tile content for a feature whose property
+       * value (checked against the same key priority as getIDFromFeature) matches
+       * the given id string.
+       * @param {string} id The stable property-based feature ID.
+       * @returns {Cesium.Cesium3DTileFeature|null} The matching feature, or null.
+       * @since 2.40.0
+       */
+      getFeatureById: function (id) {
+        const cesiumModel = this.get("cesiumModel");
+        if (!cesiumModel?.root) return null;
+        let found = null;
+        const searchTile = (tile) => {
+          if (found || !tile) return;
+          if (tile.contentReady && tile.content?.featuresLength > 0) {
+            for (let i = 0; i < tile.content.featuresLength; i++) {
+              const feature = tile.content.getFeature(i);
+              if (
+                propertyMatchesId(this.getPropertiesFromFeature(feature), id)
+              ) {
+                found = feature;
+                return;
+              }
+            }
+          }
+          tile.children?.forEach(searchTile);
+        };
+        searchTile(cesiumModel.root);
+        return found;
+      },
+
+      /**
+       * Subscribe to the tileset's tileVisible event and call onFound the first
+       * time a tile is rendered that contains a feature matching the given id.
+       * Searches only the newly-visible tile on each event for efficiency.
+       * @param {string} id The stable property-based feature ID.
+       * @param {Function} onFound Callback invoked with the Cesium3DTileFeature.
+       * @returns {Function} Cancel function that removes the tileVisible listener.
+       * @since 2.40.0
+       */
+      waitForFeatureById: function (id, onFound) {
+        const model = this;
+        const cesiumModel = model.get("cesiumModel");
+        if (!cesiumModel) return () => {};
+
+        let removeListener = null;
+        let isDone = false;
+
+        const cleanup = () => {
+          if (isDone) return;
+          isDone = true;
+          if (removeListener) removeListener();
+        };
+
+        const tryTile = (tile) => {
+          if (isDone) return;
+          if (!tile?.contentReady || !tile.content?.featuresLength) return;
+
+          for (let i = 0; i < tile.content.featuresLength; i++) {
+            const feature = tile.content.getFeature(i);
+            if (
+              propertyMatchesId(model.getPropertiesFromFeature(feature), id)
+            ) {
+              cleanup();
+              onFound(feature);
+              return;
+            }
+          }
+        };
+
+        removeListener = cesiumModel.tileVisible.addEventListener(tryTile);
+
+        return () => {
+          cleanup();
+        };
+      },
+
+      /**
+       * Start tracking visible tiles and pending tile work for this
+       * tileset. Marks displayReady after the first tile is rendered (a
+       * one-time latch), and continuously updates tilesLoading from
+       * Cesium's per-tileset loadProgress event so the map loading
+       * indicator reflects real, ongoing work rather than getting stuck
+       * when no tiles are ever in view, or stopping after the first tile
+       * while panning brings new tiles into view.
+       * @since 2.41.0
+       */
+      startLoadingStateTracking: function () {
+        const model = this;
+        const cesiumModel = model.get("cesiumModel");
+        this.stopLoadingStateTracking();
+
+        if (!cesiumModel) {
+          return;
+        }
+
+        model.set("tilesLoading", false);
+
+        let isCanceled = false;
+        let removeTileVisibleListener = null;
+        let removeLoadProgressListener = null;
+
+        const cleanupListeners = function () {
+          if (isCanceled) {
+            return;
+          }
+          isCanceled = true;
+          if (typeof removeTileVisibleListener === "function") {
+            removeTileVisibleListener();
+            removeTileVisibleListener = null;
+          }
+          if (typeof removeLoadProgressListener === "function") {
+            removeLoadProgressListener();
+            removeLoadProgressListener = null;
+          }
+          model.loadingStateTrackerCancel = null;
+        };
+
+        const markDisplayed = function () {
+          if (isCanceled) {
+            return;
+          }
+          if (model.get("cesiumModel") !== cesiumModel) {
+            cleanupListeners();
+            return;
+          }
+          if (model.get("displayReady") !== true) {
+            model.set("displayReady", true);
+          }
+        };
+
+        const updateTilesLoading = function (
+          numberOfPendingRequests,
+          numberOfTilesProcessing,
+        ) {
+          if (isCanceled) {
+            return;
+          }
+          if (model.get("cesiumModel") !== cesiumModel) {
+            cleanupListeners();
+            return;
+          }
+          model.set(
+            "tilesLoading",
+            numberOfPendingRequests > 0 || numberOfTilesProcessing > 0,
+          );
+        };
+
+        removeTileVisibleListener =
+          cesiumModel.tileVisible.addEventListener(markDisplayed);
+        removeLoadProgressListener =
+          cesiumModel.loadProgress.addEventListener(updateTilesLoading);
+
+        model.loadingStateTrackerCancel = cleanupListeners;
+      },
+
+      /**
+       * Stop any pending display-ready/loading-state watcher for this
+       * tileset.
+       * @since 2.41.0
+       */
+      stopLoadingStateTracking: function () {
+        if (typeof this.loadingStateTrackerCancel === "function") {
+          this.loadingStateTrackerCancel();
+        }
+        this.loadingStateTrackerCancel = null;
+        this.set("tilesLoading", null);
       },
 
       /**

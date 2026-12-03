@@ -4,7 +4,7 @@ define([
   "underscore",
   "backbone",
   "jszip",
-  "common/Utilities",
+  "common/ValueUtilities",
   "models/connectors/GeoPoints-CesiumPolygon",
   "models/connectors/GeoPoints-CesiumPoints",
   "collections/maps/GeoPoints",
@@ -13,7 +13,7 @@ define([
   _,
   Backbone,
   JSZip,
-  Utilities,
+  ValueUtilities,
   GeoPointsVectorData,
   GeoPointsCesiumPoints,
   GeoPoints,
@@ -381,8 +381,13 @@ define([
         this.layer = this.mapModel.addAsset({
           type: "CustomDataSource",
           label: "Your Polygon",
+          // This live drawing is temporary and should not be saved in map config.
+          transient: true,
           description: "The polygon that you are drawing on the map",
           hideInLayerList: true,
+          hideInLegend: true,
+          excludeFromLoadingState: true,
+          renderAboveOtherLayers: true,
           outlineColor: this.color,
           highlightColor: this.color,
           opacity: this.opacity,
@@ -432,6 +437,7 @@ define([
        */
       clearPoints() {
         this.points?.reset(null);
+        this.layer.set("hideInLegend", true);
       },
 
       /**
@@ -730,6 +736,10 @@ define([
 
         handler.listenTo(interactions, "change:previousAction", () => {
           if (interactions.get("previousAction") === "LEFT_DOUBLE_CLICK") {
+            // MapInteraction's earlier listener updates clickedPosition first,
+            // triggering DownloadPanelView.handleClick to add the vertex before
+            // this listener checks points.length.
+            view.layer.set("hideInLegend", view.points.length < 3);
             view.generatePreviewPanel();
           }
         });
@@ -822,7 +832,12 @@ define([
         //  - fullDownloadLink - download link for the entire dataset
         let selectedLayersList = [];
 
-        this.mapModel.get("allLayers").forEach((value) => {
+        const allLayers =
+          typeof this.mapModel.getAllLayers === "function"
+            ? this.mapModel.getAllLayers()
+            : this.mapModel.get("allLayers")?.models || [];
+
+        allLayers.forEach((value) => {
           // value is the map layer
 
           // Re-generate the preview panel when the layer visibility changes.
@@ -1080,7 +1095,7 @@ define([
           infoEl.replaceChildren(wmtsTextEl, copyIconEl);
           infoEl.classList.add(CLASS_NAMES.informationWmts);
         } else {
-          const maxSize = Utilities.bytesToSize(this.downloadSizeLimit, 2);
+          const maxSize = ValueUtilities.bytesToSize(this.downloadSizeLimit, 2);
           if (fileSizeBytes > this.downloadSizeLimit) {
             infoEl.textContent = MESSAGES.downloadSizeTooLarge(
               maxSize,
@@ -1089,7 +1104,7 @@ define([
             infoEl.classList.add(CLASS_NAMES.error);
           } else {
             infoEl.textContent = MESSAGES.estimatedFileSize(
-              Utilities.bytesToSize(fileSizeBytes, 2),
+              ValueUtilities.bytesToSize(fileSizeBytes, 2),
             );
           }
         }
@@ -1384,7 +1399,10 @@ define([
 
             // If file size is approximately over a GB then do not download
             if (data.fileSize >= view.downloadSizeLimit) {
-              const maxSize = Utilities.bytesToSize(view.downloadSizeLimit, 2);
+              const maxSize = ValueUtilities.bytesToSize(
+                view.downloadSizeLimit,
+                2,
+              );
               view.updateStatusBar({
                 error: true,
                 message: MESSAGES.fileSizeExceedsLimit(data.layerName, maxSize),

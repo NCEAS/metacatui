@@ -3,20 +3,46 @@
 define([
   "underscore",
   "backbone",
-  "models/portals/PortalImage",
   "models/maps/AssetColorPalette",
   "common/IconUtilities",
-  "common/SearchParams",
   `${MetacatUI.root}/components/dayjs.min.js`,
-], (
-  _,
-  Backbone,
-  PortalImage,
-  AssetColorPalette,
-  IconUtilities,
-  SearchParams,
-  dayjs,
-) => {
+], (_, Backbone, AssetColorPalette, IconUtilities, dayjs) => {
+  // These settings stay the same while someone uses the map. Read them from
+  // the model so changes to a label or link appear in the saved config.
+  const CONFIG_FIELDS_FROM_MODEL = [
+    "label",
+    "layerId",
+    "description",
+    "attribution",
+    "moreInfoLink",
+    "downloadLink",
+    "id",
+    "featureTemplate",
+    "customProperties",
+    "notification",
+    "hideInLayerList",
+    "showOpacitySlider",
+    "showLabels",
+    "maxGeoHashes",
+  ];
+
+  // Some settings change when the map loads or when someone uses it. Keep the
+  // config values so saving uses the original name, icon ID, and chosen settings.
+  const CONFIG_FIELDS_FROM_INPUT = [
+    "type",
+    "cesiumOptions",
+    "icon",
+    "colorPalette",
+    "filters",
+    "opacity",
+    "saturation",
+    "visible",
+    "configuredVisibility",
+    "outlineColor",
+    "highlightColor",
+    "clickFeatureAction",
+  ];
+
   /**
    * @classdesc A MapAsset Model comprises information required to fetch source data for
    * some asset or resource that is displayed in a map, such as imagery (raster) tiles,
@@ -40,6 +66,13 @@ define([
       type: "MapAsset",
 
       /**
+       * Use layerId as Backbone identity; id remains the DataONE package ID.
+       * @type {string}
+       * @since 2.41.0
+       */
+      idAttribute: "layerId",
+
+      /**
        * Default attributes for MapAsset models
        * @name MapAsset#defaults
        * @type {object}
@@ -47,6 +80,8 @@ define([
        * The format of the data. Must be one of the supported types.
        * @property {string} label A user friendly name for this asset, to be displayed
        * in a map.
+       * @property {string} [layerId] A unique layer identifier, preserved in the
+       * saved map config. The map editor assigns one when missing.
        * @property {string} [icon] A PID for an SVG saved as a dataObject, or an SVG
        * string. The SVG will be used as an icon that will be displayed next to the label
        * in the layers list. It should be an SVG file that has no fills, borders, or styles
@@ -96,18 +131,24 @@ define([
        * @property {MapConfig#Notification} [notification] A custom badge and message to
        * display about the layer in the Layer list. For example, this could highlight
        * the layer if it is new, give a warning if they layer is under development, etc.
-       * @property {'ready'|'error'|null} [status = null] Set to 'ready' when the
-       * resource is loaded and ready to be rendered in a map view. Set to 'error' when
-       * the asset is not supported, or there was a problem requesting the resource.
+       * @property {'loading'|'ready'|'error'|null} [status = null] Set to
+       * 'loading' while the resource is being requested, 'ready' when it can
+       * be rendered in a map view, and 'error' when the asset is not
+       * supported or there was a problem requesting the resource.
        * @property {string} [statusDetails = null] Any further details about the status,
        * especially when there was an error.
        * @property {boolean} [hideInLayerList = false] Set to true to hide this asset
        * from the layer list.
+       * @property {boolean} [hideInLegend = false] Set to true to hide this asset
+       * from the map legend without hiding it on the map.
        * @property {boolean} [showOpacitySlider = true] Set to true to show opacity slider
        * for the layer.
        * @property {"showDetails"|"zoom"} [clickFeatureAction = null] The action to take when a user clicks on a feature on the layer. The
        * available options are "showDetails" (show the feature details in the
        * sidebar) or "zoom" (zoom to the feature's location).
+       * @property {boolean} [renderAboveOtherLayers = false] Set to true to
+       * keep this layer's vector data rendered above all other vector layers
+       * on the map, e.g. for a layer that a user is actively drawing on.
        */
       defaults() {
         return {
@@ -130,9 +171,16 @@ define([
           notification: {},
           status: null,
           statusDetails: null,
+          displayReady: null,
+          // Whether this layer currently has pending tile requests/processing
+          // (network or GPU work in flight). Null for asset types that don't
+          // track this (e.g. vector data), which fall back to displayReady.
+          tilesLoading: null,
           hideInLayerList: false,
+          hideInLegend: false,
           showOpacitySlider: true,
           clickFeatureAction: null,
+          renderAboveOtherLayers: false,
         };
       },
 
@@ -157,6 +205,8 @@ define([
        * asset. For details, see documentation for each of the types.
        * @property {string} label - A user friendly name for this asset, to be displayed
        * in a map.
+       * @property {string} [layerId] A unique layer identifier, preserved in the
+       * saved map config. The map editor assigns one when missing.
        * @property {string} [icon] - A PID for an SVG saved as a dataObject, or an SVG
        * string. The SVG will be used as an icon that will be displayed next to the
        * label in the layers list. It should be an SVG file that has no fills, borders,
@@ -204,6 +254,8 @@ define([
        * the layer if it is new, give a warning if they layer is under development, etc.
        * @property {boolean} [hideInLayerList] - Set to true to hide this asset from the
        * layer list.
+       * @property {boolean} [hideInLegend] - Set to true to hide this asset from the
+       * legend.
        */
 
       /**
@@ -338,6 +390,35 @@ define([
         const assetConfigCopy =
           !assetConfig || typeof assetConfig !== "object" ? {} : assetConfig;
 
+        const defaults = this.defaults();
+        const configValues = {};
+        CONFIG_FIELDS_FROM_INPUT.forEach((field) => {
+          // Type may be normalized, and the URL may override live visibility.
+          // Save defaults for the other config fields before loading.
+          const defaultValue =
+            field === "type" ||
+            field === "visible" ||
+            field === "configuredVisibility"
+              ? undefined
+              : defaults[field];
+          const inputValue = assetConfigCopy[field];
+          const value = inputValue === undefined ? defaultValue : inputValue;
+
+          // Null is needed only when it overrides a non-null default.
+          if (value == null && defaultValue == null) return;
+
+          if (
+            inputValue === undefined &&
+            (field === "outlineColor" || field === "highlightColor") &&
+            value instanceof Backbone.Model
+          ) {
+            configValues[field] = value.get("color");
+          } else {
+            configValues[field] = value;
+          }
+        });
+        this._configValues = JSON.parse(JSON.stringify(configValues));
+
         // Set the color palette
         if (assetConfigCopy.colorPalette) {
           this.set(
@@ -365,6 +446,34 @@ define([
         }
 
         this.setListeners();
+      },
+
+      /**
+       * Return the asset settings to save in mapConfig. For settings the map
+       * changes while loading or in use, return the originally configured value
+       * rather than the live value.
+       * @returns {MapConfig#MapAssetConfig} A plain object of settings to save.
+       * @since 2.41.0
+       */
+      toConfig() {
+        const config = JSON.parse(
+          JSON.stringify({
+            ...this._configValues,
+            ...this.pick(...CONFIG_FIELDS_FROM_MODEL),
+          }),
+        );
+        config.type = config.type || this.get("type");
+        config.visible = Object.prototype.hasOwnProperty.call(
+          this._configValues,
+          "configuredVisibility",
+        )
+          ? this.get("configuredVisibility")
+          : this._configValues.visible ?? this.get("configuredVisibility");
+        delete config.configuredVisibility;
+        CONFIG_FIELDS_FROM_MODEL.forEach((field) => {
+          if (config[field] == null) delete config[field];
+        });
+        return config;
       },
 
       /**
@@ -446,8 +555,6 @@ define([
        * @since 2.27.0
        */
       setListeners() {
-        const model = this;
-
         // Listen for changes to the status
         this.stopListening(this, "change:status");
         this.listenTo(this, "change:status", () => {
@@ -458,33 +565,6 @@ define([
         });
 
         if (this.get("status") === "error") return;
-
-        // Create a model for only listening to visibility changes, since we
-        // alter the main model's visibility listener in other cases.
-        let existingListener = this.get("visibilityListener");
-        if (existingListener) {
-          existingListener.stopListening(model);
-          this.set("visibilityListener", null);
-          existingListener = null;
-        }
-        const visibilityListener = new Backbone.Model();
-        this.set("visibilityListener", visibilityListener);
-        // When the visibility of the layer changes, update the search params
-        // (for URL sharing)
-        visibilityListener.listenTo(model, "change:visible", () => {
-          if (!model.get("mapModel")?.get("showShareUrl")) return;
-          model
-            .get("mapModel")
-            .get("allLayers")
-            .forEach((layer) => {
-              const layerId = layer.get("layerId");
-              if (layerId && layer.get("visible")) {
-                SearchParams.addEnabledLayer(layerId);
-              } else {
-                SearchParams.removeEnabledLayer(layerId);
-              }
-            });
-        });
 
         // Listen for changes to the cesiumOptions object
         this.stopListening(this, "change:cesiumOptions");
@@ -787,10 +867,32 @@ define([
        * @since 2.21.0
        */
       resetStatus() {
-        const defaults = this.defaults();
-        this.set("status", defaults.status);
-        this.set("statusDetails", defaults.statusDetails);
+        this.stopLoadingStateTracking();
+        this.set("status", "loading");
+        this.set("statusDetails", null);
+        this.set("displayReady", false);
+        this.set("tilesLoading", null);
       },
+
+      /**
+       * Start tracking when the asset is actually displayed in the active map
+       * scene, and whether it currently has pending tile requests/processing.
+       * Subclasses can override to attach Cesium-type-specific listeners that
+       * set displayReady after the first visual content is on screen, and
+       * keep tilesLoading in sync with real, ongoing loading work so the map
+       * loading indicator doesn't get stuck (e.g. when a visible layer has no
+       * tiles in the current view) or stop tracking after the first tile
+       * (e.g. while panning).
+       * @param {object} _context Optional map-view context (e.g. scene).
+       * @since 2.41.0
+       */
+      startLoadingStateTracking(_context) {},
+
+      /**
+       * Stop any in-flight listeners started by startLoadingStateTracking.
+       * @since 2.41.0
+       */
+      stopLoadingStateTracking() {},
 
       /**
        * Checks if the asset information has been fetched and is ready to use.

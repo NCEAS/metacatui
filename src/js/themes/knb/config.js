@@ -10,7 +10,7 @@ MetacatUI.AppConfig = Object.assign(
     title: "KNB",
     baseUrl: "https://knb.ecoinformatics.org",
     metacatContext: "knb",
-    mapKey: "AIzaSyCFcgRnv0TwBEdAnTsG5rBbD6Hprrv_Yic",
+    mapKey: "",
     googleAnalyticsKey: "G-JK039KFNBC",
     repositoryName: "KNB",
     nodeId: "urn:node:KNB",
@@ -90,15 +90,12 @@ MetacatUI.AppConfig = Object.assign(
     hideSummaryDownloadsChart: false,
     hideSummaryViewsChart: false,
     hideSummaryMetadataAssessment: false,
-    limitPortalsToSubjects: ["CN=knb-data-admins,DC=dataone,DC=org"],
-    portalEditNotAuthCreateMessage:
-      "Creating new portals is a feature currently only available to a select group of Beta testers. You should still be able to access your existing portals. Please contact us with any questions at the email address below.",
-
     // iFrames in portals
     defaultIframePermissions: ["allow-scripts", "allow-same-origin"],
     trustedContentSources: [
-      "https://*ecoinformatics.org*",
-      "https://cosima.nceas.ucsb.edu*",
+      "https://ecoinformatics.org",
+      "https://*.ecoinformatics.org",
+      "https://cosima.nceas.ucsb.edu",
       "https://sasap-data.shinyapps.io/board_of_fisheries/",
     ],
   },

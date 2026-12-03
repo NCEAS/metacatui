@@ -11,7 +11,7 @@ define([
    * of viewfinder cards in a Map, including a label, optional icon, and
    * whether the category is expanded by default in the Viewfinder UI. It was
    * generalized from the ZoomPresetCategory model and renamed for clarity when
-   * zoom presets were deprecated in favor of viewfinder cards in 0.0.0.
+   * zoom presets were deprecated in favor of viewfinder cards in 2.37.0.
    * @classcategory Models/Maps
    * @class ViewfinderCardCategory
    * @name ViewfinderCardCategory
@@ -68,6 +68,8 @@ define([
        * the attributes, which will be set on the model.
        */
       initialize(attrs = {}) {
+        // The live icon may become an SVG or normalized CSS class.
+        this._configIcon = attrs.icon;
         // Support legacy portal config key `zoomPresets` as well as new key
         // `viewfinderCards`.
         const cardsConfig = attrs?.viewfinderCards ?? attrs?.zoomPresets;
@@ -114,6 +116,20 @@ define([
             this.set("icon", this.defaults().icon);
           }
         }
+      },
+
+      /**
+       * Return the current category and its configured card source.
+       * @returns {MapConfig#ViewfinderCardCategory} A plain category config
+       * @since 2.41.0
+       */
+      toConfig() {
+        return {
+          label: this.get("label"),
+          icon: this._configIcon ?? this.get("icon"),
+          expanded: this.get("expanded"),
+          viewfinderCards: this.get("viewfinderCards").toConfig(),
+        };
       },
 
       /**

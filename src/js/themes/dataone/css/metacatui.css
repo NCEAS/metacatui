@@ -544,8 +544,8 @@ textarea::-webkit-input-placeholder {
   background-color: white;
 }
 
-.PortalView #Content .portal-view {
-  margin-bottom: 3.5rem;
+.PortalView {
+  grid-template-rows: 45px 0px 100fr 70px;
 }
 
 .portal-view,
@@ -655,6 +655,19 @@ input[type="text"][disabled="disabled"] {
   border: 1px solid #1c6e84;
   border-color: var(--c-major-accent-6);
   box-shadow: none;
+}
+
+.assets-editor__add {
+  color: var(--c-major-accent-7);
+  border-color: var(--c-major-accent-7);
+}
+
+.assets-editor__add:hover,
+.assets-editor__add:focus,
+.assets-editor__add:active {
+  color: white;
+  background-color: var(--c-major-accent-7);
+  border-color: var(--c-major-accent-7);
 }
 
 .btn-primary,

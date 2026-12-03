@@ -52,6 +52,7 @@ define([
 
       /** @inheritdoc */
       render() {
+        this.stopListening();
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
@@ -59,9 +60,18 @@ define([
         );
 
         this.updateLegend();
-        this.model.get("allLayers")?.forEach((layer) => {
-          this.stopListening(layer, "change:visible");
-          this.listenTo(layer, "change:visible", this.updateLegend);
+        this.listenTo(this.model, "change:allLayers", this.render);
+        const allLayers =
+          typeof this.model.getAllLayers === "function"
+            ? this.model.getAllLayers()
+            : this.model.get("allLayers")?.models || [];
+
+        allLayers.forEach((layer) => {
+          this.listenTo(
+            layer,
+            "change:visible change:hideInLegend",
+            this.updateLegend,
+          );
 
           // Updates the legend when the Filter model is updated (through the Filter by Property feature).
           const colorPaletteProperty = layer
@@ -117,9 +127,15 @@ define([
        */
       updateLegend() {
         const content = this.$(`.${CLASS_NAMES.content}`).empty();
-        this.model.get("allLayers")?.forEach((layer) => {
+        const allLayers =
+          typeof this.model.getAllLayers === "function"
+            ? this.model.getAllLayers()
+            : this.model.get("allLayers")?.models || [];
+
+        allLayers.forEach((layer) => {
           if (
             !layer.get("visible") ||
+            layer.get("hideInLegend") ||
             !layer.get("colorPalette") ||
             layer.get("colorPalette").get("colors").isEmpty()
           ) {

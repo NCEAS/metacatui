@@ -5,18 +5,48 @@ define([
   "underscore",
   "backbone",
   "collections/maps/MapAssets",
+  "models/maps/ActiveFeatureRestoreController",
   "models/maps/MapInteraction",
   "collections/maps/AssetCategories",
   "collections/maps/viewfinder/ViewfinderCardCategories",
+  "common/SearchParams",
+  "models/maps/LayerLoadingCoordinator",
+  "models/maps/featureIdHelpers",
 ], (
   $,
   _,
   Backbone,
   MapAssets,
+  ActiveFeatureRestoreController,
   Interactions,
   AssetCategories,
   ViewfinderCardCategories,
+  SearchParams,
+  LayerLoadingCoordinator,
+  { getIdFromProperties },
 ) => {
+  // Copy these map-wide config fields from the current model. Layers, terrains,
+  // and viewfinder input need separate handling below.
+  const MAP_CONFIG_FIELDS_TO_COPY = [
+    "homePosition",
+    "showToolbar",
+    "showLayerList",
+    "showHomeButton",
+    "showViewfinder",
+    "showShareUrl",
+    "toolbarOpen",
+    "showScaleBar",
+    "showFeatureInfo",
+    "showDownloadPanel",
+    "clickFeatureAction",
+    "showNavHelp",
+    "showFeedback",
+    "feedbackText",
+    "globeBaseColor",
+    "debug",
+    "show3DTilesInspector",
+  ];
+
   /**
    * Determine if array is empty.
    * @param {Array} a The array in question.
@@ -24,6 +54,149 @@ define([
    */
   function isNonEmptyArray(a) {
     return a && a.length && Array.isArray(a);
+  }
+
+  /**
+   * Parse layer visibility state from URL once for initialization.
+   * @returns {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}}
+   * URL-derived layer visibility state.
+   * @since 2.38.0
+   */
+  function parseLayerVisibilityStateFromUrl() {
+    const { enabledLayerIds, enabledLayerStateProvided } =
+      SearchParams.parseStateFromUrl();
+    return { enabledLayerIds, enabledLayerStateProvided };
+  }
+
+  /**
+   * Ensure layer config entries are plain objects, not preconstructed models.
+   * @param {Array<object>} layers Candidate layer config entries.
+   * @param {string} configKey Name of the config property being validated.
+   * @throws {Error} When a Backbone model instance is provided.
+   * @since 2.38.0
+   */
+  function assertPlainLayerConfigs(layers, configKey) {
+    if (layers.some((layer) => layer instanceof Backbone.Model)) {
+      throw new Error(
+        `Map configuration ${configKey} must contain plain MapAssetConfig objects, not Backbone model instances.`,
+      );
+    }
+  }
+
+  /**
+   * Apply URL visibility override for a layer when the `el` state is present.
+   * @param {object} layer A layer config object
+   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} [visibilityState]
+   * Parsed URL visibility
+   * @returns {boolean|undefined} The overridden visible value, if applicable
+   * @since 2.38.0
+   */
+  function getUrlVisibilityOverride(layer, visibilityState) {
+    if (!visibilityState?.enabledLayerStateProvided) return undefined;
+    if (!layer.layerId) return undefined;
+    return visibilityState.enabledLayerIds.includes(layer.layerId);
+  }
+
+  /**
+   * Normalize configured and runtime visibility for a layer config.
+   * configuredVisibility tracks the value configured in the portal. Visible
+   * tracks the current runtime value (which may be overridden from URL state).
+   * The function is idempotent to protect against calls where both visible and
+   * configuredVisibility are already set. If only one of the two is set, the
+   * other is inferred from it. If neither is set, the default is visible.
+   * @param {object} layer A layer config object
+   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}}
+   * [visibilityState] Parsed URL visibility state used to override runtime
+   * visible state
+   * @returns {object} The normalized layer config
+   * @since 2.38.0
+   */
+  function normalizeLayerVisibility(layer, visibilityState) {
+    const hasConfiguredVisibility = layer.configuredVisibility != null;
+    const hasVisible = layer.visible != null;
+    const configuredVisibilityIsTrue = layer.configuredVisibility === true;
+    const visibleIsTrue = layer.visible === true;
+
+    let configuredVisibility;
+    if (hasConfiguredVisibility) {
+      configuredVisibility = configuredVisibilityIsTrue;
+    } else if (hasVisible) {
+      configuredVisibility = visibleIsTrue;
+    } else {
+      configuredVisibility = true; // neither is configured: default to shown
+    }
+
+    const urlVisible = getUrlVisibilityOverride(layer, visibilityState);
+    const runtimeVisibility =
+      urlVisible ?? (hasVisible ? visibleIsTrue : configuredVisibility);
+
+    return {
+      ...layer,
+      configuredVisibility,
+      visible: runtimeVisibility,
+    };
+  }
+
+  /**
+   * Normalize layer visibility for a list of layer configs/models.
+   * @param {Array<object>} layers Layer config objects.
+   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} visibilityState
+   * Parsed URL visibility state.
+   * @returns {Array<object>} Normalized layer configs.
+   * @since 2.38.0
+   */
+  function normalizeLayerListVisibility(layers, visibilityState) {
+    return layers.map((layer) =>
+      normalizeLayerVisibility(layer, visibilityState),
+    );
+  }
+
+  /**
+   * Normalize visibility for each layer in each configured category.
+   * @param {Array<Backbone.Model|object>} layerCategories Category configs/models.
+   * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} visibilityState
+   * Parsed URL visibility state.
+   * @returns {Array<Backbone.Model|object>} Category configs with normalized layers.
+   * @since 2.38.0
+   */
+  function normalizeLayerCategoryVisibility(layerCategories, visibilityState) {
+    return layerCategories.map((category) => {
+      const categoryLayers =
+        category instanceof Backbone.Model
+          ? category.get("layers")
+          : category?.layers;
+      if (!isNonEmptyArray(categoryLayers)) return category;
+
+      const normalizedLayers = normalizeLayerListVisibility(
+        categoryLayers,
+        visibilityState,
+      );
+
+      if (category instanceof Backbone.Model) {
+        category.set("layers", normalizedLayers);
+        return category;
+      }
+
+      return {
+        ...category,
+        layers: normalizedLayers,
+      };
+    });
+  }
+
+  /**
+   * Check whether a camera/destination object has complete coordinates.
+   * @param {object} position The position to validate.
+   * @returns {boolean} Whether longitude, latitude, and height are present.
+   * @since 2.38.0
+   */
+  function isCompletePosition(position) {
+    return (
+      position &&
+      typeof position.longitude === "number" &&
+      typeof position.latitude === "number" &&
+      typeof position.height === "number"
+    );
   }
 
   /**
@@ -208,13 +381,9 @@ define([
        * navigate to when clicked.
        * @property {MapAssets} [terrains = new MapAssets()] - The terrain
        * options to show in the map.
-       * @property {MapAssets} [layers = new MapAssets()] - The imagery and
-       * vector data to render in the map. When layerCategories exist, this
-       * property will be ignored.
-       * @property {MapAssets} [allLayers = new MapAssets()] - The assets that
-       * correspond to the layers field or the layerCategories field depending
-       * upon which is used. If layerCategories, this contains a flattened list
-       * of the assets.
+       * @property {MapConfig#MapAssetConfig[]} layers Default layer configs,
+       * converted to a MapAssets collection during initialization. Ignored
+       * when layerCategories exist.
        * @property {AssetCategories} [layerCategories = new AssetCategories()] -
        * A collection of layer categories to display in the tool bar. Categories
        * will be displayed in the order they appear. The array of the
@@ -256,6 +425,8 @@ define([
        * debugging aids and overlays for development.
        * @property {boolean} [show3DTilesInspector=false] - Whether or not to
        * show Cesium's built-in 3D Tiles inspector widget.
+       * @property {number} [featureRestoreTimeoutMs=15000] - Maximum time to
+       * keep asynchronous feature-restore waiters active before canceling.
        * @property {ZoomPresets} [zoomPresets] - @deprecated use ViewfinderCards instead.
        * @property {ViewfinderCards} [viewfinderCards=null] - A
        * Backbone.Collection of a predefined list of locations with an enabled
@@ -275,12 +446,12 @@ define([
             pitch: -90,
             roll: 0,
           },
-          layers: new MapAssets([
+          layers: [
             {
               type: "OpenStreetMapImageryProvider",
               label: "Base layer",
             },
-          ]),
+          ],
           terrains: new MapAssets(),
           showToolbar: true,
           showLayerList: true,
@@ -298,38 +469,60 @@ define([
           globeBaseColor: null,
           debug: false,
           show3DTilesInspector: false,
+          featureRestoreTimeoutMs: 15000,
           viewfinderCards: null,
+          activeVisualizationAction: null,
+          activeVisualizationActionId: null,
           activeVisualizationUrl: null,
+          isLoadingLayers: false,
+          loadingLayersMessage: null,
         };
       },
 
       /**
-       * Run when a new Map is created.
-       * @param {MapConfig} options - An object specifying configuration options
-       * for the map. If any config option is not specified, the default will be
-       * used instead (see {@link MapModel#defaults}).
+       * Build layer collections and restore map state.
+       * @param {MapConfig|null} [options] Map config, or null to use defaults
+       * @throws {Error} When a layer config contains a Backbone model
        */
       initialize(options = {}) {
-        const config = options;
-        if (config && config instanceof Object) {
+        const config = options || {};
+
+        if (config instanceof Object) {
+          const visibilityState = parseLayerVisibilityStateFromUrl();
           if (isNonEmptyArray(config.layerCategories)) {
-            const assetCategories = new AssetCategories(config.layerCategories);
+            config.layerCategories.forEach((category) => {
+              if (isNonEmptyArray(category?.layers)) {
+                assertPlainLayerConfigs(
+                  category.layers,
+                  "layerCategories[].layers",
+                );
+              }
+            });
+            const normalizedCategories = normalizeLayerCategoryVisibility(
+              config.layerCategories,
+              visibilityState,
+            );
+            const assetCategories = new AssetCategories(normalizedCategories);
             assetCategories.setMapModel(this);
             this.set("layerCategories", assetCategories);
             this.unset("layers");
-            this.set("allLayers", assetCategories.getMapAssetsFlat());
-          } else if (isNonEmptyArray(config.layers)) {
-            const layers = new MapAssets(config.layers);
+          } else {
+            const layerConfigs = this.get("layers");
+            assertPlainLayerConfigs(layerConfigs, "layers");
+            const normalizedLayers = normalizeLayerListVisibility(
+              layerConfigs,
+              visibilityState,
+            );
+            const layers = new MapAssets(normalizedLayers);
             this.set("layers", layers);
             this.get("layers").setMapModel(this);
             this.unset("layerCategories");
-            this.set("allLayers", layers);
           }
-          // TODO: listen to changes in layerCategories and layers to update
-          // allLayers. This will be necessary when we allow users to add &
-          // remove layers.
 
-          if (isNonEmptyArray(config.terrains)) {
+          // Backward compatibility: keep legacy allLayers attribute populated.
+          this.refreshAllLayers();
+
+          if (Array.isArray(config.terrains)) {
             this.set("terrains", new MapAssets(config.terrains));
           }
 
@@ -350,8 +543,7 @@ define([
               label: "Zoom to...",
               icon: "plane",
               expanded: true,
-              // Use the legacy key so ViewfinderCardCategory can resolve it.
-              zoomPresets: simpleCards,
+              viewfinderCards: simpleCards,
             };
             categoryCards = [category];
           }
@@ -369,6 +561,41 @@ define([
           this.unset("zoomPresetCategories");
         }
         this.setUpInteractions();
+        this.listenTo(
+          this,
+          "change:showShareUrl",
+          this.handleShowShareUrlChange,
+        );
+        this.set("restoreState", SearchParams.parseStateFromUrl(), {
+          silent: true,
+        });
+        this.debouncedUpdateSearchParams = _.debounce(() => {
+          this.updateSearchParams();
+        }, 150 /* milliseconds */);
+        this.featureRestoreController = new ActiveFeatureRestoreController({
+          mapModel: this,
+        });
+        this.featureRestoreSession = null;
+        this.loadingStateLayerGroups = [];
+        this.setUpLayerLoadingStateListeners();
+        this.setUpUrlStateListeners();
+        this.applyRestoreState();
+      },
+
+      /**
+       * Keep legacy allLayers attribute in sync for backward compatibility.
+       * @returns {MapAssets} Flattened layer collection.
+       * @since 2.38.0
+       */
+      refreshAllLayers() {
+        // Remove the old collection's layer listeners before replacing it.
+        const previousLayers = this.get("allLayers");
+        if (previousLayers instanceof MapAssets) {
+          previousLayers.reset([], { silent: true });
+        }
+        const allLayers = new MapAssets(this.getAllLayers());
+        this.set("allLayers", allLayers);
+        return allLayers;
       },
 
       /**
@@ -404,6 +631,431 @@ define([
       },
 
       /**
+       * Remove any currently selected features that belong to a given layer.
+       * @param {MapAsset} layer The layer being hidden.
+       * @returns {boolean} True when at least one selected feature was removed.
+       * @since 2.41.0
+       */
+      clearSelectedFeaturesForLayer(layer) {
+        if (!layer) return false;
+
+        const selectedFeatures = this.getSelectedFeatures();
+        const currentFeatures = selectedFeatures?.models || [];
+        if (!currentFeatures.length) return false;
+
+        const remainingFeatures = currentFeatures.filter(
+          (feature) => feature?.get("mapAsset") !== layer,
+        );
+        if (remainingFeatures.length === currentFeatures.length) {
+          return false;
+        }
+
+        this.selectFeatures(remainingFeatures);
+        return true;
+      },
+
+      /**
+       * Find a feature by id, optionally scoped to a single layer id.
+       * @param {string} featureId Feature id to find.
+       * @param {string} [layerId] Optional layer id to constrain search.
+       * @returns {{layer: MapAsset, feature: object, attributes: object}|null}
+       * Matching feature result or null when not found.
+       * @since 2.40.0
+       */
+      findFeature(featureId, layerId) {
+        const normalizedFeatureId =
+          typeof featureId === "string" ? featureId.trim() : "";
+        if (!normalizedFeatureId.length) return null;
+
+        const normalizedLayerId =
+          typeof layerId === "string" && layerId.trim().length
+            ? layerId.trim()
+            : null;
+
+        const searchableLayers = this.getAllLayers().filter(
+          (layer) => typeof layer.getFeatureById === "function",
+        );
+        const candidateLayers = normalizedLayerId
+          ? searchableLayers.filter(
+              (layer) => layer.get("layerId") === normalizedLayerId,
+            )
+          : searchableLayers;
+
+        return (
+          candidateLayers.reduce((match, layer) => {
+            if (match) return match;
+
+            const feature = layer.getFeatureById(normalizedFeatureId);
+            if (!feature || typeof layer.getFeatureAttributes !== "function") {
+              return match;
+            }
+
+            const attributes = layer.getFeatureAttributes(feature);
+            if (!attributes) return match;
+
+            return {
+              layer,
+              feature,
+              attributes,
+            };
+          }, null) || null
+        );
+      },
+
+      /**
+       * Returns true when the map should sync URL state.
+       * @returns {boolean} Whether URL sync is enabled.
+       * @since 2.38.0
+       */
+      shouldSyncUrlState() {
+        return this.get("showShareUrl") === true;
+      },
+
+      /**
+       * Re-apply restore state when share URL syncing is toggled on.
+       * @param {MapModel} _model The model that changed.
+       * @param {boolean} showShareUrl Whether URL syncing is enabled.
+       * @since 2.38.0
+       */
+      handleShowShareUrlChange(_model, showShareUrl) {
+        if (showShareUrl) {
+          this.applyRestoreState();
+        } else {
+          this.clearFeatureRestoreSession();
+        }
+        this.setUpUrlStateListeners();
+      },
+
+      /**
+       * Set up listeners that aggregate visible-layer and restore-session loading state.
+       * @since 2.41.0
+       */
+      setUpLayerLoadingStateListeners() {
+        this.stopListening(
+          this,
+          "change:layers change:layerCategories",
+          this.setUpLayerLoadingStateListeners,
+        );
+
+        if (this.loadingStateLayerGroups?.length) {
+          this.loadingStateLayerGroups.forEach((layers) => {
+            this.stopListening(
+              layers,
+              "change:status change:displayReady change:tilesLoading",
+              this.handleLayerLoadingStateChange,
+            );
+            this.stopListening(
+              layers,
+              "change:visible",
+              this.handleLayerVisibilityChange,
+            );
+            this.stopListening(
+              layers,
+              "update reset",
+              this.handleLayerGroupMutation,
+            );
+          });
+        }
+
+        this.loadingStateLayerGroups = this.getLayerGroups().filter(Boolean);
+        this.listenTo(
+          this,
+          "change:layers change:layerCategories",
+          this.setUpLayerLoadingStateListeners,
+        );
+
+        this.loadingStateLayerGroups.forEach((layers) => {
+          this.listenTo(
+            layers,
+            "change:status change:displayReady change:tilesLoading",
+            this.handleLayerLoadingStateChange,
+          );
+          this.listenTo(
+            layers,
+            "change:visible",
+            this.handleLayerVisibilityChange,
+          );
+          this.listenTo(layers, "update reset", this.handleLayerGroupMutation);
+        });
+
+        this.refreshAllLayers();
+        LayerLoadingCoordinator.updateLayerLoadingState(this);
+      },
+
+      /**
+       * Rebuild flattened layers after collection mutations and recalculate
+       * aggregate loading state.
+       * @since 2.41.0
+       */
+      handleLayerGroupMutation() {
+        this.refreshAllLayers();
+        LayerLoadingCoordinator.updateLayerLoadingState(this);
+      },
+
+      /**
+       * Recalculate aggregate loading state when layer readiness metadata changes.
+       * @since 2.41.0
+       */
+      handleLayerLoadingStateChange() {
+        const activeFeatures = this.get("restoreState")?.activeFeatures;
+        if (this.shouldSyncUrlState() && isNonEmptyArray(activeFeatures)) {
+          this.applyFeatureRestoreState();
+        }
+        LayerLoadingCoordinator.updateLayerLoadingState(this);
+      },
+
+      /**
+       * Reconcile restore-session waiters when a layer is toggled.
+       * Hidden layers should not keep map loading state active.
+       * @param {MapAsset} layer The layer whose visibility changed.
+       * @param {boolean} visible The layer's new visible value.
+       * @since 2.41.0
+       */
+      handleLayerVisibilityChange(layer, visible) {
+        const activeFeatures = this.get("restoreState")?.activeFeatures;
+
+        if (
+          visible === false &&
+          this.shouldSyncUrlState() &&
+          isNonEmptyArray(activeFeatures)
+        ) {
+          const removedSelectedFeatures =
+            this.clearSelectedFeaturesForLayer(layer);
+          const removedRestoreFeatures =
+            this.featureRestoreController.clearFeatureRestoreEntriesForLayer(
+              layer,
+            );
+          if (removedRestoreFeatures) {
+            if (!removedSelectedFeatures) {
+              this.syncSelectedFeaturesToUrl();
+            }
+            this.handleLayerLoadingStateChange();
+            return;
+          }
+        } else if (
+          this.shouldSyncUrlState() &&
+          isNonEmptyArray(activeFeatures)
+        ) {
+          this.applyFeatureRestoreState();
+        }
+
+        this.handleLayerLoadingStateChange();
+      },
+
+      /**
+       * Apply the restored URL destination as a navigation target.
+       * @since 2.38.0
+       */
+      applyRestoreState() {
+        const restoreState = this.get("restoreState") || {};
+        if (
+          !this.shouldSyncUrlState() ||
+          !isCompletePosition(restoreState.destination)
+        ) {
+          this.applyFeatureRestoreState();
+          return;
+        }
+
+        this.zoomTo(restoreState.destination);
+        this.applyFeatureRestoreState();
+      },
+
+      /**
+       * Set up listeners that keep URL state in sync with the map model.
+       * @since 2.38.0
+       */
+      setUpUrlStateListeners() {
+        const interactions = this.get("interactions");
+        const selectedFeatures = interactions?.get("selectedFeatures");
+
+        this.stopListening(
+          this,
+          "change:layers change:layerCategories",
+          this.setUpUrlStateListeners,
+        );
+
+        if (this.urlStateLayerGroups?.length) {
+          this.urlStateLayerGroups.forEach((layers) => {
+            this.stopListening(
+              layers,
+              "change:visible update reset",
+              this.debouncedUpdateSearchParams,
+            );
+          });
+        }
+        this.urlStateLayerGroups = [];
+
+        if (interactions) {
+          this.stopListening(
+            interactions,
+            "change:cameraPosition",
+            this.debouncedUpdateSearchParams,
+          );
+        }
+
+        if (selectedFeatures) {
+          this.stopListening(
+            selectedFeatures,
+            "update",
+            this.syncSelectedFeaturesToUrl,
+          );
+        }
+
+        if (!this.shouldSyncUrlState() || !interactions) {
+          return;
+        }
+
+        this.listenTo(
+          this,
+          "change:layers change:layerCategories",
+          this.setUpUrlStateListeners,
+        );
+        this.listenTo(
+          interactions,
+          "change:cameraPosition",
+          this.debouncedUpdateSearchParams,
+        );
+
+        const layerGroups = this.getLayerGroups();
+        this.urlStateLayerGroups = layerGroups;
+        layerGroups.forEach((layers) => {
+          if (layers) {
+            this.listenTo(
+              layers,
+              "change:visible update reset",
+              this.debouncedUpdateSearchParams,
+            );
+          }
+        });
+
+        if (selectedFeatures) {
+          this.listenTo(
+            selectedFeatures,
+            "update",
+            this.syncSelectedFeaturesToUrl,
+          );
+        }
+      },
+
+      /**
+       * Get selected feature/layer entries from current map interaction state
+       * for URL sync.
+       * @returns {Array.<{featureId: string, layerId: (string|null)}>}
+       * Selected feature state entries.
+       * @since 2.40.0
+       */
+      getSelectedFeatureStateForUrlState() {
+        const selectedFeatures = this.getSelectedFeatures();
+        const seen = new Set();
+        const selected = [];
+
+        (selectedFeatures?.models || []).forEach((feature) => {
+          const featureId = getIdFromProperties(feature?.get("properties"));
+          if (!featureId) {
+            return;
+          }
+
+          const mapAsset = feature.get("mapAsset");
+          const layerId =
+            mapAsset && typeof mapAsset.get === "function"
+              ? mapAsset.get("layerId")
+              : null;
+          const entry = {
+            featureId,
+            layerId:
+              typeof layerId === "string" && layerId.trim().length
+                ? layerId.trim()
+                : null,
+          };
+          const dedupeKey = JSON.stringify(entry);
+          if (seen.has(dedupeKey)) return;
+
+          seen.add(dedupeKey);
+          selected.push(entry);
+        });
+
+        return selected;
+      },
+
+      /**
+       * Write the currently selected feature ids to the URL. Called when
+       * selectedFeatures changes. Managed independently from updateSearchParams
+       * so that camera/layer syncs cannot inadvertently clear the f param.
+       * @since 2.40.0
+       */
+      syncSelectedFeaturesToUrl() {
+        if (!this.shouldSyncUrlState()) return;
+        const selectedFeatures = this.getSelectedFeatureStateForUrlState();
+        const activeFeatures =
+          this.featureRestoreController.getRequestedFeaturesForUrlSync(
+            selectedFeatures,
+          );
+        SearchParams.updateActiveFeatures(activeFeatures);
+
+        const restoreState = this.get("restoreState") || {};
+        this.set("restoreState", {
+          ...restoreState,
+          activeFeatures,
+        });
+      },
+
+      /**
+       * Cancel and clear any in-flight asynchronous feature restore waiters.
+       * @since 2.40.0
+       */
+      clearFeatureRestoreSession() {
+        this.featureRestoreController.clearSession();
+      },
+
+      /**
+       * Get enabled layer ids from live layer groups for URL state sync.
+       * @returns {string[]} A normalized list of visible layer ids.
+       * @since 2.38.0
+       */
+      getEnabledLayerIdsForUrlState() {
+        const layers = this.getAllLayers();
+
+        return layers
+          .map((layer) => (layer.get("visible") ? layer.get("layerId") : null))
+          .filter((layerId) => typeof layerId === "string" && layerId.length);
+      },
+
+      /**
+       * Update the search parameters related to the current map position and
+       * visible layers.
+       * @since 2.38.0
+       */
+      updateSearchParams() {
+        if (!this.shouldSyncUrlState()) return;
+
+        const interactions = this.get("interactions");
+        const cameraPosition = interactions?.get("cameraPosition");
+        const restoreState = this.get("restoreState") || {};
+        const partialState = {
+          enabledLayerIds: this.getEnabledLayerIdsForUrlState(),
+          openPanel: restoreState.openPanel ?? null,
+        };
+
+        if (isCompletePosition(cameraPosition)) {
+          partialState.destination = cameraPosition;
+        }
+
+        SearchParams.updateStateInUrl(partialState);
+      },
+
+      /**
+       * Open the feature info panel for any feature ids stored in restoreState.
+       * Called after other state is restored so the feature panel appears last.
+       * Searches all map layers for a matching feature and selects it directly
+       * without simulating a user click. If entities are not yet loaded,
+       * waits for each layer's status to become 'ready' before retrying.
+       * @since 2.40.0
+       */
+      applyFeatureRestoreState() {
+        this.featureRestoreController.applyRestoreState();
+      },
+
+      /**
        * Indicate that the map widget view should navigate to a given target.
        * This is accomplished by setting the zoom target on the MapInteraction
        * model. The map widget listens to this change and updates the camera
@@ -428,20 +1080,20 @@ define([
        * configuration.
        */
       resetLayerVisibility() {
-        this.get("allLayers").forEach((layer) => {
+        this.getAllLayers().forEach((layer) => {
           layer.set("visible", layer.get("configuredVisibility"));
         });
       },
 
       /**
-       * Reset the layers to the default layers. This will set a new MapAssets
-       * collection on the layer attribute.
-       * @returns {MapAssets} The new layers collection.
+       * Restore the default layers in a new collection.
+       * @returns {MapAssets} The new layers collection
        * @since 2.25.0
        */
       resetLayers() {
-        const newLayers = this.defaults()?.layers || new MapAssets();
+        const newLayers = new MapAssets(this.defaults().layers);
         this.set("layers", newLayers);
+        this.refreshAllLayers();
         return newLayers;
       },
 
@@ -462,6 +1114,59 @@ define([
       },
 
       /**
+       * @returns {MapAsset[]} A flat list of all layer models across all layer
+       * groups.
+       */
+      getAllLayers() {
+        return this.getLayerGroups().flatMap((group) => group?.models || []);
+      },
+
+      /**
+       * Move a layer within its list or to another category.
+       * @param {MapAsset} asset An existing layer in this map
+       * @param {MapAssets} targetLayers An existing layer collection in this map
+       * @param {number} index The final zero-based position in the destination
+       * @returns {boolean} Whether the layer moved
+       * @since 2.41.0
+       */
+      moveAsset(asset, targetLayers, index) {
+        // Get the assets collection that currently contains the asset.
+        const source = this.getLayerGroups().find((layers) =>
+          layers.get(asset),
+        );
+        if (!source) {
+          throw new Error("Asset not found in any layer group.");
+        }
+        // If the asset already at desired position do nothing
+        if (source === targetLayers && source.indexOf(asset) === index)
+          return false;
+        const previousSource = source.models.slice();
+        const previousTarget =
+          source === targetLayers
+            ? previousSource
+            : targetLayers.models.slice();
+        const targetModels = previousTarget.filter((model) => model !== asset);
+        targetModels.splice(index, 0, asset);
+        if (source !== targetLayers) {
+          source.reset(
+            previousSource.filter((model) => model !== asset),
+            { silent: true },
+          );
+        }
+        targetLayers.reset(targetModels, { silent: true });
+        // MapAssets' model factory can leave collection pointing to allLayers.
+        Object.assign(asset, { collection: targetLayers });
+        // Notify only after both collections contain their completed state.
+        if (source !== targetLayers) {
+          source.trigger("reset", source, { previousModels: previousSource });
+        }
+        targetLayers.trigger("reset", targetLayers, {
+          previousModels: previousTarget,
+        });
+        return true;
+      },
+
+      /**
        * Add a layer or other asset to the map. This is the best way to add a
        * layer to the map because it will ensure that this map model is set on
        * the layer model. If the map is using layer categories, the layer
@@ -478,7 +1183,9 @@ define([
         if (!layers) {
           layers = this.get("layers") || this.resetLayers();
         }
-        return layers.addAsset(asset, this);
+        const added = layers.addAsset(asset, this);
+        this.refreshAllLayers();
+        return added;
       },
 
       /**
@@ -488,11 +1195,62 @@ define([
        */
       removeAsset(asset) {
         if (!asset) return;
-        const layers = this.get("layers");
-        if (!layers) return;
+        const layerGroups = this.getLayerGroups();
         // Remove by ID because the model is passed directly. Not sure if this
         // is a bug in the MapAssets collection or Backbone?
-        if (layers) layers.remove(asset.cid);
+        layerGroups.forEach((layers) => {
+          if (layers) layers.remove(asset.cid);
+        });
+        this.refreshAllLayers();
+      },
+
+      /**
+       * Validate the map model.
+       * @returns {object|null} Null if map is valid, otherwise errors keyed by
+       * attribute names.
+       */
+      validate() {
+        // TODO: Minimum required validation logic.
+        return null;
+      },
+
+      /** @returns {boolean} True if map is valid, otherwise false. */
+      isValid() {
+        return this.validate() === null;
+      },
+
+      /**
+       * Return the current map config for saving, for example, into a portal
+       * document.
+       * @returns {MapConfig} A plain object of settings to save
+       * @since 2.41.0
+       */
+      toConfig() {
+        const config = Object.fromEntries(
+          MAP_CONFIG_FIELDS_TO_COPY.map((field) => [
+            field,
+            this.get(field),
+          ]).filter(([, value]) => value != null),
+        );
+
+        const categories = this.get("layerCategories");
+
+        if (categories?.length) {
+          config.layerCategories = categories.map((category) =>
+            category.toConfig(),
+          );
+        } else {
+          config.layers = categories ? [] : this.get("layers").toConfig();
+        }
+
+        config.terrains = this.get("terrains").toConfig();
+
+        config.viewfinderCardCategories =
+          this.get("viewfinderCardsCollection")?.map((category) =>
+            category.toConfig(),
+          ) || [];
+
+        return JSON.parse(JSON.stringify(config));
       },
     },
   );

@@ -6,8 +6,42 @@ define([
   "backbone",
   "models/maps/assets/MapAsset",
   "common/IconUtilities",
+  "showdownXssFilter",
   "text!templates/maps/layer-item.html",
-], ($, _, Backbone, MapAsset, IconUtilities, Template) => {
+], ($, _, Backbone, MapAsset, IconUtilities, sanitizeHTML, Template) => {
+  const CLASS_NAMES = {
+    BASE: "list-item",
+    LABEL: "list-item__label",
+    ICON: "list-item__icon",
+    ICON_FONT: "icon",
+    VISIBILITY_TOGGLE: "list-item__visibility-toggle",
+    SELECTED: "list-item--selected",
+    SHOWN: "list-item--shown",
+    LABEL_TEXT: "list-item__label-text",
+    HIGHLIGHTED_TEXT: "list-item__highlighted-text",
+    CATEGORIZED: "list-item__categorized",
+    SETTINGS: "list-item__settings",
+    SETTINGS_TOGGLE: "list-item__settings-toggle",
+    BADGE: "map-view__badge",
+    TOOLTIP: "map-tooltip",
+    BUTTON: "map-view__button",
+    FILTER_ICON: "list-item__filter-icon",
+    FILTER_ICON_ACTIVE: "list-item__filter-icon--active",
+    STATUS_ICON: "list-item__status-icon",
+    STATUS_ICON_VISIBLE: "list-item__status-icon--visible",
+    VISIBILITY_ICON: "icon-eye-open",
+    SETTINGS_ICON: "icon-gear",
+    FILTER_GLYPH: "icon-filter",
+    WARNING_ICON: "icon-warning-sign",
+    SPINNER_ICON: "icon-spinner",
+    SPINNING: "icon-spin",
+    SMALL_ICON: "icon-small",
+    LOADING: "loading",
+    TOOLTIP_CONTAINER: "tooltip",
+    TOOLTIP_ARROW: "tooltip-arrow",
+    TOOLTIP_INNER: "tooltip-inner",
+  };
+
   /**
    * @class LayerItemView
    * @classdesc One item in a Layer List: shows some basic information about the Map
@@ -34,7 +68,7 @@ define([
        * The HTML classes to use for this view's element
        * @type {string}
        */
-      className: "list-item",
+      className: CLASS_NAMES.BASE,
 
       /**
        * The model that this view uses
@@ -56,39 +90,6 @@ define([
       template: _.template(Template),
 
       /**
-       * Classes that are used to identify or create the HTML elements that comprise this
-       * view.
-       * @type {object}
-       * @property {string} label The element that contains the layer's name/label
-       * @property {string} icon The span element that contains the SVG icon
-       * @property {string} visibilityToggle The element that acts like a button to
-       * switch the Layer's visibility on and off
-       * @property {string} selected The class that gets added to the view when the Layer
-       * Item is selected
-       * @property {string} shown The class that gets added to the view when the Layer
-       * Item is visible
-       * @property {string} badge The class to add to the badge element that is shown
-       * when the layer has a notification message
-       * @property {string} tooltip Class added to tooltips used in this view
-       */
-      classes: {
-        label: "list-item__label",
-        icon: "list-item__icon",
-        visibilityToggle: "list-item__visibility-toggle",
-        selected: "list-item--selected",
-        shown: "list-item--shown",
-        labelText: "list-item__label-text",
-        highlightedText: "list-item__highlighted-text",
-        categorized: "list-item__categorized",
-        settings: "list-item__settings",
-        badge: "map-view__badge",
-        tooltip: "map-tooltip",
-        button: "map-view__button",
-        filterIcon: "list-item__filter-icon",
-        filterIconActive: "list-item__filter-icon--active",
-      },
-
-      /**
        * The text to show in a tooltip when the MapAsset's status is set to 'error'. If
        * the model also has a 'statusMessage', that will be appended to the end of this
        * error message.
@@ -104,7 +105,7 @@ define([
        */
       events() {
         const events = {};
-        events[`click .${this.classes.settings}`] = "toggleSelected";
+        events[`click .${CLASS_NAMES.SETTINGS}`] = "toggleSelected";
         events.click = "toggleVisibility";
         return events;
       },
@@ -129,12 +130,12 @@ define([
         // Insert the template into the view
         this.$el.html(
           this.template({
-            label: this.model.get("label"),
-            classes: this.classes,
+            label: sanitizeHTML(this.model.get("label")),
+            classNames: CLASS_NAMES,
           }),
         );
         // Save a reference to the label element
-        this.labelEl = this.el.querySelector(`.${this.classes.label}`);
+        this.labelEl = this.el.querySelector(`.${CLASS_NAMES.LABEL}`);
 
         // Insert the icon on the left
         if (!this.isCategorized) {
@@ -145,6 +146,10 @@ define([
         if (this.model.get("filters")?.length) {
           this.insertFilterIcon();
         }
+
+        // Reserve a fixed-size slot for the status icon up front so that it
+        // showing/hiding later never shifts the filter icon or label text.
+        this.insertStatusIconSlot();
 
         // Ensure the view's main element has the given class name
         this.el.classList.add(this.className);
@@ -168,6 +173,7 @@ define([
         this.stopListening(this.model, "change:visible");
         this.listenTo(this.model, "change:visible", () => {
           this.showVisibility();
+          this.showStatus();
           this.toggleFilterIconVisibility();
         });
 
@@ -175,6 +181,8 @@ define([
         // been an error.
         this.stopListening(this.model, "change:status");
         this.listenTo(this.model, "change:status", this.showStatus);
+        this.stopListening(this.model, "change:isLoadingLayer");
+        this.listenTo(this.model, "change:isLoadingLayer", this.showStatus);
 
         this.stopListening(this.model, "change:filters");
         this.listenTo(
@@ -200,10 +208,10 @@ define([
           icon = model.defaults().icon;
         }
         const iconContainer = document.createElement("span");
-        iconContainer.classList.add(this.classes.icon);
+        iconContainer.classList.add(CLASS_NAMES.ICON);
         iconContainer.innerHTML = icon;
         this.el
-          .querySelector(`.${this.classes.visibilityToggle}`)
+          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
           .replaceChildren(iconContainer);
 
         const iconStatus = model.get("iconStatus");
@@ -222,12 +230,24 @@ define([
        */
       insertFilterIcon() {
         const filterIconEl = document.createElement("span");
-        const classes = [this.classes.icon, this.classes.filterIcon];
+        const classes = [CLASS_NAMES.ICON, CLASS_NAMES.FILTER_ICON];
         filterIconEl.classList.add(...classes);
         filterIconEl.title = "Filter by property"; // add tooltip
-        // filterIconEl.className = `${this.classes.button}`;
-        filterIconEl.innerHTML = `<i class="icon icon-filter"></i>`;
+        filterIconEl.innerHTML = `<i class="${CLASS_NAMES.ICON_FONT} ${CLASS_NAMES.FILTER_GLYPH}"></i>`;
         this.labelEl.appendChild(filterIconEl);
+      },
+
+      /**
+       * Create the (always-present, fixed-size) slot used to show the loading
+       * spinner or error icon next to the label. Kept in the DOM permanently
+       * and toggled via visibility so it never changes the label row's layout.
+       * @since 2.41.0
+       */
+      insertStatusIconSlot() {
+        const statusIconEl = document.createElement("span");
+        statusIconEl.classList.add(CLASS_NAMES.STATUS_ICON);
+        this.statusIconSlot = statusIconEl;
+        this.labelEl.appendChild(statusIconEl);
       },
 
       /**
@@ -238,12 +258,12 @@ define([
        * @since 2.34.0
        */
       toggleFilterIconVisibility() {
-        const filterIconEl = this.$(`.${this.classes.filterIcon}`);
+        const filterIconEl = this.$(`.${CLASS_NAMES.FILTER_ICON}`);
         if (!filterIconEl?.length || !filterIconEl[0]) {
           return;
         }
 
-        const activeClass = this.classes.filterIconActive;
+        const activeClass = CLASS_NAMES.FILTER_ICON_ACTIVE;
         if (
           this.model.get("filters").hasActiveFilters() &&
           this.model.isVisible()
@@ -275,8 +295,8 @@ define([
        */
       toggleVisibility(event) {
         if (
-          this.$(`.${this.classes.settings}`).is(event.target) ||
-          this.$(`.${this.classes.settings}`).has(event.target).length > 0
+          this.$(`.${CLASS_NAMES.SETTINGS}`).is(event.target) ||
+          this.$(`.${CLASS_NAMES.SETTINGS}`).has(event.target).length > 0
         ) {
           return;
         }
@@ -302,11 +322,9 @@ define([
       showSelection() {
         const layerModel = this.model;
         if (layerModel.get("selected")) {
-          this.$(`.${this.classes.settings}`).addClass(this.classes.selected);
+          this.$(`.${CLASS_NAMES.SETTINGS}`).addClass(CLASS_NAMES.SELECTED);
         } else {
-          this.$(`.${this.classes.settings}`).removeClass(
-            this.classes.selected,
-          );
+          this.$(`.${CLASS_NAMES.SETTINGS}`).removeClass(CLASS_NAMES.SELECTED);
         }
       },
 
@@ -318,10 +336,41 @@ define([
       showVisibility() {
         const layerModel = this.model;
         if (layerModel.get("visible")) {
-          this.$el.addClass(this.classes.shown);
+          this.$el.addClass(CLASS_NAMES.SHOWN);
         } else {
-          this.$el.removeClass(this.classes.shown);
+          this.$el.removeClass(CLASS_NAMES.SHOWN);
         }
+      },
+
+      /**
+       * Derive the current status state being rendered for this layer.
+       * @returns {object} State data used by the status UI.
+       * @since 2.41.0
+       */
+      getStatusState() {
+        const layerModel = this.model;
+        const notice = layerModel.get("notification");
+
+        return {
+          status: layerModel.get("status"),
+          isLoading: layerModel.get("isLoadingLayer") === true,
+          notice,
+          badge: notice ? notice.badge : null,
+          errorMessage: layerModel.get("statusDetails"),
+        };
+      },
+
+      /**
+       * Append a status-related element to the layer label while keeping UI setup
+       * centralized.
+       * @param {HTMLElement} element The element to append.
+       * @since 2.41.0
+       */
+      appendStatusElement(element) {
+        if (!element || !this.labelEl) {
+          return;
+        }
+        this.labelEl.append(element);
       },
 
       /**
@@ -329,20 +378,22 @@ define([
        * that status to the user.
        */
       showStatus() {
-        const layerModel = this.model;
-        const status = layerModel.get("status");
+        const { status, isLoading, badge, notice, errorMessage } =
+          this.getStatusState();
+
         if (status === "error") {
-          const errorMessage = layerModel.get("statusDetails");
           this.showError(errorMessage);
-        } else if (status === "ready") {
-          this.removeStatuses();
-          const notice = layerModel.get("notification");
-          const badge = notice ? notice.badge : null;
-          if (badge) {
-            this.showBadge(badge, notice.style);
-          }
-        } else if (status === "loading") {
+          return;
+        }
+
+        if (isLoading) {
           this.showLoading();
+          return;
+        }
+
+        this.removeStatuses();
+        if (status === "ready" && badge) {
+          this.showBadge(badge, notice?.style);
         }
       },
 
@@ -351,11 +402,13 @@ define([
        * or loading status in this view
        */
       removeStatuses() {
-        if (this.statusIcon) {
-          this.statusIcon.remove();
+        if (this.statusIconSlot) {
+          this.statusIconSlot.innerHTML = "";
+          this.statusIconSlot.classList.remove(CLASS_NAMES.STATUS_ICON_VISIBLE);
         }
         if (this.badge) {
           this.badge.remove();
+          this.badge = null;
         }
         this.$el.tooltip("destroy");
       },
@@ -372,11 +425,11 @@ define([
         }
         this.removeStatuses();
         this.badge = document.createElement("span");
-        this.badge.classList.add(this.classes.badge);
+        this.badge.classList.add(CLASS_NAMES.BADGE);
         this.badge.innerText = text;
-        this.labelEl.append(this.badge);
+        this.appendStatusElement(this.badge);
         if (style) {
-          const badgeClass = `${this.classes.badge}--${style}`;
+          const badgeClass = `${CLASS_NAMES.BADGE}--${style}`;
           this.badge.classList.add(badgeClass);
         }
       },
@@ -388,16 +441,12 @@ define([
        * @param {string} message The error message to show in the tooltip.
        */
       showError(message = "") {
-        const view = this;
-
         // Remove any style elements for other statuses
         this.removeStatuses();
 
-        // Show a warning icon
-        this.statusIcon = document.createElement("span");
-        this.statusIcon.innerHTML = `<i class="icon-warning-sign icon icon-on-right"></i>`;
-        this.statusIcon.style.opacity = "0.6";
-        this.labelEl.append(this.statusIcon);
+        // Show a warning icon in the reserved status icon slot
+        this.statusIconSlot.innerHTML = `<i class="${CLASS_NAMES.WARNING_ICON} ${CLASS_NAMES.ICON_FONT}"></i>`;
+        this.statusIconSlot.classList.add(CLASS_NAMES.STATUS_ICON_VISIBLE);
 
         // Show a tooltip with the error message
         let fullMessage = this.errorMessage;
@@ -410,7 +459,7 @@ define([
           title: fullMessage,
           container: "body",
           animation: false,
-          template: `<div class="tooltip ${view.classes.tooltip}"><div class="tooltip-arrow"></div><div class="tooltip-inner"></div></div>`,
+          template: `<div class="${CLASS_NAMES.TOOLTIP_CONTAINER} ${CLASS_NAMES.TOOLTIP}"><div class="${CLASS_NAMES.TOOLTIP_ARROW}"></div><div class="${CLASS_NAMES.TOOLTIP_INNER}"></div></div>`,
           delay: { show: 250, hide: 5 },
         });
       },
@@ -423,11 +472,9 @@ define([
         // Remove any style elements for other statuses
         this.removeStatuses();
 
-        // Show a spinner icon
-        this.statusIcon = document.createElement("span");
-        this.statusIcon.innerHTML = `<i class="icon-spinner icon-spin icon-small loading icon icon-on-right"></i>`;
-        this.statusIcon.style.opacity = "0.6";
-        this.labelEl.append(this.statusIcon);
+        // Show a spinner icon in the reserved status icon slot
+        this.statusIconSlot.innerHTML = `<i class="${CLASS_NAMES.SPINNER_ICON} ${CLASS_NAMES.SPINNING} ${CLASS_NAMES.SMALL_ICON} ${CLASS_NAMES.LOADING} ${CLASS_NAMES.ICON_FONT}"></i>`;
+        this.statusIconSlot.classList.add(CLASS_NAMES.STATUS_ICON_VISIBLE);
       },
 
       /**
@@ -437,32 +484,45 @@ define([
        * @returns {boolean} - True if a layer label matches the text
        */
       search(text) {
-        let newLabel = this.model.get("label");
+        const label = this.labelEl.querySelector(`.${CLASS_NAMES.LABEL_TEXT}`);
+        label.innerHTML = sanitizeHTML(this.model.get("label"));
         if (text) {
           const regex = new RegExp(text, "ig");
-          newLabel = this.model
-            .get("label")
-            .replaceAll(regex, (matchedText) =>
-              $("<span />")
-                .addClass(this.classes.highlightedText)
-                .html(matchedText)
-                .prop("outerHTML"),
-            );
-
-          // Label is unchanged.
-          if (newLabel === this.model.get("label")) {
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+          const nodes = [];
+          while (walker.nextNode()) nodes.push(walker.currentNode);
+          let matched = false;
+          // Highlight text nodes so tags and attributes stay unchanged.
+          nodes.forEach((node) => {
+            const matches = Array.from(node.textContent.matchAll(regex));
+            if (matches.length) matched = true;
+            matches.reverse().forEach((match) => {
+              const range = document.createRange();
+              range.setStart(node, match.index);
+              range.setEnd(node, match.index + match[0].length);
+              const highlight = document.createElement("span");
+              highlight.className = CLASS_NAMES.HIGHLIGHTED_TEXT;
+              range.surroundContents(highlight);
+            });
+          });
+          if (!matched) {
             this.$el.hide();
             return false;
           }
         }
 
-        this.labelEl.querySelector(`.${this.classes.labelText}`).innerHTML =
-          newLabel;
         this.$el.show();
         return true;
       },
     },
   );
+
+  /**
+   * CSS class names used by layer items.
+   * @type {Object<string, string>}
+   * @since 2.41.0
+   */
+  LayerItemView.CLASS_NAMES = CLASS_NAMES;
 
   return LayerItemView;
 });

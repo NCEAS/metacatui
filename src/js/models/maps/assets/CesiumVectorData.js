@@ -8,6 +8,7 @@ define([
   "models/maps/AssetColorPalette",
   "collections/maps/VectorFilters",
   "common/IconUtilities",
+  "models/maps/featureIdHelpers",
 ], function (
   _,
   Cesium,
@@ -16,6 +17,7 @@ define([
   AssetColorPalette,
   VectorFilters,
   IconUtilities,
+  { getIdFromProperties, propertyMatchesId },
 ) {
   // Source: https://fontawesome.com/v6/icons/location-dot?f=classic&s=solid
   const PIN_SVG_STRING =
@@ -112,7 +114,6 @@ define([
           if (assetConfig.filters) {
             const filters = new VectorFilters(assetConfig.filters);
             this.set("filters", filters);
-            assetConfig.filters = filters;
           }
 
           MapAsset.prototype.initialize.call(this, assetConfig);
@@ -196,6 +197,7 @@ define([
 
           // There is no data to load for a CustomDataSource
           if (type === "CustomDataSource") {
+            dataSource.mapAssetModel = model;
             model.set("cesiumModel", dataSource);
             model.setListeners();
             model.setReady();
@@ -219,6 +221,7 @@ define([
           dataSource
             .load(data, cesiumOptions)
             .then(function (loadedData) {
+              loadedData.mapAssetModel = model;
               model.set("cesiumModel", loadedData);
               if (!recreate) {
                 model.setListeners();
@@ -229,10 +232,11 @@ define([
             })
             .otherwise((error) => {
               console.log("Failed to load Cesium Vector Data.", error);
-              model.setError.bind(model, error.message || error);
+              model.setError(error?.message || error);
             });
         } catch (error) {
           console.log("Failed to create a VectorData Cesium Model.", error);
+          this.setError(error?.message || error);
         }
       },
 
@@ -313,26 +317,13 @@ define([
        * @since 2.35.0
        */
       getFeatureById: function (id) {
-        let feature = this.getEntityCollection()?.getById(id);
-        if (!feature) {
-          // get the propreties of all entities and see if any have an id
-          const entities = this.getEntities() || [];
-          for (let x = 0; x < entities.length; x++) {
-            const props = this.getPropertiesFromFeature(entities[x]);
-            const keys = Object.keys(props || {});
-            const keysLower = keys.map((k) => k.toLowerCase());
-            const keysToCheck = ["id", "identifier", "name", "title", "label"];
-            for (let y = 0; y < keysToCheck.length; y++) {
-              const index = keysLower.indexOf(keysToCheck[y]);
-              if (index > -1 && props[keys[index]] == id) {
-                feature = entities[x];
-                break;
-              }
-            }
-            if (feature) break;
-          }
-        }
-        return feature;
+        return (
+          (this.getEntities() || []).find((entity) =>
+            propertyMatchesId(this.getPropertiesFromFeature(entity), id),
+          ) ??
+          this.getEntityCollection()?.getById(id) ??
+          null
+        );
       },
 
       /**
@@ -401,7 +392,12 @@ define([
       getIDFromFeature: function (feature) {
         feature = this.getEntityFromMapObject(feature);
         if (!feature) return null;
-        return feature.id;
+        // Prefer a stable property-based ID over Cesium's auto-generated entity
+        // UUID (which changes on every page load).
+        return (
+          getIdFromProperties(this.getPropertiesFromFeature(feature)) ??
+          feature.id
+        );
       },
 
       /**
@@ -413,7 +409,12 @@ define([
           const model = this;
           const entities = this.getEntities();
           const entityCollection = this.getEntityCollection();
-          this.set("displayReady", false);
+          // Only reset display readiness for active layer load cycles.
+          // Selection/highlight restyling also calls updateAppearance, but it
+          // should not trigger map-level loading indicators.
+          if (this.get("status") === "loading") {
+            this.set("displayReady", false);
+          }
 
           if (entities && entities.length) {
             if (model.isVisible()) {

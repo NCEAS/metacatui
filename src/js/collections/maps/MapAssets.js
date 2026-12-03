@@ -35,6 +35,22 @@ define([
   var MapAssets = Backbone.Collection.extend(
     /** @lends MapAssets.prototype */ {
       /**
+       * Identify layers by layerId, independently of their DataONE package ID.
+       *
+       * Backbone's default modelId reads this.model.prototype.idAttribute,
+       * not each instance's model.id. Here this.model is a factory, so it does
+       * not inherit MapAsset's idAttribute and falls back to attrs.id (the
+       * DataONE package ID). Read layerId explicitly so distinct layers can
+       * share a package ID.
+       * @param {object} attrs The asset attributes
+       * @returns {string|undefined} The layer identifier, if assigned
+       * @since 2.41.0
+       */
+      modelId(attrs) {
+        return attrs.layerId || undefined;
+      },
+
+      /**
        * Creates the type of Map Asset based on the given type. This function is
        * typically not called directly. It is used by Backbone.js when adding a
        * new model to the collection.
@@ -47,6 +63,12 @@ define([
        */
       model: function (assetConfig) {
         try {
+          // Preserve existing model instances when flattening or reusing
+          // collections so visibility/selection state remains shared.
+          if (assetConfig instanceof MapAsset) {
+            return assetConfig;
+          }
+
           // Supported types: Matches each 'type' attribute to the appropriate
           // MapAsset model. See also CesiumWidgetView.mapAssetRenderFunctions
           var mapAssetTypes = [
@@ -132,6 +154,18 @@ define([
               error,
           );
         }
+      },
+
+      /**
+       * Return the assets to save in map config, excluding live temporary
+       * assets.
+       * @returns {MapConfig#MapAssetConfig[]} Plain asset configs
+       * @since 2.41.0
+       */
+      toConfig() {
+        return this.filter((asset) => asset.get("transient") !== true).map(
+          (asset) => asset.toConfig(),
+        );
       },
 
       /**

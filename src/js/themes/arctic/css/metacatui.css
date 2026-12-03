@@ -71,6 +71,11 @@ body {
   font-family: "Helvetica Nueue", "Helvetica", "Arial", "Lato", "sans serif";
   font-weight: normal;
   line-height: 1.5em;
+  display: flex;
+  flex-direction: column;
+}
+body.Editor {
+  display: block;
 }
 body p {
   font-size: 14px;
@@ -362,9 +367,11 @@ footer {
   z-index: 2;
   height: auto;
   min-height: var(--footer-height); /* Keeps the footer down */
+  position: static;
 }
-#Content {
-  padding-bottom: 390px; /* Keeps footer down */
+body:not(.PortalView):not(.catalog-search-body) > #Content {
+  flex: 1;
+  z-index: auto;
 }
 .mapMode footer {
   position: fixed;
@@ -394,8 +401,14 @@ footer .footer-links {
 }
 footer .footer-links .footer-nav {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-evenly;
+  font-size: 19.2px;
+  font-weight: 500;
+}
+.menu-item a {
+  padding: 14.4px;
+  text-align: center;
+  line-height: 1.5;
 }
 footer .nav > li > a:hover {
   background-color: transparent;
@@ -416,11 +429,25 @@ footer .footer-grid {
   margin: 0 auto;
 }
 footer .acknowledgement-text {
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   color: #1f254f;
   margin: 0 1em;
   max-width: 500px;
   width: 100%;
+  font-weight: 300;
+  line-height: 1.5;
+}
+
+.footer-callout .btn.cta {
+  color: white;
+  background-color: #166f91;
+  padding: 10px 20px;
+  border-radius: 6px;
+  text-decoration: none;
+  border: none;
+  font-size: 19.2px;
+  line-height: 1.5;
+  margin: 19.2px 0;
 }
 footer .logos {
   display: flex;
@@ -481,7 +508,7 @@ footer .logos img {
 
 .btn-primary {
   background-color: #19b36a;
-  border: 0px;
+  border-color: #19b36a;
   color: #ffffff;
   background-image: none;
   box-shadow: none;
@@ -493,18 +520,16 @@ button.btn-primary a {
   text-decoration: none;
 }
 
-.btn-primary:hover,
 .btn-primary:focus,
 .btn-primary:active,
 .btn-primary.active {
   background-color: #1f254f;
-  border: 0px;
 }
 
 .btn-primary:hover,
 .nav > li > a.btn-primary:hover {
   background-color: #146660;
-  transition: background-color 0.5s;
+  transition: all 0.1s;
   color: #fdfdfd;
   background-image: none;
   background-repeat: none;
@@ -537,10 +562,10 @@ button.btn-primary a {
 }
 .PortalView {
   display: grid;
-  grid-template-rows: 40px 0px 100fr var(--footer-height);
+  grid-template-rows: 40px 0px 100fr auto;
 }
 .PortalView.has-temporary-message {
-  grid-template-rows: auto 0px 100fr var(--footer-height);
+  grid-template-rows: auto 0px 100fr auto;
 }
 .portal-view .portal-title {
   font-weight: 100;
@@ -656,13 +681,14 @@ button.btn-primary a {
   background-color: transparent;
   color: inherit;
 }
-.data-package-item .btn {
+.data-package-item .btn:not(.downloadAction) {
   color: #555;
 }
 .data-package-item .btn:hover,
 .data-package-item .btn:focus {
   background-color: #ddd;
   border-color: #999;
+  color: #555;
 }
 .data-package-item .btn.edit:hover,
 .data-package-item .btn.edit:focus {
@@ -1409,15 +1435,15 @@ svg .no-activity,
   font-weight: bold;
 }
 .table .table-header {
-  background-color: #a3b4bb;
+  background-color: #cee0e4;
   text-align: center;
-  color: #fff;
+  color: #273f49;
   font-weight: normal;
   padding: 8px;
   font-size: 0.95em;
 }
 .table-header .subtle {
-  color: #ffffff;
+  color: #273f49;
   font-weight: lighter;
   font-size: 0.9em;
   margin-left: 10px;

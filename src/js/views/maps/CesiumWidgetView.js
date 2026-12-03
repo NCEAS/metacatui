@@ -11,7 +11,6 @@ define([
   "models/maps/Feature",
   "common/Utilities",
   "text!templates/maps/cesium-widget-view.html",
-  "common/SearchParams",
 ], (
   $,
   _,
@@ -23,7 +22,6 @@ define([
   Feature,
   Utilities,
   Template,
-  SearchParams,
 ) => {
   /**
    * @class CesiumWidgetView
@@ -102,6 +100,8 @@ define([
             "WebMapTileServiceImageryProvider",
             "WebMapServiceImageryProvider",
             "OpenStreetMapImageryProvider",
+            "NaturalEarthII",
+            "USGSImageryTopo",
           ],
           renderFunction: "addImagery",
           removeFunction: "removeImagery",
@@ -150,16 +150,6 @@ define([
           if (!this.interactions.get("selectedFeatures")) {
             this.interactions.selectFeatures();
           }
-
-          this.debouncedUpdateSearchParams = _.debounce(() => {
-            this.updateSearchParams();
-          }, 150 /* milliseconds */);
-
-          this.listenTo(
-            this.model,
-            "change:searchparams",
-            this.updateSearchParams,
-          );
         } catch (e) {
           console.log("Failed to initialize a CesiumWidgetView. ", e);
         }
@@ -213,10 +203,9 @@ define([
             view.render3DTilesInspector();
           }
 
-          const destination = SearchParams.getDestination();
-          if (this.model.get("showShareUrl") && destination) {
-            // Go to position specified in query params.
-            view.flyTo(destination);
+          const initialTarget = this.interactions.get("zoomTarget");
+          if (initialTarget) {
+            view.flyTo(initialTarget);
           } else {
             // Go to the home position, if one is set.
             view.flyHome(0);
@@ -235,7 +224,7 @@ define([
       /**
        * Returns true when the map config enables Cesium debug mode.
        * @returns {boolean}
-       * @since 0.0.0
+       * @since 2.37.0
        */
       isDebugEnabled() {
         return Boolean(this.model?.get("debug"));
@@ -245,7 +234,7 @@ define([
        * Returns true when the map config enables the Cesium 3D Tiles
        * inspector.
        * @returns {boolean}
-       * @since 0.0.0
+       * @since 2.37.0
        */
       is3DTilesInspectorEnabled() {
         return Boolean(this.model?.get("show3DTilesInspector"));
@@ -295,7 +284,7 @@ define([
 
       /**
        * Enable Cesium's built-in map debugging aids for development.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       enableDebugMode() {
         this.scene.debugShowFramesPerSecond = true;
@@ -316,7 +305,7 @@ define([
       /**
        * Add the Cesium 3D Tiles inspector stylesheet to the app once, when
        * the inspector is actually needed.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       load3DTilesInspectorCSS() {
         const cssID = "cesium3DTilesInspector";
@@ -335,7 +324,7 @@ define([
       /**
        * Create and render Cesium's built-in 3D Tiles inspector widget.
        * @returns {Cesium.Cesium3DTilesInspector|null} The inspector widget.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       render3DTilesInspector() {
         if (
@@ -393,7 +382,7 @@ define([
       /**
        * Create the camera debug overlay if it doesn't exist yet.
        * @returns {HTMLElement|null} The overlay element.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       renderDebugCameraOverlay() {
         if (!this.isDebugEnabled() || !this.el) {
@@ -411,7 +400,7 @@ define([
 
       /**
        * Update the text shown in the camera debug overlay.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       updateDebugCameraOverlay() {
         const overlay = this.renderDebugCameraOverlay();
@@ -437,18 +426,20 @@ define([
 
       /**
        * Log a summary of the currently configured layers when debug mode is on.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       logDebugLayerSummary() {
-        const allLayers = this.model.get("allLayers");
-        const layers = allLayers
-          ? allLayers.map((layer) => ({
-              label: layer.get("label"),
-              type: layer.get("type"),
-              status: layer.get("status"),
-              visible: layer.get("visible"),
-            }))
-          : [];
+        const allLayers =
+          typeof this.model.getAllLayers === "function"
+            ? this.model.getAllLayers()
+            : this.model.get("allLayers")?.models || [];
+
+        const layers = allLayers.map((layer) => ({
+          label: layer.get("label"),
+          type: layer.get("type"),
+          status: layer.get("status"),
+          visible: layer.get("visible"),
+        }));
 
         console.info("[Cesium debug] Loaded layers", layers);
       },
@@ -457,7 +448,7 @@ define([
        * Log a single layer event when debug mode is on.
        * @param {string} action The event that occurred.
        * @param {MapAsset} mapAsset The layer involved.
-       * @since 0.0.0
+       * @since 2.37.0
        */
       logDebugLayerEvent(action, mapAsset) {
         if (!this.isDebugEnabled() || !mapAsset) {
@@ -560,12 +551,17 @@ define([
         view.scene.light = new Cesium.DirectionalLight({
           direction: new Cesium.Cartesian3(1, 0, 0),
         });
-        view.scene.preRender.addEventListener(function (scene, time) {
-          view.scene.light.direction = Cesium.Cartesian3.clone(
-            scene.camera.directionWC,
-            view.scene.light.direction,
-          );
-        });
+
+        if (view.removePreRenderLightListener) {
+          view.removePreRenderLightListener();
+        }
+        view.removePreRenderLightListener =
+          view.scene.preRender.addEventListener(function (scene, time) {
+            view.scene.light.direction = Cesium.Cartesian3.clone(
+              scene.camera.directionWC,
+              view.scene.light.direction,
+            );
+          });
       },
 
       /**
@@ -667,6 +663,7 @@ define([
         this.cameraListeners.forEach(function (removeListener) {
           removeListener();
         });
+        this.cameraListeners = [];
       },
 
       /**
@@ -690,9 +687,9 @@ define([
             moveEnd: [],
             moveStart: [],
             changed: [
+              "updateCameraPosition",
               "updateScale",
               "updateViewExtent",
-              "debouncedUpdateSearchParams",
             ],
           };
           if (view.isDebugEnabled()) {
@@ -737,7 +734,7 @@ define([
         const events = Cesium.ScreenSpaceEventType;
 
         // Remove previous listeners if they exist.
-        view.removeMouseListeners;
+        view.removeMouseListeners();
         // Create Cesium object that handles interactions with the map.
         const handler = (view.mouseEventHandler =
           new Cesium.ScreenSpaceEventHandler(view.scene.canvas));
@@ -757,33 +754,12 @@ define([
       },
 
       /**
-       * Update the search parameters related to the current map position
-       * and heading.
-       * @since 2.30.0
+       * Push the current Cesium camera position into shared interaction state.
+       * @since 2.38.0
        */
-      updateSearchParams() {
-        if (!this.model.get("showShareUrl")) return;
-
-        const { heading, pitch, positionCartographic, roll } =
-          this.scene.camera;
-
-        SearchParams.updateDestination({
-          heading: Cesium.Math.toDegrees(heading),
-          height: positionCartographic.height,
-          latitude: Cesium.Math.toDegrees(positionCartographic.latitude),
-          longitude: Cesium.Math.toDegrees(positionCartographic.longitude),
-          pitch: Cesium.Math.toDegrees(pitch),
-          roll: Cesium.Math.toDegrees(roll),
-        });
-
-        this.model.get("allLayers").forEach((layer) => {
-          const layerId = layer.get("layerId");
-          if (layerId && layer.get("visible")) {
-            SearchParams.addEnabledLayer(layerId);
-          } else {
-            SearchParams.removeEnabledLayer(layerId);
-          }
-        });
+      updateCameraPosition() {
+        if (!this.interactions) return;
+        this.interactions.setCameraPosition(this.getCameraPosition());
       },
 
       /**
@@ -1740,6 +1716,12 @@ define([
        */
       add3DTileset(cesiumModel) {
         this.scene.primitives.add(cesiumModel);
+        const mapAsset = cesiumModel?.mapAssetModel;
+
+        if (mapAsset?.startLoadingStateTracking) {
+          mapAsset.startLoadingStateTracking({ scene: this.scene });
+        }
+        this.requestRender();
       },
 
       /**
@@ -1749,6 +1731,10 @@ define([
        * @since 2.27.0
        */
       remove3DTileset(cesiumModel) {
+        const mapAsset = cesiumModel?.mapAssetModel;
+        if (mapAsset?.stopLoadingStateTracking) {
+          mapAsset.stopLoadingStateTracking();
+        }
         this.scene.primitives.remove(cesiumModel);
       },
 
@@ -1758,7 +1744,24 @@ define([
        * model to render on the map
        */
       addVectorData(cesiumModel) {
-        this.dataSourceCollection.add(cesiumModel);
+        const addPromise = this.dataSourceCollection.add(cesiumModel);
+        if (cesiumModel?.mapAssetModel?.get("renderAboveOtherLayers")) {
+          this.alwaysOnTopDataSources = this.alwaysOnTopDataSources || [];
+          if (!this.alwaysOnTopDataSources.includes(cesiumModel)) {
+            this.alwaysOnTopDataSources.push(cesiumModel);
+          }
+        }
+        // dataSourceCollection.add() resolves asynchronously, so the source
+        // isn't actually in the collection yet when this method returns.
+        Promise.resolve(addPromise)
+          .then(() => {
+            // Skip if the view was closed while the add was still pending.
+            if (this.isClosed) return;
+            this.raiseAlwaysOnTopVectorData();
+          })
+          .catch((e) => {
+            console.log("Error adding vector data to the map", e);
+          });
       },
 
       /**
@@ -1769,6 +1772,25 @@ define([
        */
       removeVectorData(cesiumModel) {
         this.dataSourceCollection.remove(cesiumModel);
+        if (this.alwaysOnTopDataSources) {
+          const index = this.alwaysOnTopDataSources.indexOf(cesiumModel);
+          if (index > -1) this.alwaysOnTopDataSources.splice(index, 1);
+        }
+      },
+
+      /**
+       * Re-raises any vector data sources flagged with
+       * `renderAboveOtherLayers` to the top of the dataSourceCollection so
+       * that they continue to render above vector data added afterwards, e.g.
+       * the polygon that a user draws with the download tool.
+       * @since 2.41.0
+       */
+      raiseAlwaysOnTopVectorData() {
+        (this.alwaysOnTopDataSources || []).forEach((dataSource) => {
+          if (this.dataSourceCollection.contains(dataSource)) {
+            this.dataSourceCollection.raiseToTop(dataSource);
+          }
+        });
       },
 
       /**
@@ -1777,8 +1799,16 @@ define([
        * render
        */
       addImagery(cesiumModel) {
+        if (this.scene.imageryLayers.contains(cesiumModel)) return;
         this.scene.imageryLayers.add(cesiumModel);
         this.sortImagery();
+        const mapAsset = cesiumModel?.mapAssetModel;
+
+        if (mapAsset?.startLoadingStateTracking) {
+          mapAsset.startLoadingStateTracking({ scene: this.scene });
+        }
+
+        this.requestRender();
       },
 
       /**
@@ -1788,6 +1818,10 @@ define([
        * @since 2.27.0
        */
       removeImagery(cesiumModel) {
+        const mapAsset = cesiumModel?.mapAssetModel;
+        if (mapAsset?.stopLoadingStateTracking) {
+          mapAsset.stopLoadingStateTracking();
+        }
         console.log("Removing imagery from map", cesiumModel);
         console.log("Imagery layers", this.scene.imageryLayers);
         this.scene.imageryLayers.remove(cesiumModel);
@@ -1893,11 +1927,43 @@ define([
         }
       },
 
-      /** Remove nav and mouse listeners when the view is closed */
+      /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
+        this.isClosed = true;
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
+        this.removeCameraListeners();
         this.removeNavigationListeners();
+        if (this.removePreRenderLightListener) {
+          this.removePreRenderLightListener();
+          this.removePreRenderLightListener = null;
+        }
+        this.stopAllLoadingStateTracking();
+        this.stopListening();
+        if (this.widget && !this.widget.isDestroyed()) {
+          this.widget.destroy();
+          this.widget = null;
+        }
+      },
+
+      /**
+       * Stop loading state tracking for every asset currently attached to the
+       * map model. Called on view teardown so that tileset event callbacks
+       * and patched imagery providers are not retained after the widget is
+       * destroyed.
+       * @since 2.41.0
+       */
+      stopAllLoadingStateTracking() {
+        const allLayers =
+          typeof this.model.getAllLayers === "function"
+            ? this.model.getAllLayers()
+            : this.model.get("allLayers")?.models || [];
+
+        allLayers.forEach((mapAsset) => {
+          if (mapAsset?.stopLoadingStateTracking) {
+            mapAsset.stopLoadingStateTracking();
+          }
+        });
       },
     },
   );

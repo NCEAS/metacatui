@@ -9,9 +9,11 @@
   - [✍️ Making Changes and Submitting Contributions](#️-making-changes-and-submitting-contributions)
   - [📤 Submitting a Pull Request](#-submitting-a-pull-request)
 - [🎨 Code Style](#-code-style)
+  - [🧩 Modernization](#-modernization)
   - [🖋 Formatting](#-formatting)
   - [🔍 Linting](#-linting)
 - [🔬 Testing](#-testing)
+- [♿ Accessibility](#-accessibility)
 - [📚 Documentation](#-documentation)
 - [📐 Key Quality Checks for Contributions](#-key-quality-checks-for-contributions)
 - [🚀 Development Workflow](#-development-workflow)
@@ -122,12 +124,39 @@ _💡 You may wish to automate steps 9 to 12 in your IDE_
 
 While there has been significant variability in the coding styles applied
 historically in MetacatUI, we are committed to standardizing our codebase to
-
 improve readability, maintainability, and consistency and to facilitate
 contributions from the community. With this goal in mind, we have adopted a
 defined set of coding conventions and tools to enforce these standards. All new
 or modified code should adhere to these conventions such that the codebase can
-gradually be brought into alignment with these standards.
+gradually be modernized and brought into alignment with these standards.
+
+### 🧩 Modernization
+
+- Prefer `const` and `let`, template literals, destructuring, optional chaining,
+  and `async`/`await` when they make the code clearer.
+- Unless Backbone functionality is required, prefer classes, modules, or
+  plain objects over Backbone models and collections. Backbone events can be
+  added to any object using `Backbone.Events` if needed for compatibility with
+  existing code.
+- In Views, prefer inline template literals over using standalone Underscore
+  templates.
+- Define constants like class names, defaults, and user facing messages in a
+  single location (like at the top of a file) instead of hardcoding them in
+  multiple places. For example, instead of `this.el.querySelector('.my-class')`
+  and `someEl.classList.add('my-class')`, define a constant like
+  `const MY_CLASS = 'my-class'` and use it in both places.
+- Avoid use of Underscore and jQuery in favour of native JavaScript and DOM
+  APIs. Use methods such as `map`, `filter`, `find`, `querySelector`, and
+  `addEventListener`, and use `fetch` or existing HTTP modules instead of adding
+  new `$.ajax` calls.
+- Keep clean ownership boundaries. Prefer smaller classes, modules, or Backbone
+  objects that have a single responsibility and are easy to test. Avoid creating
+  large, monolithic classes that manage multiple responsibilities or tightly
+  couple functionality that should be independent.
+- Avoid relying on the global `MetacatUI` object, and instead pass
+  configuration, services, and state from the module that owns them.
+- We must continue using the existing AMD/RequireJS module pattern for now as
+  it's necessary for Backbone and the current MetacatUI architecture.
 
 ### 🖋 Formatting
 
@@ -169,6 +198,27 @@ Status](https://github.com/NCEAS/metacatui/actions/workflows/test.js.yml/badge.s
 
 Read more documentation about how tests are run and viewed in
 [/test/README.md](/test/README.md)
+
+## ♿ Accessibility
+
+New or updated UI must meet WCAG 2.2 Level AA. Use the [WCAG quick
+reference](https://www.w3.org/WAI/WCAG22/quickref/) for the full requirements.
+For UI changes, check that:
+
+- Every action works with a keyboard, with visible focus and a logical tab
+  order. Move focus into dialogues when they open and back to the opening
+  control when they close.
+- The UI uses semantic HTML and form controls with clear names. Inputs have
+  persistent labels, and screen readers can announce selected and expanded
+  states.
+- Field errors explain what to correct and are associated with their inputs.
+  Screen readers announce errors and status updates without unnecessarily moving
+  focus.
+- Text and controls meet WCAG contrast requirements. Don't rely on colour alone.
+  Keep content and controls usable at 200% text size and 400% browser zoom.
+
+[Automated tools](https://www.w3.org/WAI/test-evaluate/tools/list/) are useful
+for identifying common issues, but don't replace manual checks.
 
 ## 📚 Documentation
 

@@ -35,6 +35,16 @@ define([
 ) => {
   "use_strict";
 
+  const CLASS_NAMES = {
+    VIEW: "PortalView",
+    IFRAME_ACTIVE: "portal-iframe-active",
+  };
+  const PANELS_LAYOUT = "panels";
+  const VISUALIZATION_TYPES = {
+    CESIUM: "cesium",
+    IFRAME: "iframe",
+  };
+
   /**
    * @class PortalView
    * @classdesc The PortalView is a generic view to render
@@ -185,7 +195,7 @@ define([
         this.subviews = new Array();
 
         // Add the overall class immediately so the navbar is styled correctly right away
-        $("body").addClass("PortalView");
+        $("body").addClass(CLASS_NAMES.VIEW);
 
         this.$el.html(
           this.loadingTemplate({
@@ -323,81 +333,6 @@ define([
         // Remove the listeners that were set during the fetch() process
         this.stopListening(this.model, "notFound", this.handleNotFound);
         this.stopListening(this.model, "error", this.showError);
-
-        //If this is in DataONE Plus Preview Mode, check that the portal is
-        // a Plus portal before rendering. Member Node portals are always displayed.
-        if (
-          MetacatUI.appModel.get("dataonePlusPreviewMode") &&
-          !this.nodeView
-        ) {
-          const sourceMN = this.model.get("datasource");
-
-          //Check if the portal source node is from the active alt repo OR is
-          // configured as a Plus portal.
-          if (
-            typeof sourceMN != "string" ||
-            (sourceMN !=
-              MetacatUI.appModel.get("defaultAlternateRepositoryId") &&
-              !_.findWhere(
-                MetacatUI.appModel.get("dataonePlusPreviewPortals"),
-                { datasource: sourceMN, seriesId: this.model.get("seriesId") },
-              ))
-          ) {
-            //Get the name of the source member node
-            let sourceMNName = "original data repository",
-              mnURL = "";
-            if (typeof sourceMN == "string") {
-              const sourceMNObject = MetacatUI.nodeModel.getMember(sourceMN);
-              if (sourceMNObject) {
-                sourceMNName = sourceMNObject.name;
-
-                //If there is a baseURL string
-                if (sourceMNObject.baseURL) {
-                  //Parse out the origin of the baseURL string. We want to crop out the /metacat/d1/mn parts.
-                  mnURL =
-                    sourceMNObject.baseURL.substring(
-                      0,
-                      sourceMNObject.baseURL.lastIndexOf("."),
-                    ) +
-                    sourceMNObject.baseURL.substring(
-                      sourceMNObject.baseURL.lastIndexOf("."),
-                      sourceMNObject.baseURL.indexOf(
-                        "/",
-                        sourceMNObject.baseURL.lastIndexOf("."),
-                      ),
-                    );
-                }
-              }
-            }
-
-            //Show a message that the portal can be found on the repository website.
-            const message = $(document.createElement("h3")).addClass(
-              "center stripe",
-            );
-            message.text(
-              "The " +
-                this.model.get("name") +
-                " " +
-                MetacatUI.appModel.get("portalTermSingular") +
-                " can be viewed in the ",
-            );
-
-            if (mnURL) {
-              message.append(
-                $(document.createElement("a"))
-                  .attr("href", mnURL)
-                  .attr("target", "_blank")
-                  .text(sourceMNName),
-              );
-            } else {
-              message.append(sourceMNName);
-            }
-
-            this.$el.html(message);
-
-            return;
-          }
-        }
 
         // Check for theme/layout settings and add the required files
         this.addTheming();
@@ -574,7 +509,7 @@ define([
           const layout = this.model.get("layout");
           // TODO: make supported themes an app model config option?
           const supportedThemes = ["dark", "light"];
-          const supportedLayouts = ["panels"];
+          const supportedLayouts = [PANELS_LAYOUT];
           // We must remove theme/layout CSS when the user navigates away from the
           // portal in onClose(). To do this, we need to keep track of which CSS is
           // added during this step.
@@ -776,19 +711,26 @@ define([
           }
         });
 
-        // If the section view has post-render functionality, execute it now
-        if (typeof sectionView.postRender == "function") {
-          sectionView.postRender();
-        }
-
         // Eventually, the panels layout will allow showing multiple sections at the
         // same time in different panels. For now, the visualizations sections should
         // take up the full height of the viewport (minus the header elements), and the
         // footer should be hidden.
-        if (
-          this.model.get("layout") === "panels" &&
-          sectionView instanceof PortalVisualizationsView
-        ) {
+        const isVisualization = sectionView instanceof PortalVisualizationsView;
+        const vizType = sectionView.model.get("visualizationType");
+        const isIframe =
+          isVisualization && vizType === VISUALIZATION_TYPES.IFRAME;
+        const isPanelsVisualization =
+          isVisualization && this.model.get("layout") === PANELS_LAYOUT;
+
+        document.body.classList.toggle(CLASS_NAMES.IFRAME_ACTIVE, isIframe);
+
+        if (isPanelsVisualization && vizType === VISUALIZATION_TYPES.CESIUM) {
+          document.body.style.setProperty("height", "100%");
+        } else {
+          document.body.style.removeProperty("height");
+        }
+
+        if (isIframe || isPanelsVisualization) {
           if (this.logosView) {
             this.logosView.el.style.setProperty("display", "none");
           }
@@ -802,6 +744,11 @@ define([
           if (MetacatUI.footerView) {
             MetacatUI.footerView.show();
           }
+        }
+
+        // Size the visualization after the layout and footer have been updated.
+        if (typeof sectionView.postRender === "function") {
+          sectionView.postRender();
         }
 
         if (!this.nodeView) {
@@ -932,6 +879,7 @@ define([
         //Create a new PortalSectionView
         const sectionView = new PortalVisualizationsView({
           model: sectionModel,
+          portalModel: this.model,
         });
 
         //Render the section
@@ -1064,7 +1012,7 @@ define([
        */
       showError(model, response) {
         try {
-          const errorMsg = "",
+          let errorMsg = "",
             errorClass = "alert-error",
             icon = "frown",
             portalTerm =
@@ -1192,7 +1140,11 @@ define([
         //Remove the scroll listener
         $(window).off("scroll", "", this.handleScroll);
 
-        $("body").removeClass("PortalView");
+        document.body.classList.remove(
+          CLASS_NAMES.VIEW,
+          CLASS_NAMES.IFRAME_ACTIVE,
+        );
+        document.body.style.removeProperty("height");
 
         // Make sure the footer is visible (hidden for dataViz sections + panels layout)
         MetacatUI.footerView.el.style.removeProperty("display");

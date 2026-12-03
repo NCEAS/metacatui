@@ -18,8 +18,10 @@ const app = express();
 const src_dir = "src";
 
 app.use(express.static(__dirname + "/" + src_dir));
-app.get("*", function (request, response) {
-  response.sendFile(path.resolve(__dirname, src_dir, "index.html"));
+app.get("/{*splat}", function (request, response) {
+  response.sendFile("index.html", {
+    root: path.resolve(__dirname, src_dir),
+  });
 });
 app.listen(port);
 

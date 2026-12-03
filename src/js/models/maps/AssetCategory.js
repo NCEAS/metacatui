@@ -5,8 +5,7 @@ define([
   "models/maps/Map",
   "collections/maps/MapAssets",
   "common/IconUtilities",
-  "common/SearchParams",
-], (Backbone, MapModel, MapAssets, IconUtilities, SearchParams) => {
+], (Backbone, MapModel, MapAssets, IconUtilities) => {
   /**
    * @classdesc A AssetCategory Model contains metadata about the category, like a label and an icon.
    * @classcategory Models/Maps
@@ -14,7 +13,7 @@ define([
    * @name AssetCategory
    * @augments Backbone.Model
    * @since 2.28.0
-   * @constructor
+   * @class
    */
   const AssetCategory = Backbone.Model.extend(
     /** @lends AssetCategory.prototype */ {
@@ -60,7 +59,8 @@ define([
        * category label. It should be an SVG file that has no fills, borders, or styles
        * set on it (since the icon will be shaded dynamically by the maps CSS using a
        * fill attribute). It must use a viewbox property rather than a height and width.
-       * @property {MapAssets} layers - The data to render in the map.
+       * @property {MapConfig#MapAssetConfig[]} layers - The assets in the category.
+       * @property {boolean} [expanded=false] Whether the category is expanded.
        */
 
       /**
@@ -73,21 +73,9 @@ define([
           throw new Error(`Category ${categoryConfig.label} has empty layers.`);
         }
 
-        const searchParamLayerIds = SearchParams.getEnabledLayers();
-        const layers = categoryConfig.layers.map((layer) => {
-          // Consider portal configuration and URL search params.
-          const visible = searchParamLayerIds.length
-            ? Boolean(layer.layerId) &&
-              searchParamLayerIds.includes(layer.layerId)
-            : layer.visible;
-
-          return {
-            ...layer,
-            configuredVisibility: layer.visible,
-            visible,
-          };
-        });
-        this.set("mapAssets", new MapAssets(layers));
+        // Keep the config icon ID when the live icon is replaced by its SVG.
+        this._configIcon = categoryConfig.icon;
+        this.set("mapAssets", new MapAssets(categoryConfig.layers));
 
         this.set("label", categoryConfig.label);
 
@@ -97,6 +85,7 @@ define([
             if (IconUtilities.isSVG(categoryConfig.icon)) {
               this.updateIcon(categoryConfig.icon);
             } else {
+              this.set("icon", this.defaults().icon);
               IconUtilities.fetchIcon(categoryConfig.icon).then((icon) =>
                 this.updateIcon(icon),
               );
@@ -105,6 +94,20 @@ define([
             // Do nothing. Use the default icon instead.
           }
         }
+      },
+
+      /**
+       * Return the category metadata and current assets to save in map config.
+       * @returns {MapConfig#AssetCategoryConfig} A plain category config
+       * @since 2.41.0
+       */
+      toConfig() {
+        return {
+          label: this.get("label"),
+          icon: this._configIcon ?? this.get("icon"),
+          expanded: this.get("expanded"),
+          layers: this.get("mapAssets").toConfig(),
+        };
       },
 
       /**

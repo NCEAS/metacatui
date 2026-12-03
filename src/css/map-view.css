@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap");
+
 /**
  * Map View
  *
@@ -73,6 +75,17 @@
   --map-width-feature-info: calc(var(--map-width-toolbar) * 1.25);
   --map-width-feature-info-wide: calc(var(--map-width-toolbar-wide) * 1.25);
   --map-padding-feature-info: 1.5rem;
+  --map-top-control-height: 2rem;
+  /* Worst-case width of everything in the status bar except the scale bar graphic
+  itself: padding, the signed 5-decimal lat + lng (with their reserved digit widths),
+  and the longest realistic distance label. */
+  --map-scale-bar-base-width: 18rem;
+  /* Live pixel width of the scale bar graphic (`.scale-bar__bar`), mirrored here by
+  ScaleBarView/MapStatusBarView on every update. The status bar's own width tracks
+  this exactly (see `.map-status-bar` below) so it grows/shrinks by the same amount,
+  in sync with the bar, and -- being a plain length rather than content-driven
+  auto-sizing -- animates smoothly with `transition: width` in every browser. */
+  --map-status-bar-bar-width: 0px;
   /* SHADOWS */
   --map-shadow-md: var(
     --portal-shadow-md,
@@ -331,7 +344,12 @@
   right: 1rem;
   bottom: 1rem;
   min-height: 10rem;
-  overflow: hidden;
+  /* Reserve room at the top for the status bar (its 1rem top offset, plus its own
+  height doubled to cover the loading row's expanded state) plus a gap, so a tall
+  feature-info panel can never grow up far enough to cover the loading indicator. */
+  max-height: calc(100% - 3rem - (2 * var(--map-top-control-height)));
+  overflow-y: auto;
+  overflow-x: hidden;
   /* required to be placed above map widget in firefox: */
   z-index: var(--map-z-index-feature-info);
 
@@ -426,32 +444,58 @@
 
 /*****************************************************************************************
  *
- * Scale Bar
+ * Scale Bar & Layer Loading Indicator
  *
- * The legend that shows both the coordinates of the mouse and a scale bar
+ * The map-status-bar is the box in the top-right of the map that contains the scale
+ * bar (mouse coordinates + distance scale) plus a loading row that smoothly expands
+ * beneath it while layers are loading.
  *
  */
 
-.scale-bar {
-  width: max-content;
-  min-width: 12rem;
-  min-height: 2rem;
+.map-status-bar {
+  /* Everything except the scale bar graphic is reserved at a fixed (worst-case)
+  width, and the live bar width is added on top -- so the box grows/shrinks by
+  exactly as much as the bar does. Because both are plain lengths (not
+  content-driven auto-sizing), this transitions smoothly with `transition: width`
+  in every browser, unlike animating to/from an auto/max-content size. */
+  width: calc(
+    var(--map-scale-bar-base-width) + var(--map-status-bar-bar-width, 0px)
+  );
   box-shadow: var(--map-shadow-md);
   background: var(--portal-col-neutral-1, var(--map-col-bkg__deprecate));
   border-radius: var(--map-border-radius-small);
   color: var(--portal-col-neutral-5, var(--map-col-text__deprecate));
   font-size: 0.8rem;
+  box-sizing: border-box;
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  overflow: hidden;
+  /* Matches `.scale-bar__bar`'s own transition so the box's edge and the bar's
+  edge move in lockstep instead of drifting apart mid-animation. */
+  transition: width 0.3s ease-in-out;
+  /* required to be placed above map widget in firefox: */
+  z-index: var(--map-z-index-base);
+}
+
+.scale-bar {
+  height: var(--map-top-control-height);
+  min-height: var(--map-top-control-height);
   padding: 0.18rem 0.8rem;
   display: grid;
   grid-template-rows: 100%;
   grid-template-columns: auto auto;
   gap: 1rem;
   align-items: center;
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  /* required to be placed above map widget in firefox: */
-  z-index: var(--map-z-index-base);
+  box-sizing: border-box;
+  /* Never wrap to a second line at narrow viewport widths -- content that doesn't
+  fit is clipped by the (fixed-width) `.map-status-bar`'s `overflow: hidden` instead. */
+  white-space: nowrap;
+  /* Without this, the fixed-width box's leftover space stretches evenly across both
+  auto columns, so the coordinates column grows/shrinks (moving lat/lng) whenever the
+  scale column's own content changes width. `start` keeps every column sized to its
+  own content and puts the leftover space after the last column instead. */
+  justify-content: start;
 }
 
 /* __coordinates contains __longitude, __latitude, and __elevation */
@@ -462,12 +506,36 @@
   grid-template-columns: auto auto auto;
   gap: 0.5rem;
   align-items: center;
+  /* Keep lat/lng/elevation pinned to their own content width so the elevation column
+  (whose value is added/cleared independently) can never shift lat/lng leftward or
+  rightward -- see the matching comment on `.scale-bar`. */
+  justify-content: start;
 }
 
 /* The elements that contain the current coordinates */
 
 .scale-bar__label {
   font-weight: 600;
+}
+
+/* Tabular numerals (equal-width digits, when the font supports the feature) plus a
+reserved minimum width (long enough for e.g. "-179.12345") keep the coordinate boxes
+from constantly resizing/jittering as the digits change while panning. Left-aligned
+(the default) so the value sits right up against its label, with any reserved-but-
+unused width trailing after the digits instead of showing as a gap before them. */
+
+.scale-bar__coord--latitude {
+  display: inline-block;
+  /* Reserves enough room for the longest possible value, e.g. "-90.12345" (9 chars) */
+  min-width: 9ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.scale-bar__coord--longitude {
+  display: inline-block;
+  /* Reserves enough room for the longest possible value, e.g. "-180.12345" (10 chars) */
+  min-width: 10ch;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The __scale element contains __bar and __distance */
@@ -487,6 +555,83 @@ represents 1 unit of the given distance measurement. */
   height: 0.25rem;
   transition: width 0.3s ease-in-out;
   background-color: var(--portal-col-neutral-4, var(--map-col-text__deprecate));
+}
+
+/* The loading row is collapsed (zero height) by default and smoothly expands open
+when a layer takes longer than a second to load. The 0fr/1fr grid-row trick animates
+to/from an intrinsic content height without needing to measure pixels in JS. */
+
+.map-status-bar__loading-row {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s ease;
+}
+
+.map-status-bar--loading-expanded .map-status-bar__loading-row {
+  grid-template-rows: 1fr;
+}
+
+.map-status-bar__loading-row-inner {
+  min-height: 0;
+  overflow: hidden;
+  /* Transparent until expanded -- a visible border here would still paint as a
+  thin line even while the row is collapsed to 0 height, since border-width isn't
+  squeezed by the 0fr grid row the way content height is. */
+  border-top: 1px solid transparent;
+  transition: border-color 0.2s ease;
+}
+
+.map-status-bar--loading-expanded .map-status-bar__loading-row-inner {
+  border-top-color: var(--portal-col-primary-2);
+}
+
+.map-status-bar__loading-bar {
+  position: relative;
+  height: 0.2rem;
+  width: 100%;
+  overflow: hidden;
+  background: var(
+    --portal-col-primary-2,
+    var(--map-col-bkg-lighter__deprecate)
+  );
+}
+
+.map-status-bar__loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: var(--portal-col-primary-6, var(--map-col-highlight__deprecate));
+  animation: map-status-bar-loading-bar 1.5s ease-in-out infinite;
+}
+
+.map-status-bar__loading-message {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--map-top-control-height) - 0.2rem - 1px);
+  padding: 0 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.map-status-bar__loading-text {
+  /* Allows this flex item to shrink below its content size so the ellipsis below
+  can actually kick in once the (now fixed-width) status bar runs out of room. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes map-status-bar-loading-bar {
+  0% {
+    transform: translateX(-120%);
+  }
+
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 /*****************************************************************************************
@@ -908,7 +1053,8 @@ represents 1 unit of the given distance measurement. */
   cursor: pointer;
 
   .list-item__visibility-toggle,
-  .list-item__filter-icon {
+  .list-item__filter-icon,
+  .assets-editor__move {
     opacity: var(--map-no-brightness-or-opacity-tweaks, 0.85);
     padding: 0;
     margin: 0.25rem;
@@ -944,8 +1090,8 @@ represents 1 unit of the given distance measurement. */
 
     .list-item__settings {
       /* Show button when layer is hovered. */
-      display: flex;
-      border: 1px solid var(--portal-col-neutral-4);
+      visibility: visible;
+      border-color: var(--portal-col-neutral-4);
 
       /* Use the same style on button hover and when selected. */
       &.list-item--selected,
@@ -975,8 +1121,8 @@ represents 1 unit of the given distance measurement. */
 
     .list-item__settings {
       /* Show button when layer is shown. */
-      display: flex;
-      border: 1px solid var(--portal-col-primary-2);
+      visibility: visible;
+      border-color: var(--portal-col-primary-2);
     }
   }
 
@@ -985,10 +1131,14 @@ represents 1 unit of the given distance measurement. */
   }
 
   .list-item__settings {
-    /* By default, don't show button. */
-    display: none;
+    /* Always reserve this column's width (max-content) so hovering/selecting
+       a layer never resizes it and shifts the label/filter icon; hide via
+       visibility (not display) and keep a same-size transparent border. */
+    display: flex;
+    visibility: hidden;
     align-items: center;
     border-radius: var(--map-border-radius-small);
+    border: 1px solid transparent;
 
     .list-item__settings-toggle {
       font-size: 0.85rem;
@@ -1004,9 +1154,9 @@ represents 1 unit of the given distance measurement. */
     /* Use the same style on button hover and when selected. */
     &.list-item--selected,
     &:hover {
-      display: flex;
+      visibility: visible;
       background-color: var(--portal-col-primary-1, #15324e);
-      border: 1px solid var(--portal-col-primary-1, #15324e);
+      border-color: var(--portal-col-primary-1, #15324e);
 
       .list-item__settings-toggle {
         color: var(--portal-col-primary-6);
@@ -1027,6 +1177,23 @@ represents 1 unit of the given distance measurement. */
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.list-item__status-icon {
+  /* fixed footprint so the loading/error icon appearing or disappearing never
+     shifts sibling elements like the filter icon */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  opacity: 0.6;
+  visibility: hidden;
+}
+
+.list-item__status-icon--visible {
+  visibility: visible;
 }
 
 .list-item__highlighted-text {
@@ -2102,7 +2269,10 @@ other class: .ui-slider-range */
   border: 1px solid
     var(--portal-col-neutral-3, var(--map-col-bkg-lightest__deprecate));
   overflow: hidden;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.1);
+  transition:
+    box-shadow 0.2s ease-in-out,
+    border 0.2s ease-in-out;
 
   /* ---- Hero: full-width image with vignette and title overlay ---- */
 
@@ -2217,7 +2387,8 @@ other class: .ui-slider-range */
       --portal-col-primary-6,
       var(--map-col-highlight__deprecate)
     );
-    box-shadow: 1px 2px rgba(0, 0, 0, 0.15);
+    /*   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); */
+    box-shadow: 0 6px 9px rgba(0, 0, 0, 0.15);
   }
 
   /* When View Layers is active, expand the layer badges */
@@ -2639,4 +2810,306 @@ other class: .ui-slider-range */
         var(--map-size-toolbar-link-margin)
     );
   }
+}
+
+/* Map Editor View */
+.port-editor-section.port-editor-map {
+  padding-inline: 0;
+  margin: 0 1rem 0 0;
+}
+
+.map-editor {
+  --map-body-font: var(--portal-body-font, Barlow);
+  font-family: var(--map-body-font);
+  display: grid;
+  position: relative;
+  box-sizing: border-box;
+  background-color: var(--map-col-background);
+}
+
+/* Standalone Map Asset Editor View */
+.map-asset-editor,
+.map-imagery-editor,
+.map-asset-editor [data-provider] {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.map-asset-editor {
+  font-family: var(--map-body-font);
+}
+
+.map-asset-editor [data-provider][hidden] {
+  display: none;
+}
+
+.map-asset-editor__field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.map-asset-editor input,
+.map-asset-editor textarea,
+.map-asset-editor select {
+  box-sizing: border-box;
+  border-color: var(--color-neutral-6);
+  min-width: 0;
+  width: 100%;
+}
+
+.map-asset-editor input:focus,
+.map-asset-editor textarea:focus,
+.map-asset-editor select:focus {
+  border-color: var(--color-neutral-6);
+  outline: 2px solid var(--color-neutral-6);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.map-asset-editor textarea {
+  resize: vertical;
+}
+
+.map-asset-editor input {
+  min-height: 30px;
+}
+
+.map-asset-editor__extent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.map-asset-editor__error {
+  color: var(--color-error);
+  margin: 0;
+}
+
+.map-asset-editor__error:empty {
+  display: none;
+}
+
+/* Map configuration editor */
+.map-editor {
+  container-type: inline-size;
+}
+
+.assets-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.assets-editor__list {
+  /* Keep the editor readable independently of the portal's map theme. */
+  --portal-col-primary-1: #ecf8fc;
+  --portal-col-primary-6: #136682;
+  --portal-col-neutral-1: #f8f9fa;
+  --portal-col-neutral-2: #e8eaed;
+  --portal-col-neutral-6: #5f6368;
+  --portal-col-neutral-7: #3c4043;
+  flex: 1 1 25rem;
+  min-width: 0;
+  max-width: 25rem;
+  background: white;
+  color: var(--portal-col-neutral-7);
+}
+
+.assets-editor__list .expansion-panel > h5 {
+  margin: 0;
+}
+
+.assets-editor__list .expansion-panel__toggle {
+  width: 100%;
+  grid-template-columns: min-content minmax(0, 1fr) min-content;
+  background: transparent;
+  font-family: inherit;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.assets-editor__list .expansion-panel__content {
+  animation: none;
+}
+
+.assets-editor__list button:focus-visible,
+.assets-editor__move-controls select:focus-visible {
+  outline: 2px solid var(--portal-col-primary-6);
+  outline-offset: 2px;
+}
+
+.assets-editor__details {
+  flex: 3 1 26rem;
+  min-width: 0;
+}
+
+/* Match the width needed by the two flex bases and their gap. */
+@container (min-width: 53rem) {
+  .assets-editor__list,
+  .assets-editor__details {
+    box-sizing: border-box;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 0.25rem;
+    scroll-padding: 0.25rem;
+  }
+}
+
+.assets-editor__list .layer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.assets-editor__list .layer-list:empty {
+  min-height: 2.5rem;
+  box-sizing: border-box;
+  border: 1px dashed var(--portal-col-neutral-6);
+}
+
+.assets-editor__list .assets-editor__drop-placeholder {
+  border: 1px solid var(--portal-col-primary-6);
+  background: var(--portal-col-primary-1);
+}
+
+.assets-editor__list .list-item {
+  grid-template-columns: min-content minmax(0, 1fr) max-content;
+}
+
+.assets-editor__list .assets-editor__add-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.assets-editor__list .list-item__label {
+  padding: 0 0.5rem;
+  margin-left: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  min-height: calc(2rem + 2px);
+  line-height: 1.5;
+  border: 1px solid transparent;
+  border-radius: var(--map-border-radius-small);
+  text-align: left;
+}
+
+.assets-editor__list .list-item__label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assets-editor__list .list-item__label[aria-pressed="true"] {
+  background: var(--portal-col-primary-1);
+  border-color: var(--portal-col-primary-6);
+}
+
+.assets-editor__item--removing .list-item__label {
+  text-decoration: line-through;
+}
+
+.assets-editor__remove {
+  /* Keep at least 3:1 contrast against white and the row hover background. */
+  color: #909090;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.assets-editor__list
+  .list-item
+  .assets-editor__remove
+  .list-item__settings-toggle {
+  color: inherit;
+}
+
+.assets-editor__list .list-item:is(:hover, :focus-within) .list-item__settings,
+.assets-editor__list
+  .list-item__label[aria-pressed="true"]
+  + .list-item__settings {
+  visibility: visible;
+  border-color: currentColor;
+}
+
+.assets-editor__list .list-item .assets-editor__remove:hover,
+.assets-editor__list .list-item .assets-editor__remove:focus-visible {
+  background: transparent;
+  color: var(--color-error);
+}
+
+@media (hover: none) {
+  .assets-editor__list .list-item__settings {
+    visibility: visible;
+    border-color: currentColor;
+  }
+}
+
+.assets-editor__list .assets-editor__move {
+  gap: 2px;
+  color: var(--portal-col-primary-6);
+  opacity: 1;
+  font-family: inherit;
+  cursor: grab;
+}
+
+.assets-editor__move .icon {
+  opacity: 0.7;
+}
+
+.assets-editor__move:active,
+.assets-editor__list .sortable-chosen .assets-editor__move {
+  cursor: grabbing;
+}
+
+.assets-editor__move-controls,
+.assets-editor__move-controls [data-move-category-controls] {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.assets-editor__move-controls {
+  grid-column: 1 / -1;
+  padding: 0.5rem 0;
+}
+
+.assets-editor__move-controls[hidden],
+.assets-editor__move-controls [hidden] {
+  display: none;
+}
+
+.assets-editor__move-controls select {
+  max-width: 100%;
+}
+
+.assets-editor__move-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.assets-editor__list .assets-editor__add {
+  padding: 0;
+  min-height: 2.5rem;
+  color: var(--portal-col-primary-6);
+  font-weight: 600;
+  gap: 0.75rem;
+  margin: 0 0.25rem;
+}
+
+.assets-editor__add .icon {
+  width: 2rem;
+  text-align: center;
 }

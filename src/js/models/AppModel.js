@@ -106,14 +106,18 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           dataCatalogMap: "google",
 
           /**
-           * Set this option to true to display the filtering button for data package table
+           * Set this option to true to display the filtering button for the
+           * data package table. This currently only renders the control;
+           * package table filtering is not yet functional.
            * @type {boolean}
            * @since 2.28.0
            */
           dataPackageFiltering: false,
 
           /**
-           * Set this option to true to display the sorting button for data package table
+           * Set this option to true to display sorting indicators for the data
+           * package table. This currently only renders the indicators;
+           * package table sorting is not yet functional.
            * @type {boolean}
            * @since 2.28.0
            */
@@ -244,7 +248,9 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            */
           displayRepoLogosInSearchResults: false,
           /**
-           * Show or hide the Download button in the search result rows
+           * Show or hide the Download button in search result rows. This
+           * control has not yet been updated to use the current package
+           * download flow. Prefer the Download All action on the dataset page.
            * @type {boolean}
            * @default false
            */
@@ -483,6 +489,27 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           editorSaveErrorMsgWithDraft:
             "Not all of your changes could be submitted, but a draft " +
             "has been saved which can be accessed by our support team. Please contact us.",
+
+          /**
+           * Maximum number of editable members, excluding the root ResourceMap.
+           * Larger packages show a blocking error with support contact information.
+           * File additions that would exceed this limit are rejected.
+           * @type {number}
+           * @default 3000
+           * @since 2.39.0
+           */
+          maxEditorPackageMembers: 3000,
+
+          /**
+           * Maximum number of package members, excluding the root ResourceMap,
+           * displayed in the dataset viewer. The viewer also uses this value
+           * to limit package member Solr requests.
+           * @type {number}
+           * @default 3000
+           * @since 2.39.0
+           */
+          maxViewerPackageMembers: 3000,
+
           /**
            * The text of the Save button in the dataset editor.
            * @type {string}
@@ -718,6 +745,13 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * @type {string}
            */
           reserveServiceUrl: null,
+          /**
+           * The URL for the DataONE generateIdentifier() API. This URL is contructed dynamically when the
+           * AppModel is initialized. Only override this if you are an advanced user and have a reason to!
+           * (see https://releases.dataone.org/online/api-documentation-v2.0/apis/CN_APIs.html#CNCore.generateIdentifier)
+           * @type {string}
+           */
+          generateServiceUrl: null,
           /**
            * The URL for the DataONE system metadata API. This URL is contructed dynamically when the
            * AppModel is initialized. Only override this if you are an advanced user and have a reason to!
@@ -1390,15 +1424,15 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            */
           enableCreatePortals: true,
           /**
-           * Limits only the following people or groups to create new portals. If this is left as an empty array,
-           * then any logged-in user can create a portal.
+           * Limit portal creation to these user or group subjects. An empty
+           * array allows any signed in user to create portals. This is not
+           * enforced by the backend, it's only a UI restriction.
            * @type {string[]}
+           * @default []
            */
           limitPortalsToSubjects: [],
-
           /**
-           * This message will display when a user tries to create a new Portal in the PortalEditor
-           * when they are not associated with a whitelisted subject in the `limitPortalsToSubjects` list
+           * The portal editor shows this message when the user can't create portals.
            * @type {string}
            */
           portalEditNotAuthCreateMessage:
@@ -1411,13 +1445,6 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            */
           portalEditNotAuthEditMessage:
             "The portal owner has not granted you permission to edit this portal. Please contact the owner to be given edit permission.",
-
-          /**
-           * This message will display when a user tries to create a new portal when they have exceeded their DataONE portal quota
-           * @type {string}
-           */
-          portalEditNoQuotaMessage:
-            "You have already reached the maximum number of portals for your membership level.",
 
           /**
            * This message will display when there is any non-specific error during the save process of the PortalEditor.
@@ -1642,13 +1669,14 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           ],
 
           /**
-           * Limit users to a certain number of portals. This limit will be ignored if {@link AppConfig#enableBookkeeperServices}
-           * is set to true, because the limit will be enforced by Bookkeeper Quotas instead.
-           * @type {number}
-           * @default 100
+           * Limit portal creation by the number of portals the user can edit.
+           * A finite number of 0 or more sets the limit. Other values allow
+           * unlimited portals. The backend doesn't enforce this limit.
+           * @type {number|boolean|string|null|undefined}
+           * @default false
            * @since 2.14.0
            */
-          portalLimit: 100,
+          portalLimit: false,
 
           /**
            * The default values to use in portals. Default sections are applied when a portal is new.
@@ -1732,31 +1760,39 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           feverUrl: "",
 
           /**
-           * A list of trusted content sources from which MetacatUI can safely
-           * embed external content. This property is used to define URLs or URL
-           * patterns that are considered secure for embedding content in
-           * iframes, especially when rendering user-generated Markdown content.
-           * 
-           * The list can include string urls (which will automatically be 
-           * given the configured default iframe permissions) and/or objects that specify 
-           * a url and a string array of iframe permissions for embedding the 
-           * content eg:  
+           * URLs and URL patterns that MetacatUI trusts for iframe embeds.
+           *
+           * Use a URL string for the default sandbox permissions, or an object
+           * with `url` and an optional `permissions` array to override them.
+           * Set `allow` to delegate browser features to Markdown and map
+           * visualization iframes, for example `["fullscreen", "geolocation"]`.
+           *
+           * Start each rule with `http://` or `https://` and an exact hostname
+           * or a leading `*.` wildcard. Unsupported rule formats are skipped.
+           * `https://*.dataone.org` matches subdomains only. Add
+           * `https://dataone.org` as a separate rule to allow that domain too.
+           *
+           * Include non-default ports explicitly, as in `https://example.org:8443`.
+           * Port wildcards such as `http://localhost:*` are skipped.
+           *
+           * Use an origin without a trailing slash to allow any path, or add a
+           * path pattern to limit which URLs can be embedded.
+           *
+           * Markdown keeps the author's `title`, `width` and `height` attributes.
+           * Enable fullscreen with `allow: ["fullscreen"]` on the trusted source.
+           *
+           * Set to an empty array or a falsy value to disable embeds.
+           *
+           * @example
            *  trustedContentSources: [
-           *    "https://*arcticdata.io",
+           *    "https://arcticdata.io",
+           *    "https://*.arcticdata.io",
            *    {
            *      url: "https://virtualice.byrd.osu.edu/alaska-permafrost/*",
            *      permissions: ["allow-scripts", "allow-same-origin"],
            *    },
            *  ]
-           *
-           * Each source in the list can include wildcards (`*`) to match any
-           * subdomain or path. For example, `"https://*.dataone.org/*"` matches
-           * any subdomain of `dataone.org` over HTTPS, and `"*arcticdata.io*"`
-           * matches any URL containing `arcticdata.io`.
-           *
-           * Set to an empty array or a falsy value to disable all embedded content.
-           *
-           * @type {string[]|object[]}
+           * @type {Array.<string|object>}
            * @since 2.32.0
            */
           trustedContentSources: [],
@@ -1766,7 +1802,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * sources that do not explicitly define a `permissions` array.
            * @type {string[]}
            * @default ["allow-scripts", "allow-same-origin"]
-           * @since 0.0.0
+           * @since 2.37.0
            */
           defaultIframePermissions: ["allow-scripts", "allow-same-origin"],
 
@@ -2279,9 +2315,8 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           defaultAlternateRepositoryId: null,
 
           /**
-           * Enable or disable the DataONE Bookkeeper services. If enabled, Portal Views will use the DataONE Plus
-           * paid features for active subscriptions. If disabled, the Portal Views will assume
-           * all portals are in inactive/free, and will only render free features.
+           * Enable or disable the DataONE Bookkeeper services.
+           * Portal creation and access do not depend on these services.
            * @type {boolean}
            * @since 2.14.0
            */
@@ -2332,7 +2367,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * expose helper models that allow users to manage notification subscriptions.
            * @type {boolean}
            * @default false
-           * @since 0.0.0
+           * @since 2.37.0
            */
           enableNotificationService: false,
 
@@ -2343,7 +2378,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * specific URL, or the feature should remain disabled.
            * @type {string|null}
            * @default null
-           * @since 0.0.0
+           * @since 2.37.0
            */
           notificationServiceUrl: null,
 
@@ -2353,7 +2388,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * {@link AppConfig#notificationServiceUrl}.
            * @type {string}
            * @default "v1"
-           * @since 0.0.0
+           * @since 2.37.0
            */
           notificationServiceApiVersion: "v1",
 
@@ -2362,7 +2397,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * this repository, as well as the user-facing label and description
            * for each resource type.
            * @type {Array.<{type: string, label: string, description: string}>}
-           * @since 0.0.0
+           * @since 2.37.0
            */
           notificationServiceResourceTypes: [
             {
@@ -2385,18 +2420,6 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
             // },
           ],
 
-          /**
-           * The name of the DataONE Plus membership plan, which is used in messaging throughout the UI.
-           * This is only used if the enableBookkeeperServices setting is set to true.
-           * @type {string}
-           * @default "DataONE Plus"
-           */
-          dataonePlusName: "DataONE Plus",
-
-          //These two DataONE Plus Preview attributes are for a special DataONE Plus tag of MetacatUI
-          // and won't be released in an offical MetacatUI version, since they will be replaced by bookkeeper
-          dataonePlusPreviewMode: false,
-          dataonePlusPreviewPortals: [],
           /*
            * List of Repositories that are DataONE Hosted Repos.
            * DataONE Hosted Repo features are displayed only for these members.
@@ -2422,16 +2445,9 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
             "urn:node:GERI",
             "urn:node:FWC",
             "urn:node:SDR",
+            "urn:node:ESA",
+            "urn:node:GOA",
           ],
-
-          /**
-           * The length of random portal label generated during preview/trial mode of DataONE Plus
-           * @readonly
-           * @type {number}
-           * @default 7
-           * @since 2.14.0
-           */
-          randomLabelNumericLength: 7,
 
           /**
            * If enabled (by setting to true), Cesium maps will be used in the interface.
@@ -2520,16 +2536,12 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           packageFormat: "application%2Fbagit-1.0",
 
           /**
-           * Whether to batch fetch requests to the DataONE API. This is an experimental feature
-           * and should be used with caution.  If set to a number greater than 0, MetacatUI will
-           * batch requests to the DataONE API and send them in groups of this size. This can
-           * improve performance when making many requests to the DataONE API, but can also
-           * cause issues if the requests are too large or if the DataONE API is not able to
-           * handle the batched requests.
-           *
-           * Currently, this feature is only used in the DataPackageModel when fetching the
-           * list of DataONE member models.
-           *
+           * Maximum concurrent DataONE fetch requests for package member and
+           * system metadata enrichment. When set to a positive number, these
+           * paths keep at most this many requests in flight. The new
+           * DataPackage system metadata paths use their package default when
+           * this value is 0 or invalid; legacy member model fetching treats 0
+           * as unbounded.
            * @type {number}
            * @default 0
            * @example 20
@@ -2538,16 +2550,9 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           batchSizeFetch: 0,
 
           /**
-           * Whether to batch uploads to the DataONE API. This is an experimental feature
-           * and should be used with caution.  If set to a number greater than 0, MetacatUI will
-           * batch uploads to the DataONE API and send them in groups of this size. This can
-           * improve performance when uploading many files to the DataONE API, but can also
-           * cause issues if the requests are too large or if the DataONE API is not able to
-           * handle the batched requests.
-           *
-           * Currently, this feature is only used in the DataPackageModel when uploading files
-           * to the DataONE API.
-           *
+           * Maximum concurrent DataONE upload requests and related upload
+           * preflight requests. When set to a positive number, upload paths keep
+           * at most this many requests in flight.
            * @type {number}
            * @default 0
            * @example 20
@@ -2568,7 +2573,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
            * Whether to show or hide the version history view for each dataset.
            * @type {boolean}
            * @default true
-           * @since 0.0.0
+           * @since 2.37.0
            */
           showVersionHistory: true,
         },
@@ -2577,7 +2582,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
 
       defaultView: "data",
 
-      initialize: function () {
+      initialize() {
         //If no base URL is specified, then user the DataONE CN base URL
         if (!this.get("baseUrl")) {
           this.set("baseUrl", this.get("d1CNBaseUrl"));
@@ -2648,6 +2653,10 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           this.set(
             "reserveServiceUrl",
             d1CNBaseUrl + this.get("d1CNService") + "/reserve",
+          );
+          this.set(
+            "generateServiceUrl",
+            `${d1CNBaseUrl}${this.get("d1CNService")}/generate`,
           );
 
           //Token URLs
@@ -2741,7 +2750,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
        * @param {string} [baseUrl] - The baseUrl to use in the URLs. If not specified, it uses the AppModel attributes.
        * @returns {object}
        */
-      getDataONEMNAPIs: function (baseUrl) {
+      getDataONEMNAPIs(baseUrl) {
         var urls = {};
 
         //Get the baseUrl from this model if one isn't given
@@ -2793,12 +2802,55 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
         if (d1Service.indexOf("mn") > 0) {
           urls.objectServiceUrl = baseUrl + "/object/";
         }
+        /* eslint-disable block-scoped-var */
+        if (/\/cn\/v\d+$/i.test(baseUrl)) {
+          urls.generateServiceUrl = `${baseUrl}/generate`;
+          urls.reserveServiceUrl = `${baseUrl}/reserve`;
+        }
+        /* eslint-enable block-scoped-var */
 
         if (this.get("enableMonitorStatus")) {
           urls.monitorStatusUrl = baseUrl + "/monitor/status";
         }
 
         return urls;
+      },
+
+      /**
+       * Return explicit read and write endpoints for DataPackage services with
+       * no repository selection side effects.
+       * @returns {object} Service constructor options and DataPackage request
+       * concurrency defaults
+       * @since 2.39.0
+       */
+      getDataPackageServiceOptions() {
+        const objectServiceUrl = this.get("objectServiceUrl");
+        const metaServiceUrl = this.get("metaServiceUrl");
+        const packageServiceUrl = this.get("packageServiceUrl");
+        const resolveServiceUrl = this.get("resolveServiceUrl");
+        return {
+          objectServiceOptions: {
+            readBaseUrl: objectServiceUrl || resolveServiceUrl,
+            writeBaseUrl: objectServiceUrl || undefined,
+            resolveServiceUrl,
+            metaServiceUrl,
+          },
+          packageServiceOptions: {
+            baseUrl: packageServiceUrl || undefined,
+          },
+          sysMetaServiceOptions: {
+            readBaseUrl: metaServiceUrl || undefined,
+            writeBaseUrl:
+              objectServiceUrl && metaServiceUrl ? metaServiceUrl : undefined,
+          },
+          resolverOptions: {
+            metaServiceUrl,
+            resolveServiceUrl,
+            objectServiceUrl,
+          },
+          fetchMaxConcurrent: this.get("batchSizeFetch"),
+          uploadMaxConcurrent: this.get("batchSizeUpload"),
+        };
       },
 
       changePid: function (model, name) {

@@ -35,7 +35,7 @@ define(["backbone", "dataoneNotifications"], (
    * single DataONE object identifier.
    * @classcategory Models
    * @augments Backbone.Model
-   * @since 0.0.0
+   * @since 2.37.0
    */
   const ObjectNotification = Backbone.Model.extend(
     /** @lends ObjectNotification.prototype */ {
@@ -140,7 +140,7 @@ define(["backbone", "dataoneNotifications"], (
       /**
        * Save selected resource types by subscribing and unsubscribing as needed.
        * @param {string[]} selectedResourceTypes Selected resource type names.
-       * @returns {Promise<{changed: boolean, resourceTypes: string[], stale?: boolean}>}
+       * @returns {Promise.<{changed: boolean, resourceTypes: Array.<string>, stale: (boolean|undefined)}>}
        * Save result.
        */
       async saveSubscriptions(selectedResourceTypes) {

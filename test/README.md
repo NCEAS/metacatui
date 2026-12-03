@@ -45,13 +45,42 @@ The test suite to be run is defined in `test/config/tests.json`. Paths to new sp
 
 ## Unit tests
 
-All unit tests are run by default. To run the unit test suite, serve the `index.html` file via a Node Express server:
+Run the unit suite in headless Chrome with `npm test`.
+
+To run the tests in your browser, start the server with `npm run view-tests` and
+open `http://localhost:3001/test/`. Click the test page and keep the tab active
+to run tests that rely on native focus events. Tests that require native focus
+events are skipped when the test page is unfocused. Mocha reports them as
+pending.
+
+## Single spec tests
+
+To run one unit spec in isolation, pass a spec path that is listed in `test/config/tests.json`:
 
 ```
-npm run test
+npm run test:spec -- ./js/specs/unit/collections/ObjectFormats.spec.js
 ```
 
-and view the tests in a web browser by going to the localhost address printed out (e.g. `http://localhost:3001`).
+The path may also be copied from the repository root:
+
+```
+npm run test:spec -- test/js/specs/unit/collections/ObjectFormats.spec.js
+```
+
+To run one integration spec in isolation, use the integration spec shortcut:
+
+```
+npm run test:integration:spec -- test/js/specs/integration/models/dataPackage/DataPackageWorkflows.spec.js
+```
+
+This mode loads the shared test setup and only the requested spec. It is useful for development and debugging, but it is not a replacement for the broader manifest suite before merge. A spec that only passes when other specs run first should be fixed so it passes in isolated mode.
+
+The browser URL form is:
+
+```
+http://localhost:3001/test/?type=unit&spec=./js/specs/unit/collections/ObjectFormats.spec.js
+http://localhost:3001/test/?type=integration&spec=./js/specs/integration/models/dataPackage/DataPackageWorkflows.spec.js
+```
 
 ## Integration tests
 

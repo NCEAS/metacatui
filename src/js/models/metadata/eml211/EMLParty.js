@@ -150,7 +150,7 @@ define([
               "electronicmailaddress, electronicMailAddress",
             ),
             function (email) {
-              return $(email).text();
+              return $(email).text().trim();
             },
           );
         }
@@ -793,9 +793,9 @@ define([
         }
       },
 
-      trickleUpChange: function () {
+      trickleUpChange() {
         if (this.get("parentModel")) {
-          MetacatUI.rootDataPackage.packageModel.set("changed", true);
+          EMLUtilities.markRootDataPackageChanged();
         }
       },
 
