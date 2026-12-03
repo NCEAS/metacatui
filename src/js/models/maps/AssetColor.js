@@ -148,7 +148,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
        */
       getCss() {
         const color = this.get("color");
-        return `rgba(${color.red * 255}, ${color.green * 255}, ${color.blue * 255}, ${color.alpha * 255})`;
+        return `rgba(${color.red * 255}, ${color.green * 255}, ${color.blue * 255}, ${color.alpha})`;
       },
     },
   );

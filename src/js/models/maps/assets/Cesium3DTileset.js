@@ -247,6 +247,9 @@ define([
           // If the layer isn't visible at all, don't bother setting up colors or
           // filters. Just set every feature to hidden.
           if (!model.isVisible()) {
+            // A hidden tileset otherwise keeps requesting tiles, using up the
+            // per-server request slots that other layers need.
+            cesiumModel.show = false;
             cesiumModel.style = new Cesium.Cesium3DTileStyle({
               show: false,
             });
@@ -260,6 +263,7 @@ define([
             // that requires the map to be re-rendered
             model.trigger("appearanceChanged");
           } else {
+            cesiumModel.show = true;
             if (model.get("opacity") > MAX_OPACITY) {
               model.set("opacity", MAX_OPACITY);
             }

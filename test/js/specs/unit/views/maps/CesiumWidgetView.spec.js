@@ -235,6 +235,160 @@ define([
       });
     });
 
+    describe("map export support", () => {
+      const makeScene = () => ({
+        rethrowRenderErrors: false,
+        debugShowFramesPerSecond: true,
+        canvas: {},
+        globe: { tilesLoaded: true },
+        primitives: { length: 0 },
+        requestRender: sinon.spy(),
+        screenSpaceCameraController: { enableInputs: true },
+      });
+
+      it("renderTo rethrows render errors and restores the render loop", () => {
+        const scene = makeScene();
+        const widget = {
+          useDefaultRenderLoop: true,
+          _showRenderLoopErrors: true,
+          resize: sinon.spy(),
+          render: () => {
+            expect(scene.rethrowRenderErrors).to.equal(true);
+            // Cesium stops its render loop when a render fails.
+            widget.useDefaultRenderLoop = false;
+            throw new Error("out of memory");
+          },
+        };
+        state.view.scene = scene;
+        state.view.widget = widget;
+        const draw = sinon.spy();
+
+        expect(() => state.view.renderTo(draw)).to.throw("out of memory");
+
+        expect(draw.callCount).to.equal(0);
+        expect(scene.rethrowRenderErrors).to.equal(false);
+        expect(widget.useDefaultRenderLoop).to.equal(true);
+        expect(widget._showRenderLoopErrors).to.equal(true);
+        expect(scene.debugShowFramesPerSecond).to.equal(true);
+      });
+
+      it("guardRenderLoop restarts a render loop stopped by an error", () => {
+        const scene = makeScene();
+        const widget = { useDefaultRenderLoop: true, _showRenderLoopErrors: true };
+        state.view.scene = scene;
+        state.view.widget = widget;
+
+        const restore = state.view.guardRenderLoop();
+        expect(widget._showRenderLoopErrors).to.equal(false);
+        widget.useDefaultRenderLoop = false;
+        restore();
+
+        expect(widget.useDefaultRenderLoop).to.equal(true);
+        expect(widget._showRenderLoopErrors).to.equal(true);
+      });
+
+      it("counts visible layers that have not been added to the scene yet", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        state.view.model.set(
+          "layers",
+          new MapAssets([
+            { visible: true, opacity: 1, status: "loading" },
+            { visible: false, opacity: 1, status: "loading" },
+            { visible: true, opacity: 1, status: "ready" },
+          ]),
+        );
+
+        expect(state.view.getUnsettledCount()).to.equal(1);
+      });
+
+      it("ignores hidden tilesets when looking for loading progress", () => {
+        const tileset = (show, visible) => ({
+          show,
+          tilesLoaded: false,
+          mapAssetModel: { isVisible: () => visible },
+        });
+        const shown = tileset(true, true);
+        state.view.getTilesets = () => [
+          shown,
+          tileset(false, true),
+          tileset(true, false),
+        ];
+
+        expect(state.view.getVisibleTilesets()).to.deep.equal([shown]);
+        expect(state.view.getPendingTilesets()).to.deep.equal([shown]);
+      });
+
+      it("reports a failed layer only while the user has it switched on, and does not count it as loading", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        state.view.model.set(
+          "layers",
+          new MapAssets([
+            { visible: true, opacity: 1, status: "loading" },
+            { visible: false, opacity: 1, status: "loading" },
+            { visible: true, opacity: 1, status: "ready" },
+          ]),
+        );
+        state.view.model.getAllLayers().forEach((layer) => {
+          if (layer.get("status") === "loading") layer.set("status", "error");
+        });
+
+        // The model switches a failed layer off.
+        expect(state.view.getFailedLayers()).to.have.lengthOf(0);
+        expect(state.view.getUnsettledCount()).to.equal(0);
+
+        const failed = state.view.model
+          .getAllLayers()
+          .filter((layer) => layer.get("status") === "error");
+        failed.forEach((layer) => layer.set("visible", true));
+        expect(state.view.getFailedLayers()).to.have.lengthOf(2);
+        failed[0].set("visible", false);
+        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
+      });
+
+      it("counts a visible terrain that is still loading, and reports one that failed", () => {
+        state.view.scene = makeScene();
+        state.view.updateAllDataSources = () => true;
+        const terrain = new MapAssets([
+          { visible: true, opacity: 1, status: "loading" },
+          { visible: true, opacity: 1, status: "loading" },
+        ]);
+        state.view.model.set("layers", new MapAssets([]));
+        state.view.model.set("terrains", terrain);
+
+        expect(state.view.getUnsettledCount()).to.equal(1);
+        terrain.first().set("status", "error");
+        expect(state.view.getUnsettledCount()).to.equal(0);
+        expect(state.view.getFailedLayers()).to.have.lengthOf(1);
+      });
+
+      it("keeps flights to an object target pointing straight down while locked", () => {
+        const flyTo = sinon.spy();
+        state.view.camera = { flyTo, heading: 1 };
+        state.view.topDownLocked = true;
+        const destination = new Cesium.Cartesian3(1, 2, 3);
+
+        state.view.completeFlight({ destination });
+
+        const target = flyTo.firstCall.args[0];
+        expect(target.destination).to.equal(destination);
+        expect(target.orientation.pitch).to.equal(-Cesium.Math.PI_OVER_TWO);
+        expect(target.orientation.heading).to.equal(1);
+      });
+
+      it("stops a flight in progress when the camera inputs are disabled", () => {
+        const cancelFlight = sinon.spy();
+        state.view.scene = makeScene();
+        state.view.camera = { cancelFlight };
+
+        state.view.setCameraInputsEnabled(false);
+        expect(cancelFlight.callCount).to.equal(1);
+        state.view.setCameraInputsEnabled(true);
+        expect(cancelFlight.callCount).to.equal(1);
+      });
+    });
+
     describe("cleanup", () => {
       it("destroys the Cesium widget on close", () => {
         state.view.render();
