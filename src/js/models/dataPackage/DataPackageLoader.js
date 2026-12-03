@@ -86,6 +86,7 @@ define([
     if (meta.newerResourceMapUnavailable) {
       result.newerResourceMapUnavailable = true;
     }
+    if (meta.metadataOnly === true) result.metadataOnly = true;
     if (resolverResult.unauthorized) result.unauthorized = true;
 
     return result;
