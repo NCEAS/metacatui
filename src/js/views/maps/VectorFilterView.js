@@ -140,25 +140,24 @@ define([
        */
       handlePropertyChange(selectedFilterProperty) {
         const selectedProperty = selectedFilterProperty?.[0];
-
-        this.filterModel.set("property", selectedProperty);
-        this.filterModel.set("values", []); // Clear values when property changes
-
-        let allValues = [];
+        let allValues = this.filterModel.get("allValues") || [];
         let selectedValues = [];
         this.filters.models.forEach((filterModel) => {
-          const property = filterModel.get("property");
-          if (selectedProperty === property) {
+          if (
+            filterModel !== this.filterModel &&
+            filterModel.get("property") === selectedProperty
+          ) {
             allValues = filterModel.get("allValues") || [];
             selectedValues = filterModel.get("values") || [];
           }
         });
 
-        // Update the filter model with the new values
-        this.filterModel.set("allValues", allValues);
-        this.filterModel.set("values", selectedValues);
+        this.filterModel.set({
+          property: selectedProperty,
+          allValues,
+          values: selectedValues,
+        });
 
-        // Re-render
         this.render();
       },
 
@@ -205,7 +204,8 @@ define([
           // toggled on and off. The dropdown elements already exist at this
           // stage.
           this.valuesSelect.updateOptions(propertyAllValuesOptions);
-          this.valuesSelect.model.setSelected(selectedValues);
+          // A refresh mirrors the filter and must preserve layer visibility.
+          this.valuesSelect.model.setSelected(selectedValues, { silent: true });
 
           if (!valuesSelectContainer.contains(this.valuesSelect.el)) {
             valuesSelectContainer.append(this.valuesSelect.el);
@@ -224,19 +224,14 @@ define([
           (value) => value !== "",
         );
 
+        // Empty filters match every feature, so hide the layer before clearing.
+        if (!filterValues.length && this.model.isVisible()) {
+          this.model.setVisibility(false);
+        }
         this.filterModel.set("values", filterValues);
 
-        // If there is any value selected in the Filter by Property feature,
-        // then make sure the asset is also visible. This updates the layer
-        // toggle visibility icon (i.e., eye icon) and makes the layer visible
-        // on the map.
         if (filterValues.length && !this.model.isVisible()) {
           this.model.show();
-        } else if (!filterValues.length && this.model.isVisible()) {
-          // When all values are cleared from the attribute values dropdown, the
-          // layer visibility is set to false, and the filter icon is turned off
-          // (i.e., transparent).
-          this.model.setVisibility(false);
         }
       },
 
