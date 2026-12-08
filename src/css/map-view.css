@@ -1205,11 +1205,11 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   width: auto;
 }
 
-.list-item__visibility-toggle:hover:not(:disabled) {
+.list-item__visibility-toggle:hover:not([aria-disabled="true"]) {
   opacity: var(--map-no-brightness-or-opacity-tweaks, 0.5);
 }
 
-.list-item__visibility-toggle:disabled {
+.list-item__visibility-toggle[aria-disabled="true"] {
   cursor: not-allowed;
 }
 

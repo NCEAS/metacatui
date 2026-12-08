@@ -124,14 +124,19 @@ define([
           },
         });
 
+        // jQuery UI 1.12 doesn't give the handle slider semantics.
+        this.handle = this.sliderContainer.slider("instance").handle.get(0);
+        this.handle.setAttribute("role", "slider");
+        this.handle.setAttribute("aria-label", "Opacity");
+        this.handle.setAttribute("aria-valuemin", "0");
+        this.handle.setAttribute("aria-valuemax", "100");
+
         // Create the element that will display the current opacity value as a
         // percentage. Insert it into the slider handle so that it can be easily
         // positioned just below the handle, even as the handle moves.
         this.opacityLabel = document.createElement("div");
         this.opacityLabel.className = this.classes.label;
-        this.sliderContainer
-          .slider("instance")
-          .handle[0].append(this.opacityLabel);
+        this.handle.append(this.opacityLabel);
         // Show the initial opacity value
         this.updateLabel(startOpacity);
 
@@ -156,6 +161,8 @@ define([
         }
         const opacityPercent = Math.round(newOpacity * 100);
         this.opacityLabel.innerText = `${opacityPercent}%`;
+        this.handle.setAttribute("aria-valuenow", opacityPercent);
+        this.handle.setAttribute("aria-valuetext", `${opacityPercent}%`);
       },
 
       /** Stop listening for changes to the layer's opacity */

@@ -194,6 +194,20 @@ define([
       expect(view.$(opacitySlider).slider("value")).to.equal(0.5);
     });
 
+    it("exposes the opacity handle as a named slider that follows the opacity", () => {
+      const asset = new MapAsset({ opacity: 0.25 });
+      openPanel(asset);
+      const handle = view.el.querySelector(`.${opacityClasses.handle}`);
+      expect(handle.getAttribute("role")).to.equal("slider");
+      expect(handle.getAttribute("aria-label")).to.equal("Opacity");
+      expect(handle.getAttribute("aria-valuetext")).to.equal("25%");
+
+      asset.set("opacity", 0.8);
+
+      expect(handle.getAttribute("aria-valuenow")).to.equal("80");
+      expect(handle.getAttribute("aria-valuetext")).to.equal("80%");
+    });
+
     it("moves the open opacity slider when the opacity changes elsewhere", () => {
       const asset = new MapAsset({ opacity: 0 });
       openPanel(asset);

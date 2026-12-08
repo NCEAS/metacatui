@@ -112,12 +112,38 @@ define([
             view.el.querySelector(`.${CLASS_NAMES.WARNING_ICON}`),
           ).to.not.equal(null);
         }
-        expect(toggle.disabled).to.be.true;
+        expect(toggle.getAttribute("aria-disabled")).to.equal("true");
 
         view.el.querySelector(`.${CLASS_NAMES.SETTINGS_TOGGLE}`).click();
 
         expect(asset.get("selected")).to.be.true;
         expect(asset.get("visible")).to.be.false;
+      });
+
+      it("keeps focus on the eye and describes it with the error when the layer fails", () => {
+        const { view } = state;
+        const asset = view.model;
+        document.body.append(view.el);
+        const toggle = view.el.querySelector(
+          `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
+        );
+        try {
+          toggle.focus();
+
+          asset.setError("Tile server unavailable");
+
+          expect(document.activeElement).to.equal(toggle);
+          const description = document.getElementById(
+            toggle.getAttribute("aria-describedby"),
+          );
+          expect(description.textContent).to.contain("Tile server unavailable");
+
+          asset.setReady();
+
+          expect(toggle.hasAttribute("aria-describedby")).to.be.false;
+        } finally {
+          view.el.remove();
+        }
       });
 
       it("disables the eye when rendering a failed layer and enables toggling after recovery", () => {
@@ -129,11 +155,11 @@ define([
         const toggle = view.el.querySelector(
           `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
         );
-        expect(toggle.disabled).to.be.true;
+        expect(toggle.getAttribute("aria-disabled")).to.equal("true");
 
         asset.setReady();
 
-        expect(toggle.disabled).to.be.false;
+        expect(toggle.getAttribute("aria-disabled")).to.equal("false");
         toggle.click();
         expect(asset.get("visible")).to.be.true;
         expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
