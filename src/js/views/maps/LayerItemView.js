@@ -305,7 +305,7 @@ define([
         const layerModel = this.model;
         // Hide if visible
         if (layerModel.get("visible")) {
-          layerModel.set("visible", false);
+          layerModel.setVisibility(false);
           // Show if hidden
         } else {
           layerModel.show();

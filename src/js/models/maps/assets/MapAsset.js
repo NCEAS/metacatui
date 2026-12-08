@@ -53,6 +53,10 @@ define([
    * about the source data, like an attribution and a description. It represents the
    * most generic type of asset, and can be extended to support specific assets that are
    * compatible with a given map widget.
+   *
+   * A layer at 0% opacity is always hidden, so `set("visible", true)` has no
+   * effect on it. Use {@link MapAsset#show} or {@link MapAsset#setVisibility}
+   * to show or hide a layer.
    * @classcategory Models/Maps/Assets
    * @class MapAsset
    * @name MapAsset
@@ -468,6 +472,9 @@ define([
 
       /**
        * Keep zero-opacity layers hidden before Backbone emits change events.
+       * Any write to `opacity` or `visible` while opacity is 0 sets `visible`
+       * to false, so `set("visible", true)` on a 0% layer is ignored. Terrain
+       * is exempt.
        * @inheritdoc
        */
       set(key, value, options) {
