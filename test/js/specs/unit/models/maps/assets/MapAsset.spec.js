@@ -395,6 +395,60 @@ define([
       expect(styleEntities.callCount).to.equal(2);
     });
 
+    it("keeps GeoJSON features filtered through load, filter edits, and opacity changes", async () => {
+      const asset = new CesiumVectorData({
+        visible: false,
+        filters: [
+          {
+            filterType: "categorical",
+            property: "year",
+            allValues: [2019, 2020],
+            values: [2019],
+          },
+        ],
+        cesiumOptions: {
+          data: {
+            type: "FeatureCollection",
+            features: [2019, 2020].map((year, index) => ({
+              type: "Feature",
+              id: String(year),
+              properties: { year, name: `Outline ${year}` },
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [-150, 68 + index],
+                  [-149, 68 + index],
+                ],
+              },
+            })),
+          },
+        },
+      });
+      sinon.stub(asset, "runVisualizers");
+      asset.show();
+      await asset.whenReady();
+
+      const { entities } = asset.get("cesiumModel");
+      const outline2019 = entities.getById("2019");
+      const outline2020 = entities.getById("2020");
+      expect([outline2019.show, outline2020.show]).to.deep.equal([true, false]);
+
+      asset.get("filters").at(0).set("values", [2020]);
+      expect([outline2019.show, outline2020.show]).to.deep.equal([false, true]);
+
+      const yearReads = sinon.spy(outline2020.properties.year, "getValue");
+      const nameReads = sinon.spy(outline2020.properties.name, "getValue");
+      asset.set("opacity", 0.5);
+      expect([outline2019.show, outline2020.show]).to.deep.equal([false, true]);
+      // Styling reads only the filtered property, once per feature
+      expect([yearReads.callCount, nameReads.callCount]).to.deep.equal([1, 0]);
+
+      asset.get("filters").reset([
+        { filterType: "categorical", property: "year", values: [2019] },
+      ]);
+      expect([outline2019.show, outline2020.show]).to.deep.equal([true, false]);
+    });
+
     it("styles a tileset once when a change to full opacity shows it", () => {
       const asset = new Cesium3DTileset({
         visible: false,
@@ -408,6 +462,197 @@ define([
 
       expect(asset.get("opacity")).to.equal(0.996);
       expect(appearanceChanged.callCount).to.equal(1);
+    });
+
+    it("keeps a hidden tileset hidden when its filter changes", () => {
+      const cesiumModel = {};
+      const asset = new Cesium3DTileset({
+        visible: true,
+        opacity: 0.4,
+        cesiumModel,
+      });
+      const filter = asset.get("filters").add({
+        filterType: "categorical",
+        property: "year",
+        values: [2019],
+      });
+
+      asset.setVisibility(false);
+      expect(cesiumModel.style.show.evaluate()).to.be.false;
+
+      filter.set("values", []);
+      expect(cesiumModel.style.show.evaluate()).to.be.false;
+    });
+
+    it("applies edits to configured tileset filters", () => {
+      const cesiumModel = { statistics: {} };
+      const content = { tileset: cesiumModel };
+      content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 1, {
+        year: [2019],
+      });
+      const feature = new Cesium.Cesium3DTileFeature(content, 0);
+      const asset = new Cesium3DTileset({
+        visible: true,
+        opacity: 0.4,
+        cesiumModel,
+        filters: [
+          {
+            filterType: "categorical",
+            property: "year",
+            allValues: [2019, 2020],
+            values: [2020],
+          },
+        ],
+      });
+
+      asset.set("opacity", 0.5);
+      const initialStyle = cesiumModel.style;
+      expect(initialStyle.show.evaluate(feature)).to.be.false;
+
+      asset.get("filters").at(0).set("values", [2019]);
+      expect(cesiumModel.style).to.not.equal(initialStyle);
+      expect(cesiumModel.style.show.evaluate(feature)).to.be.true;
+    });
+
+    it("reads only the tile properties that styling needs", () => {
+      const cesiumModel = { statistics: {} };
+      const content = { tileset: cesiumModel };
+      content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 1, {
+        cover: ["forest"],
+        date: ["2019-06-01"],
+        name: ["Plot 1"],
+      });
+      const feature = new Cesium.Cesium3DTileFeature(content, 0);
+      const asset = new Cesium3DTileset({
+        visible: true,
+        opacity: 0.4,
+        cesiumModel,
+        customProperties: {
+          surveyYear: { type: "date", property: "date", format: "YYYY" },
+        },
+        colorPalette: {
+          paletteType: "categorical",
+          property: "cover",
+          colors: [{ value: "forest", color: "#00ff00" }],
+        },
+        filters: [
+          {
+            filterType: "categorical",
+            property: "surveyYear",
+            allValues: ["2019", "2020"],
+            values: ["2019"],
+          },
+        ],
+      });
+      asset.set("opacity", 0.5);
+      const { color, show } = cesiumModel.style;
+      const getProperty = sinon.spy(feature, "getProperty");
+
+      const { red, green, blue } = asset.getColor({ cover: "forest" });
+      expect(color.evaluateColor(feature)).to.deep.include({ red, green, blue });
+      expect(getProperty.args).to.deep.equal([["cover"]]);
+
+      getProperty.resetHistory();
+      // The custom year is computed from its raw date
+      expect(show.evaluate(feature)).to.be.true;
+      expect(getProperty.args).to.deep.equal([["date"]]);
+    });
+
+    it("styles tile content that has no features", () => {
+      const cesiumModel = {};
+      const asset = new Cesium3DTileset({
+        visible: true,
+        opacity: 0.4,
+        cesiumModel,
+        customProperties: { region: { type: "string", value: "North" } },
+        colorPalette: {
+          paletteType: "continuous",
+          property: "depth",
+          colors: [
+            { value: 0, color: "#0000ff" },
+            { value: 10, color: "#ff0000" },
+          ],
+        },
+        filters: [
+          {
+            filterType: "categorical",
+            property: "region",
+            allValues: ["North", "South"],
+            values: ["North"],
+          },
+        ],
+      });
+      asset.set("opacity", 0.5);
+
+      // Cesium styles featureless content without passing a feature
+      const { color, show } = cesiumModel.style;
+      const { red, green, blue } = asset.get("colorPalette").getDefaultColor();
+      expect(color.evaluateColor(undefined)).to.deep.include({ red, green, blue });
+      // Static custom properties don't describe a missing feature
+      expect(show.evaluate(undefined)).to.be.false;
+    });
+
+    it("resumes entity events when styling fails", () => {
+      const dataSource = new Cesium.CustomDataSource();
+      dataSource.entities.add({ id: "outline" });
+      const asset = new CesiumVectorData({
+        visible: true,
+        cesiumModel: dataSource,
+      });
+      sinon.stub(asset, "styleEntities").throws(new Error("Bad style"));
+      const resumeEvents = sinon.spy(asset, "resumeEvents");
+
+      asset.updateAppearance();
+
+      expect(resumeEvents.calledOnce).to.be.true;
+    });
+
+    it("reads an unset CZML entity property as undefined", () => {
+      const asset = new CesiumVectorData({ visible: false });
+      const entity = new Cesium.Entity({ properties: { year: 2019 } });
+      // Cesium keeps an unset property's name registered with no value
+      entity.properties.year = undefined;
+
+      expect(
+        asset.getFieldsFromFeature(entity, ["year"], ["year"]),
+      ).to.deep.equal({ year: undefined });
+    });
+
+    it("maps styling fields to the raw properties they need", () => {
+      const asset = new Cesium3DTileset({
+        visible: false,
+        filters: [{ filterType: "categorical", property: "", values: ["a"] }],
+        colorPalette: { property: "" },
+        customProperties: {
+          surveyYear: { type: "date", property: "", format: "YYYY" },
+          region: { type: "string", value: "North" },
+        },
+      });
+
+      // An empty string is a valid property name
+      expect(asset.getFilterFields()).to.deep.equal([""]);
+      expect(asset.getColorFields()).to.deep.equal([""]);
+      expect(
+        asset.getSourceFields(["surveyYear", "region", "depth", "date"]),
+      ).to.deep.equal(["", "depth", "date"]);
+    });
+
+    it("restyles a tileset when filters are added or reset", () => {
+      const cesiumModel = {};
+      const asset = new Cesium3DTileset({
+        visible: true,
+        opacity: 0.4,
+        cesiumModel,
+      });
+      const filters = asset.get("filters");
+
+      filters.add({ filterType: "categorical", property: "year", values: [] });
+      const filteredStyle = cesiumModel.style;
+      expect(filteredStyle).to.be.instanceOf(Cesium.Cesium3DTileStyle);
+
+      filters.reset();
+      expect(cesiumModel.style).to.not.equal(filteredStyle);
+      expect(cesiumModel.style.show.evaluate()).to.be.true;
     });
   });
 });

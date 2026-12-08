@@ -23,6 +23,7 @@ define([
   const zoomButton = `.${LayerNavigationView.prototype.classes.extentButton}`;
   const opacityClasses = LayerOpacityView.prototype.classes;
   const opacitySlider = `.${opacityClasses.sliderContainer}`;
+  const filterProperty = `.${VectorFilterView.prototype.classes.filterPropertyDropdownContainer}`;
   const filterValues = `.${VectorFilterView.prototype.classes.valuesDropdownContainer}`;
 
   describe("LayerDetailsView Test Suite", () => {
@@ -145,6 +146,54 @@ define([
       } finally {
         renderValues.restore();
       }
+    });
+
+    it("applies the new filter property and values together", () => {
+      const filters = new VectorFilters([
+        {
+          filterType: "categorical",
+          property: "year",
+          allValues: [2020, 2021],
+          values: [2020],
+        },
+        { filterType: "categorical", property: "depth", values: [10, 20] },
+        { filterType: "categorical", property: "depth", values: [2020] },
+      ]);
+      const asset = new MapAsset({ status: "ready", filters, visible: false });
+      openPanel(asset);
+      const filter = filters.at(0);
+      expect(filter.get("active")).to.be.true;
+      const changes = [];
+      asset.on("change:filters", () => {
+        changes.push(filter.pick("property", "allValues", "values", "active"));
+      });
+
+      view
+        .$(`${filterProperty} .ui.dropdown`)
+        .dropdown("set selected", "depth");
+
+      expect(changes).to.deep.equal([
+        { property: "depth", allValues: [2020], values: [2020], active: false },
+      ]);
+      expect(asset.isVisible()).to.be.false;
+    });
+
+    it("hides the layer before clearing the filter values", () => {
+      const filters = new VectorFilters([
+        { property: "year", allValues: [2020, 2021], values: [2020] },
+      ]);
+      const asset = new MapAsset({ status: "ready", filters });
+      openPanel(asset);
+      const visibilityDuringFilterChange = [];
+      asset.on("change:filters", () => {
+        visibilityDuringFilterChange.push(asset.isVisible());
+      });
+
+      const valueSelect = view.$(`${filterValues} .ui.dropdown`).data("view");
+      valueSelect.model.setSelected([]);
+
+      expect(visibilityDuringFilterChange).to.deep.equal([false]);
+      expect(filters.at(0).get("values")).to.deep.equal([]);
     });
 
     it("shows 0% opacity and keeps an initially transparent layer hidden when the panel opens", () => {

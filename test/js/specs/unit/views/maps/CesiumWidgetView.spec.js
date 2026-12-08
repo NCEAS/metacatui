@@ -37,6 +37,18 @@ define([
     });
 
     describe("render", () => {
+      it("requests a frame on each map as soon as a layer changes appearance", () => {
+        const otherView = new CesiumWidgetView();
+        [state.view, otherView].forEach((view) => {
+          view.scene = { requestRender: sinon.spy() };
+          view.setAssetListeners();
+          view.model.getLayerGroups()[0].at(0).trigger("appearanceChanged");
+        });
+
+        expect(state.view.scene.requestRender.calledOnce).to.be.true;
+        expect(otherView.scene.requestRender.calledOnce).to.be.true;
+      });
+
       it("adds and removes imagery layers whose source retains a shortcut type", () => {
         const addImagery = sinon.spy();
         const removeImagery = sinon.spy();

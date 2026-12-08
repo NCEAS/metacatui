@@ -88,12 +88,11 @@ define([
        */
       initialize: function (assetConfig) {
         try {
-          MapAsset.prototype.initialize.call(this, assetConfig);
-
-          if (assetConfig.filters) {
+          if (assetConfig?.filters) {
             this.set("filters", new VectorFilters(assetConfig.filters));
           }
 
+          MapAsset.prototype.initialize.call(this, assetConfig);
           this.createCesiumModelWhenVisible();
         } catch (error) {
           console.log(
@@ -213,8 +212,9 @@ define([
           const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:filters`;
           this.stopListening(this, appearanceEvents);
           this.listenTo(this, appearanceEvents, this.updateAppearance);
-
-          this.listenTo(this, "change:filters", this.updateFeatureVisibility);
+          const filters = this.get("filters");
+          this.stopListening(filters, "update reset");
+          this.listenTo(filters, "update reset", this.updateAppearance);
         } catch (error) {
           console.log(
             "There was an error setting listeners in a Cesium3DTileset" +
@@ -290,9 +290,15 @@ define([
           if (!filters || !filters.length) {
             cesiumModel.style.show = true;
           } else {
+            const fields = model.getFilterFields();
+            const sourceFields = model.getSourceFields(fields);
             const expression = new Cesium.StyleExpression();
             expression.evaluate = function (feature) {
-              const properties = model.getPropertiesFromFeature(feature);
+              const properties = model.getFieldsFromFeature(
+                feature,
+                fields,
+                sourceFields,
+              );
               return model.featureIsVisible(properties);
             };
             cesiumModel.style.show = expression;
@@ -322,6 +328,29 @@ define([
         });
         properties = this.addCustomProperties(properties);
         return properties;
+      },
+
+      /**
+       * Read only the given properties from a feature. Styling uses this
+       * instead of {@link Cesium3DTileset#getPropertiesFromFeature}, which
+       * reads every property.
+       * @param {Cesium.Cesium3DTileFeature} [feature] A Cesium 3D Tile feature.
+       * Cesium passes no feature when styling tile content without features.
+       * @param {string[]} fields Property names, which may include custom
+       * properties
+       * @param {string[]} sourceFields The raw properties the fields need, from
+       * {@link MapAsset#getSourceFields}
+       * @returns {object} The requested properties, or an empty object when
+       * there is no feature
+       * @since 0.0.0
+       */
+      getFieldsFromFeature(feature, fields, sourceFields) {
+        if (!this.usesFeatureType(feature)) return {};
+        const properties = {};
+        sourceFields.forEach((name) => {
+          properties[name] = feature.getProperty(name);
+        });
+        return this.addCustomProperties(properties, fields);
       },
 
       /**
@@ -544,16 +573,25 @@ define([
           const model = this;
           // Opacity of the entire layer is set by using it as the alpha for each color
           const opacity = model.get("opacity");
+          const fields = model.getColorFields();
+          const sourceFields = model.getSourceFields(fields);
+          // Content without features has no properties to color by
+          const defaultColor = (
+            model.get("colorPalette") || new AssetColorPalette()
+          ).getDefaultColor();
 
           const evaluateColor = function (feature) {
-            const properties = model.getPropertiesFromFeature(feature);
             let featureOpacity = opacity;
             // If the feature is currently selected, set the opacity to max (otherwise the
             // 'silhouette' borders in the map do not show in the Cesium widget)
             if (model.featureIsSelected(feature)) {
               featureOpacity = MAX_OPACITY; // Slightly less than 1 to avoid z-fighting
             }
-            const rgb = model.getColor(properties);
+            const rgb = model.usesFeatureType(feature)
+              ? model.getColor(
+                  model.getFieldsFromFeature(feature, fields, sourceFields),
+                )
+              : defaultColor;
             if (rgb) {
               return new Cesium.Color(
                 rgb.red,
