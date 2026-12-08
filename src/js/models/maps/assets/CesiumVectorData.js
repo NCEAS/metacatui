@@ -352,7 +352,7 @@ define([
         const featureProps = feature.properties;
         let properties = {};
         if (featureProps) {
-          properties = feature.properties.getValue(new Date());
+          properties = feature.properties.getValue(Cesium.JulianDate.now());
         }
         properties = this.addCustomProperties(properties);
         return properties;
@@ -374,7 +374,7 @@ define([
         const properties = {};
         const propertyBag = entity.properties;
         if (propertyBag) {
-          const time = new Date();
+          const time = Cesium.JulianDate.now();
           sourceFields.forEach((name) => {
             // An unset CZML property stays registered with no value
             if (propertyBag.hasProperty(name)) {
