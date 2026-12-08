@@ -136,8 +136,22 @@ define([
 
       providerReady.resolve();
       await providerReady.promise;
-      expect(model.get("statusDetails")).to.equal(error);
+      expect(model.get("statusDetails")).to.equal("Invalid imagery source");
       expect(model.get("cesiumModel")).to.be.null;
+    });
+
+    it("uses a default message when the provider fails without details", async () => {
+      const { model, providerReady } = state;
+      const failed = new Promise((resolve) => {
+        model.once("change:status", resolve);
+      });
+      providerReady.reject();
+      await failed;
+
+      expect(model.get("status")).to.equal("error");
+      expect(model.get("statusDetails")).to.equal(
+        "The imagery provider could not load this layer.",
+      );
     });
   });
 

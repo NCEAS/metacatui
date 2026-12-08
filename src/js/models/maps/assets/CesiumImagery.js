@@ -30,7 +30,6 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
       "USGS Imagery Topo is a tile cache base map of orthoimagery in The National Map and US Topo vectors visible to the 1:9,028 scale.",
     label: "USGS Imagery Topo",
   };
-  const APPEARANCE_CHANGE_EVENTS = "change:opacity change:visible";
   const APPEARANCE_CHANGED = "appearanceChanged";
   const WMTS_TILE_PLACEHOLDERS = ["{TileMatrix}", "{TileCol}", "{TileRow}"];
   const WMTS_SUBDOMAIN_PLACEHOLDER = "{s}";
@@ -232,16 +231,16 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
           this.setReady();
         } catch (error) {
           if (this.currentImageryLoad === load) {
-            this.setError(error ?? IMAGERY_LOAD_ERROR);
+            this.setError(error?.message || error || IMAGERY_LOAD_ERROR);
           }
         }
       },
 
       /** Sync the Cesium layer's opacity and visibility with this asset */
       setListeners() {
-        // MapAsset also changes visibility while handling a provider error.
-        this.off(APPEARANCE_CHANGE_EVENTS, this.updateLayerAppearance);
-        this.on(APPEARANCE_CHANGE_EVENTS, this.updateLayerAppearance);
+        const appearanceEvent = MapAsset.OPACITY_OR_VISIBILITY_CHANGED;
+        this.off(appearanceEvent, this.updateLayerAppearance);
+        this.on(appearanceEvent, this.updateLayerAppearance);
       },
 
       /**

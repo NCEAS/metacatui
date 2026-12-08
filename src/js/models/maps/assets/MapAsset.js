@@ -8,6 +8,7 @@ define([
   `${MetacatUI.root}/components/dayjs.min.js`,
 ], (_, Backbone, AssetColorPalette, IconUtilities, dayjs) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
+  const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
 
   // These settings stay the same while someone uses the map. Read them from
   // the model so changes to a label or link appear in the saved config.
@@ -421,11 +422,6 @@ define([
         });
         this._configValues = JSON.parse(JSON.stringify(configValues));
 
-        // Match moving the opacity slider to zero before loading the asset.
-        if (this.startsTransparent()) {
-          this.set("visible", false);
-        }
-
         // Set the color palette
         if (assetConfigCopy.colorPalette) {
           this.set(
@@ -456,7 +452,43 @@ define([
         this.on("change:status", (_model, status) => {
           if (status === "error") this.handleError();
         });
+
+        // Flush once after the attribute listeners, including any nested writes.
+        let appearanceNeedsUpdate = false;
+        this.on("change:opacity change:visible", () => {
+          appearanceNeedsUpdate = true;
+        });
+        this.on("change", () => {
+          if (!appearanceNeedsUpdate) return;
+          appearanceNeedsUpdate = false;
+          this.trigger(OPACITY_OR_VISIBILITY_CHANGED);
+        });
         this.setListeners();
+      },
+
+      /**
+       * Keep zero-opacity layers hidden before Backbone emits change events.
+       * @inheritdoc
+       */
+      set(key, value, options) {
+        if (key == null) return this;
+
+        const isAttributeMap = typeof key === "object";
+        let attributes = isAttributeMap ? key : { [key]: value };
+        const setOptions = isAttributeMap ? value : options;
+        const updatesOpacity = _.has(attributes, "opacity");
+        const opacity = updatesOpacity
+          ? attributes.opacity
+          : this.get("opacity");
+        if (
+          this.type !== TERRAIN_MODEL_TYPE &&
+          opacity === 0 &&
+          (updatesOpacity || _.has(attributes, "visible"))
+        ) {
+          attributes = { ...attributes, visible: false };
+        }
+
+        return Backbone.Model.prototype.set.call(this, attributes, setOptions);
       },
 
       /**
@@ -467,6 +499,41 @@ define([
       startsTransparent() {
         return (
           this.type !== TERRAIN_MODEL_TYPE && this._configValues.opacity === 0
+        );
+      },
+
+      /**
+       * Show or hide the layer. A given opacity is always applied. Without
+       * one, a layer shown from 0% is raised to 50%.
+       * Failed layers stay hidden and take this visibility when they recover.
+       * @param {boolean} visible Whether the layer should be visible
+       * @param {number} [opacity] The opacity to apply with the visibility
+       * @since 0.0.0
+       */
+      setVisibility(visible, opacity) {
+        const attributes = { visible };
+        if (opacity !== undefined) {
+          attributes.opacity = opacity;
+        } else if (visible && this.get("opacity") === 0) {
+          attributes.opacity = 0.5;
+        }
+
+        if (this.get("status") === "error") {
+          attributes.visible = false;
+          attributes.visibilityBeforeError = visible;
+        }
+        this.set(attributes);
+      },
+
+      /**
+       * Restore configured visibility and opacity.
+       * Failed layers stay hidden until they recover.
+       * @since 0.0.0
+       */
+      resetVisibility() {
+        this.setVisibility(
+          this.get("configuredVisibility") && !this.startsTransparent(),
+          this._configValues.opacity,
         );
       },
 
@@ -505,20 +572,18 @@ define([
        * @since 2.36.0
        */
       createCesiumModelWhenVisible() {
-        if (this.get("visible") && !this.get("cesiumModel")) {
+        if (this.get("cesiumModel")) return;
+        if (this.get("visible")) {
           this.createCesiumModel();
-        } else {
-          let visibilityListener = new Backbone.Model();
-          visibilityListener.listenToOnce(this, "change:visible", () => {
-            if (!this.get("cesiumModel")) {
-              this.createCesiumModel();
-              if (visibilityListener) {
-                visibilityListener.stopListening(this);
-                visibilityListener = null;
-              }
-            }
-          });
+          return;
         }
+
+        const loadWhenVisible = () => {
+          if (!this.get("visible")) return;
+          this.off("change:visible", loadWhenVisible);
+          if (!this.get("cesiumModel")) this.createCesiumModel();
+        };
+        this.on("change:visible", loadWhenVisible);
       },
 
       /**
@@ -540,8 +605,7 @@ define([
             break;
           default:
         }
-        this.set("status", "error");
-        this.set("statusDetails", details);
+        this.set({ status: "error", statusDetails: details });
       },
 
       /**
@@ -559,7 +623,6 @@ define([
        */
       handleError() {
         const visibilityBeforeError = this.get("visible");
-        this.stopListening(this, "change:visible");
         this.set({ visible: false, visibilityBeforeError });
         let errorListener = new Backbone.Model();
         errorListener.listenTo(this, "change:status", () => {
@@ -985,21 +1048,22 @@ define([
       },
 
       /**
-       * Make sure the layer is visible. Sets visibility to true if false, and sets
-       * opacity to 0.5 if it's less than 0.05.
+       * Show the layer, raising its opacity to 50% if it is at 0%. A failed
+       * layer stays hidden and is shown when it recovers.
        */
       show() {
-        // If the opacity is very low, set it to 50%
-        if (this.get("opacity") < 0.05) {
-          this.set("opacity", 0.5);
-        }
-        // Make sure the layer is visible
-        if (this.get("visible") === false) {
-          this.set("visible", true);
-        }
+        this.setVisibility(true);
       },
     },
   );
+
+  /**
+   * Triggered once per change to a layer's opacity or visibility, after all
+   * attribute listeners and nested updates have run.
+   * @type {string}
+   * @since 0.0.0
+   */
+  MapAsset.OPACITY_OR_VISIBILITY_CHANGED = OPACITY_OR_VISIBILITY_CHANGED;
 
   return MapAsset;
 });
