@@ -481,17 +481,14 @@ define([
       },
 
       /**
-       * Because the Cesium widget is configured to use explicit rendering (see
-       * {@link https://cesium.com/blog/2018/01/24/cesium-scene-rendering-performance/}),
-       * we need to tell Cesium when to render a new frame if it's not one of
-       * the cases handle automatically. This function tells the Cesium scene to
-       * render, but is limited by the underscore.js debounce function to only
-       * happen a maximum of once every 50 ms (see
-       * {@link https://underscorejs.org/#debounce}).
+       * Request a frame from this widget's scene in explicit render mode. This
+       * is needed because we configure Cesium widget to use explicit rendering
+       * for performance (see
+       * {@link https://cesium.com/blog/2018/01/24/cesium-scene-rendering-performance/})
        */
-      requestRender: _.debounce(function () {
+      requestRender() {
         this.scene.requestRender();
-      }, 90),
+      },
 
       /**
        * Functions called after each time the scene renders. If a zoom target
