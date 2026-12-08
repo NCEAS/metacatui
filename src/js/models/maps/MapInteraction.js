@@ -224,7 +224,7 @@ define([
        * code such as search or URL restore, and stop selected features from being
        * highlighted in the map. Used while exporting the map. Any current
        * selection is left as it is.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       disableFeatureInteraction() {
         this.set("featureInteractionDisabled", true);
@@ -235,7 +235,7 @@ define([
       /**
        * Allow features to be hovered, clicked and selected again, and highlight
        * the selected features.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       enableFeatureInteraction() {
         this.set("featureInteractionDisabled", false);
@@ -245,7 +245,7 @@ define([
       /**
        * Update the appearance of the layers that have selected features, since
        * whether those features are highlighted may have changed.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       restyleSelectedLayers() {
         const layers = new Set(

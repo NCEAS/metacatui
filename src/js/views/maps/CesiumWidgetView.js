@@ -32,7 +32,7 @@ define([
    * top-down view (see {@link CesiumWidgetView#enterTopDownMode}). Each entry
    * has a `matches` function that takes the pointerdown event.
    * @type {object[]}
-   * @since 2.41.0
+   * @since 0.0.0
    */
   const HEADING_DRAG_BINDINGS = [
     { name: "right-drag", matches: (event) => event.button === 2 },
@@ -1958,7 +1958,7 @@ define([
        * navigation (e.g. "Reset" or zooming to a layer) keeps the camera
        * pointing straight down. Call {@link CesiumWidgetView#exitTopDownMode}
        * to restore the normal controls.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       enterTopDownMode() {
         if (this.topDownLocked) return;
@@ -1983,7 +1983,7 @@ define([
       /**
        * Restores the camera controls that were changed by
        * {@link CesiumWidgetView#enterTopDownMode}. The camera is not moved.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       exitTopDownMode() {
         if (!this.topDownLocked) return;
@@ -2003,7 +2003,7 @@ define([
       /**
        * Moves the camera so that it looks straight down at whatever is at the
        * center of the screen, at the same distance and heading.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       flyToTopDown() {
         const { scene, camera } = this;
@@ -2041,7 +2041,7 @@ define([
       /**
        * While locked to a top-down view, puts the camera back to looking
        * straight down if its pitch or roll has drifted.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       enforceTopDown() {
         if (!this.topDownLocked || this.topDownTransition) return;
@@ -2068,7 +2068,7 @@ define([
        * @param {object} options Options for Camera.flyToBoundingSphere.
        * @returns {object} The options, with the offset's pitch overridden when
        * locked.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       applyTopDownToOptions(options) {
         if (!this.topDownLocked) return options;
@@ -2089,7 +2089,7 @@ define([
        * @param {object} target Options for Camera.flyTo.
        * @returns {object} The target, with the orientation overridden when
        * locked.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       applyTopDownToFlightTarget(target) {
         if (!this.topDownLocked || !Cesium.defined(target?.destination)) {
@@ -2109,7 +2109,7 @@ define([
        * Listen for the pointer gestures in `HEADING_DRAG_BINDINGS` on the map
        * canvas and rotate the heading while they are dragged. Dragging to the
        * right turns the map clockwise.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       bindHeadingRotation() {
         this.unbindHeadingRotation();
@@ -2164,7 +2164,7 @@ define([
       /**
        * Remove the listeners added by
        * {@link CesiumWidgetView#bindHeadingRotation}.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       unbindHeadingRotation() {
         if (this.removeHeadingRotation) {
@@ -2178,7 +2178,7 @@ define([
        * straight down, rotates the map about the center of the screen.
        * @param {number} radians The change in heading. Positive values turn the
        * camera clockwise, so the map turns counter-clockwise.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       rotateHeadingBy(radians) {
         if (!radians) return;
@@ -2190,7 +2190,7 @@ define([
        * Allow or block the user from moving the camera. Blocking also stops a
        * flight that is in progress, so the camera does not move afterwards.
        * @param {boolean} enabled Whether inputs are enabled.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       setCameraInputsEnabled(enabled) {
         this.scene.screenSpaceCameraController.enableInputs = Boolean(enabled);
@@ -2200,7 +2200,7 @@ define([
       /**
        * @returns {number} The number of drawing buffer pixels per CSS pixel,
        * not counting any enlargement from `setResolutionScale`.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getPixelRatio() {
         const { canvas } = this.scene;
@@ -2212,7 +2212,7 @@ define([
       /**
        * @returns {{maxViewportWidth: number, maxViewportHeight: number,
        * maxRenderbufferSize: number}} The GPU's size limits, where known.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getRenderLimits() {
         try {
@@ -2232,7 +2232,7 @@ define([
       /**
        * Get the 3D tilesets in the scene.
        * @returns {Cesium.Cesium3DTileset[]} The tilesets.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getTilesets() {
         const tilesets = [];
@@ -2253,7 +2253,7 @@ define([
        * so that the extra pixels show finer detail rather than a blown-up
        * version of the usual detail. Call with 1 to restore.
        * @param {number} [scale] The factor to multiply the resolution by.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       setResolutionScale(scale = 1) {
         const { scene, widget } = this;
@@ -2300,7 +2300,7 @@ define([
        * @returns {Cesium.Cesium3DTileset[]} The tilesets that are shown and
        * belong to a layer that is visible. Hidden layers keep requesting
        * tiles, but nothing they load appears in the export.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getVisibleTilesets() {
         return this.getTilesets().filter((t) => {
@@ -2313,7 +2313,7 @@ define([
       /**
        * @returns {Cesium.Cesium3DTileset[]} The visible tilesets that are still
        * loading.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getPendingTilesets() {
         return this.getVisibleTilesets().filter((t) => !t.tilesLoaded);
@@ -2324,7 +2324,7 @@ define([
        * while they are meant to be shown. They are never added to the scene,
        * so they are missing from the export. A failed layer is switched off,
        * so it only counts once the user switches it back on.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getFailedLayers() {
         const terrain = this.model.get("terrains")?.first();
@@ -2346,7 +2346,7 @@ define([
       /**
        * Logs the layers that failed to load, so a missing layer can be traced.
        * @returns {number} How many layers failed.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       reportFailedLayers() {
         const failed = this.getFailedLayers();
@@ -2369,7 +2369,7 @@ define([
        * @returns {number} How many of the globe, the visible layers that have
        * not been added to the scene yet, the shown 3D tilesets and the vector
        * data are still loading for the current camera position.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getUnsettledCount() {
         const { scene } = this;
@@ -2400,7 +2400,7 @@ define([
        * @returns {Promise<{settled: boolean, failedLayers: number}>} `settled`
        * is false when a limit was reached first, or when a visible layer failed
        * to load. `failedLayers` is how many visible layers failed.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       whenSceneSettled({ signal } = {}) {
         const {
@@ -2547,7 +2547,7 @@ define([
        * Hides everything in the canvas that is only meant for interactive use,
        * such as the highlight on selected 3D tile features.
        * @returns {function(): void} A function that restores the scene.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       applyCleanScene() {
         const { scene, silhouettes } = this;
@@ -2568,7 +2568,7 @@ define([
        * a render error during an export does not leave the map stopped.
        * @returns {function(): void} A function that restores the settings and
        * restarts the render loop if an error stopped it.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       guardRenderLoop() {
         const { scene, widget } = this;
@@ -2594,7 +2594,7 @@ define([
        * copy what it needs (e.g. with `drawImage`) synchronously.
        * @param {function(HTMLCanvasElement): void} draw Called right after the
        * frame is rendered.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       renderTo(draw) {
         const { scene, widget } = this;
@@ -2622,7 +2622,7 @@ define([
        * `metersPerPixel` is the ground distance of one CSS pixel near the
        * bottom right of the frame, and `northRotation` is the clockwise angle,
        * in radians, from the top of the screen to north.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getExportViewInfo(frame) {
         const meters = this.pixelToMeters({

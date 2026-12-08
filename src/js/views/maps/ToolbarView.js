@@ -607,7 +607,7 @@ define([
        * Find a section by the key set in its SectionOption.
        * @param {string} key The key.
        * @returns {SectionElement|undefined} The section, if it is in the toolbar.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getSectionByKey(key) {
         return this.sectionElements.find((section) => section.key === key);
@@ -615,7 +615,7 @@ define([
 
       /**
        * @returns {SectionElement|undefined} The pinned section, if there is one.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       getPinnedSection() {
         return this.sectionElements.find((section) => section.pinned);
@@ -628,7 +628,7 @@ define([
        * that are disabledWhilePinned are disabled. Triggers
        * "toolbar:sectionPinned" with the section's key.
        * @param {string} key The key of the section to pin.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       pinSection(key) {
         const sectionEl = this.getSectionByKey(key);
@@ -645,7 +645,7 @@ define([
        * Inactivates a pinned section. Triggers "toolbar:sectionReleased" with the
        * section's key.
        * @param {string} key The key of the section to release.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       releaseSection(key) {
         const sectionEl = this.getSectionByKey(key);
@@ -665,7 +665,7 @@ define([
       /**
        * Disable the links that are disabledWhilePinned if a section is pinned, and
        * enable them otherwise.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       refreshDisabledLinks() {
         const disabled = Boolean(this.getPinnedSection());

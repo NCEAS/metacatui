@@ -10,6 +10,12 @@
 define(["views/maps/export/constants"], (constants) => {
   const { STYLE, FONT_FAMILY } = constants;
 
+  /**
+   * Builds a canvas font string.
+   * @param {number} px The font size in pixels.
+   * @param {boolean} [bold] Whether the font is bold.
+   * @returns {string} The font string.
+   */
   const font = (px, bold) => `${bold ? "bold " : ""}${px}px ${FONT_FAMILY}`;
 
   /**

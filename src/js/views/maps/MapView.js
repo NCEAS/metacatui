@@ -244,7 +244,7 @@ define([
        * configured to show it and the toolbar has the export section.
        * @returns {MapExportController|null} The controller, or null if the tool
        * is not available.
-       * @since 2.41.0
+       * @since 0.0.0
        */
       renderExportController() {
         this.exportController?.onClose();

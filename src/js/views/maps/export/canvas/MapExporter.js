@@ -35,6 +35,10 @@ define([
     EXPORT_RETRY_FACTOR,
   } = constants;
 
+  /**
+   * Creates the error that an aborted export rejects with.
+   * @returns {DOMException} An `AbortError`.
+   */
   const abortError = () => new DOMException("Aborted", "AbortError");
 
   /**

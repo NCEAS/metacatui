@@ -14,6 +14,12 @@ define([
   const MESSAGES = {
     tooSmall:
       "The map area is too small to export. Make the window larger or close other panels.",
+    /**
+     * Builds the notice for legend layers that did not fit.
+     * @param {number} count The number of layers listed below the map.
+     * @returns {string} The notice.
+     * @since 0.0.0
+     */
     overflow: (count) =>
       count === 1
         ? "1 layer did not fit in the legend. It will be listed below the map."
@@ -40,6 +46,7 @@ define([
    * Creates a file name like "map-export-20250131-142501.png".
    * @param {Date} [date] The date to use.
    * @returns {string} The file name.
+   * @since 0.0.0
    */
   function makeFileName(date = new Date()) {
     const pad = (n) => String(n).padStart(2, "0");
@@ -52,6 +59,7 @@ define([
    * Downloads a blob as a file.
    * @param {Blob} blob The blob.
    * @param {string} fileName The file name.
+   * @since 0.0.0
    */
   function downloadBlob(blob, fileName) {
     const url = URL.createObjectURL(blob);
@@ -67,6 +75,7 @@ define([
   /**
    * @param {object} frame A frame, with a `width` and `height`.
    * @returns {boolean} True when the frame is too small to export.
+   * @since 0.0.0
    */
   function isTooSmall(frame) {
     return (
@@ -79,6 +88,7 @@ define([
    * @param {object} a A frame.
    * @param {object} b A frame.
    * @returns {boolean} True when the frames differ by less than a pixel.
+   * @since 0.0.0
    */
   function isSameFrame(a, b) {
     return ["left", "top", "width", "height"].every(
