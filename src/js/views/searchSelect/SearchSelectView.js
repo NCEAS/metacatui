@@ -5,10 +5,20 @@ define([
   "underscore",
   "backbone",
   "semantic",
+  "common/Utilities",
   "views/searchSelect/SeparatorView",
   "views/searchSelect/SearchSelectOptionsView",
   "models/searchSelect/SearchSelect",
-], ($, _, Backbone, Semantic, SeparatorView, OptionsView, SearchSelect) => {
+], (
+  $,
+  _,
+  Backbone,
+  Semantic,
+  Utilities,
+  SeparatorView,
+  OptionsView,
+  SearchSelect,
+) => {
   // The base class for the search select view
   const BASE_CLASS = "search-select";
 
@@ -550,7 +560,7 @@ define([
       showInvalidSelectionError(opts) {
         let msg = "";
         if (opts?.length) {
-          msg += opts.join(", ");
+          msg += Utilities.encodeHTML(opts.join(", "));
           if (opts.length > 1) {
             msg += " are not valid options. ";
           } else {
