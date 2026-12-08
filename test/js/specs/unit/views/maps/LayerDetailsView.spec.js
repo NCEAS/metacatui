@@ -1,4 +1,5 @@
 define([
+  "jquery",
   "views/maps/LayerDetailsView",
   "views/maps/LayerNavigationView",
   "views/maps/LayerOpacityView",
@@ -6,6 +7,7 @@ define([
   "models/maps/assets/MapAsset",
   "collections/maps/VectorFilters",
 ], (
+  $,
   LayerDetailsView,
   LayerNavigationView,
   LayerOpacityView,
@@ -135,6 +137,49 @@ define([
       ).to.equal("0%");
       expect(asset.get("opacity")).to.equal(0);
       expect(asset.get("visible")).to.be.false;
+    });
+
+    it("updates opacity and visibility together when the slider crosses 0%", () => {
+      const asset = new MapAsset({ opacity: 0 });
+      openPanel(asset);
+      const handle = view.$(`.${opacityClasses.handle}`);
+      const states = [];
+      asset.on("change:opacity", (layer) => {
+        states.push(layer.pick("opacity", "visible"));
+      });
+
+      const { RIGHT, LEFT } = $.ui.keyCode;
+      handle.trigger({ type: "keydown", keyCode: RIGHT }).trigger("keyup");
+      handle.trigger({ type: "keydown", keyCode: LEFT }).trigger("keyup");
+
+      expect(states).to.deep.equal([
+        { opacity: 0.01, visible: true },
+        { opacity: 0, visible: false },
+      ]);
+    });
+
+    it("cancels a slider move after the layer errors", () => {
+      const asset = new MapAsset({ opacity: 0.5, visible: true });
+      openPanel(asset);
+      const handle = view.$(`.${opacityClasses.handle}`);
+
+      asset.setError("Layer unavailable");
+      handle
+        .trigger({ type: "keydown", keyCode: $.ui.keyCode.RIGHT })
+        .trigger("keyup");
+
+      expect(asset.get("opacity")).to.equal(0.5);
+      expect(asset.get("visible")).to.be.false;
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.5);
+    });
+
+    it("moves the open opacity slider when the opacity changes elsewhere", () => {
+      const asset = new MapAsset({ opacity: 0 });
+      openPanel(asset);
+
+      asset.set("opacity", 0.804);
+
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.8);
     });
   });
 });

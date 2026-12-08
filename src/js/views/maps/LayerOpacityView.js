@@ -17,9 +17,8 @@ define([
   /**
    * @class LayerOpacityView
    * @classdesc A number slider that shows and updates the opacity in a MapAsset
-   * model. Changing the opacity of a layer will also make it visible, if it was
-   * not visible before (i.e. this view also updates the MapAsset's visible
-   * attribute.)
+   * model. Moving the slider above zero shows the layer. Moving it to zero
+   * hides the layer.
    * @classcategory Views/Maps
    * @name LayerOpacityView
    * @augments Backbone.View
@@ -104,24 +103,6 @@ define([
         this.stopListening(this.model, "change:opacity");
         this.listenTo(this.model, "change:opacity", this.updateSlider);
 
-        /**
-         * Set the layer's opacity and hide it when the slider reaches zero.
-         * @param {jQuery.Event} _event The slider event
-         * @param {object} ui Slider state from jQuery UI
-         * @param {number} ui.value The opacity from 0 to 1
-         */
-        const handleSliderEvent = (_event, ui) => {
-          if (!this.model) return;
-          const newOpacity = ui.value;
-          const currentVisibility = this.model.get("visible");
-          this.updateModel(newOpacity);
-          if (newOpacity > 0 && !currentVisibility) {
-            this.model.set("visible", true);
-          } else if (newOpacity === 0 && currentVisibility) {
-            this.model.set("visible", false);
-          }
-        };
-
         this.sliderContainer.slider({
           min: 0,
           max: 1,
@@ -134,8 +115,13 @@ define([
             "ui-slider-handle": this.classes.handle,
             "ui-slider-range": this.classes.range,
           },
-          slide: handleSliderEvent, // when the slider is moved by the user
-          change: handleSliderEvent, // when the slider is changed programmatically
+          slide: (event, { value }) => {
+            if (this.model?.get("status") === "error") {
+              event.preventDefault();
+            } else {
+              this.model?.set({ opacity: value, visible: value > 0 });
+            }
+          },
         });
 
         // Create the element that will display the current opacity value as a
@@ -154,28 +140,9 @@ define([
 
       /** Sync the slider handle and label with the layer's opacity */
       updateSlider() {
-        const newOpacity = this.model.get("opacity");
-        // Only update if the value has actually changed
-        if (newOpacity !== this.displayedOpacity) {
-          this.updateLabel(newOpacity);
-          // If this function was triggered by any event other than a user
-          // sliding the handle, then the slider handle position will need to be
-          // updated
-          this.sliderContainer.slider("value", newOpacity);
-          this.displayedOpacity = newOpacity;
-        }
-      },
-
-      /**
-       * Update the MapAsset model's opacity attribute with a new value.
-       * @param {number} newOpacity A number between 0 and 1 indicating the new
-       * opacity value for the MapAsset model
-       */
-      updateModel(newOpacity) {
-        if (!this.model || typeof newOpacity !== "number") {
-          return;
-        }
-        this.model.set("opacity", newOpacity);
+        const opacity = this.model.get("opacity");
+        this.updateLabel(opacity);
+        this.sliderContainer.slider("value", opacity);
       },
 
       /**

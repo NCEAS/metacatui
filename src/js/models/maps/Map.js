@@ -808,18 +808,9 @@ define([
             this.featureRestoreController.clearFeatureRestoreEntriesForLayer(
               layer,
             );
-          if (removedRestoreFeatures) {
-            if (!removedSelectedFeatures) {
-              this.syncSelectedFeaturesToUrl();
-            }
-            this.handleLayerLoadingStateChange();
-            return;
+          if (removedRestoreFeatures && !removedSelectedFeatures) {
+            this.syncSelectedFeaturesToUrl();
           }
-        } else if (
-          this.shouldSyncUrlState() &&
-          isNonEmptyArray(activeFeatures)
-        ) {
-          this.applyFeatureRestoreState();
         }
 
         this.handleLayerLoadingStateChange();
@@ -1058,15 +1049,9 @@ define([
         this.zoomTo(this.get("homePosition"));
       },
 
-      /** Reset visibility from config and keep failed layers hidden */
+      /** Restore each layer's configured visibility and opacity. */
       resetLayerVisibility() {
-        this.getAllLayers().forEach((layer) => {
-          const visible =
-            layer.get("status") !== "error" &&
-            layer.get("configuredVisibility") &&
-            !layer.startsTransparent();
-          layer.set("visible", visible);
-        });
+        this.getAllLayers().forEach((layer) => layer.resetVisibility());
       },
 
       /**

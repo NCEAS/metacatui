@@ -205,6 +205,25 @@ define([
     });
 
     describe("status rendering", () => {
+      it("shows error details in the tooltip after the layer row has rendered", () => {
+        const { view } = state;
+        const errorMessage = "Layer source is unavailable.";
+        document.body.append(view.el);
+
+        try {
+          view.model.setError(errorMessage);
+          view.$el.tooltip("show");
+
+          const tooltip = document.body.querySelector(
+            `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
+          );
+          expect(tooltip?.textContent).to.contain(errorMessage);
+        } finally {
+          view.$el.tooltip("destroy");
+          view.remove();
+        }
+      });
+
       it("shows loading icon only when layer is visible", () => {
         state.view.model.set({
           status: "ready",
