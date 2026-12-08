@@ -240,6 +240,7 @@ define([
             input = document.createElement("textarea");
             input.rows = 1;
             input.className = CLASS_NAMES.copyInput;
+            input.setAttribute("aria-label", `Citation. ${COPY_HINT}`);
             input.style.width = "0";
             $(input).tooltip({
               title: COPY_HINT,
