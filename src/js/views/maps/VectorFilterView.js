@@ -236,8 +236,17 @@ define([
           // When all values are cleared from the attribute values dropdown, the
           // layer visibility is set to false, and the filter icon is turned off
           // (i.e., transparent).
-          this.model.set("visible", false);
+          this.model.setVisibility(false);
         }
+      },
+
+      /**
+       * Stop listening to the filter and dropdowns when the panel closes or
+       * switches to another layer.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.stopListening();
       },
     },
   );

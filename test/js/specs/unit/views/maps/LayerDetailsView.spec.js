@@ -126,6 +126,27 @@ define([
       expect(view.$(filterValues).is(":visible")).to.be.true;
     });
 
+    it("stops updating the previous layer's filter values after switching layers", () => {
+      const renderValues = sinon.spy(
+        VectorFilterView.prototype,
+        "renderValueSelect",
+      );
+      try {
+        const filters = new VectorFilters([
+          { property: "year", allValues: [2020, 2021], values: [] },
+        ]);
+        openPanel(new MapAsset({ status: "ready", filters }));
+        view.updateModel(new MapAsset({ status: "ready" }));
+        renderValues.resetHistory();
+
+        filters.at(0).set("values", [2021]);
+
+        expect(renderValues.called).to.be.false;
+      } finally {
+        renderValues.restore();
+      }
+    });
+
     it("shows 0% opacity and keeps an initially transparent layer hidden when the panel opens", () => {
       const asset = new MapAsset({ opacity: 0, visible: true });
       expect(asset.get("visible")).to.be.false;

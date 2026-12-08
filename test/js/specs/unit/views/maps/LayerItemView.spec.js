@@ -139,7 +139,7 @@ define([
         expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
       });
 
-      it("starts a zero-opacity layer disabled and makes it visible when toggled on", () => {
+      it("starts a zero-opacity layer hidden and makes it visible when toggled on", () => {
         const asset = new MapAsset({ opacity: 0 });
         const view = new LayerItemView({ model: asset });
         try {

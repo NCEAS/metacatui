@@ -680,6 +680,7 @@ define([
           .filter(Boolean);
         this.selectContainerEl.classList.remove(...classes);
         this.message?.remove();
+        this.message = null;
       },
 
       /** Visually indicate that dropdown options are loading */
