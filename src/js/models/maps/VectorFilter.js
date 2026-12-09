@@ -126,7 +126,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
 
           // Active status is set conditionally based on whether any features are filtered
           const filterEvents =
-            "change:values change:min change:max change:filterType";
+            "change:values change:allValues change:min change:max change:filterType";
           this.stopListening(this, filterEvents);
           this.listenTo(this, filterEvents, this.setActiveState);
           // Set the initial active state

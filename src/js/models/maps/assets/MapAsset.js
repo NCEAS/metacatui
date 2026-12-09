@@ -820,9 +820,11 @@ define([
        * @since 2.19.0
        * @param {object} properties A set of key-value pairs representing the existing
        * properties of a feature from this asset.
+       * @param {string[]} [fields] Only add the custom properties with these
+       * names. All custom properties are added when omitted.
        * @returns {object} The properties object with any custom properties added.
        */
-      addCustomProperties(properties) {
+      addCustomProperties(properties, fields) {
         const model = this;
         const customProperties = model.get("customProperties");
         const formattedProperties = {};
@@ -836,6 +838,7 @@ define([
 
         if (customProperties) {
           _.each(customProperties, (config, key) => {
+            if (fields && !fields.includes(key)) return;
             let formattedValue = "";
             if (config.type === "date") {
               formattedValue = model.formatDateProperty(config, propertiesCopy);
@@ -1032,6 +1035,45 @@ define([
           return filters.featureIsVisible(properties);
         }
         return true;
+      },
+
+      /**
+       * Names of the feature properties that the layer filters check.
+       * @returns {string[]} Property names, which may include custom properties
+       * @since 0.0.0
+       */
+      getFilterFields() {
+        const properties = this.get("filters")?.pluck("property") || [];
+        return _.uniq(properties.filter((name) => name != null));
+      },
+
+      /**
+       * Names of the feature properties that the color palette reads.
+       * @returns {string[]} Property names, which may include custom properties
+       * @since 0.0.0
+       */
+      getColorFields() {
+        const property = this.get("colorPalette")?.get("property");
+        return property != null ? [property] : [];
+      },
+
+      /**
+       * Map property names to the raw feature properties needed to compute
+       * them. A custom date property needs its source property, and a custom
+       * string property needs none.
+       * @param {string[]} fields Property names, which may include custom
+       * properties
+       * @returns {string[]} Raw property names to read from a feature
+       * @since 0.0.0
+       */
+      getSourceFields(fields) {
+        const customProperties = this.get("customProperties") || {};
+        const sources = fields.map((field) => {
+          if (!_.has(customProperties, field)) return field;
+          const config = customProperties[field];
+          return config?.type === "date" ? config.property : null;
+        });
+        return _.uniq(sources.filter((name) => name != null));
       },
 
       /**
