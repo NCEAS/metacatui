@@ -136,6 +136,7 @@ define([
           entries: [makeEntry(1)],
           citations: [],
           measure,
+          attribution: "Attribution",
         });
         expect(layout.legend).to.not.equal(null);
         expect(layout.legend.x).to.be.at.least(0);
@@ -166,6 +167,7 @@ define([
           entries,
           citations: [],
           measure,
+          attribution: "Attribution",
         });
         expect(layout.overflowCount).to.be.above(0);
         expect(layout.overflowBand).to.not.equal(null);
@@ -181,6 +183,7 @@ define([
           entries: [makeEntry(1)],
           citations: ["Layer A: Source A", "Layer B: Source B"],
           measure,
+          attribution: "This map was generated in Test Repository",
         });
         expect(layout.citationsBand).to.not.equal(null);
         expect(layout.citationsBand.y).to.equal(frame.height);

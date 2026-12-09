@@ -121,6 +121,8 @@ define([
      * @param {CesiumWidgetView} options.widget The map widget.
      * @param {HTMLElement} options.rootEl The map view's element, which gets
      * the export mode class.
+     * @param {Portal} [options.portalModel] The portal that contains the map,
+     * which provides the logo and name shown on the export.
      * @param {object} [options.exporter] Replaces `MapExporter`, for testing.
      * @param {function(Blob, string): void} [options.downloadBlob] Replaces
      * the function that downloads the image, for testing.
@@ -130,6 +132,7 @@ define([
       this.toolbar = options.toolbar;
       this.widget = options.widget;
       this.rootEl = options.rootEl;
+      this.portalModel = options.portalModel;
       this.exporter = options.exporter || MapExporter;
       this.downloadBlob = options.downloadBlob || downloadBlob;
       this.state = "idle";
@@ -177,6 +180,7 @@ define([
       this.overlay = new ExportOverlayView({
         model: this.model,
         widget: this.widget,
+        portalModel: this.portalModel,
       });
       this.overlay.render();
       this.widget.el.appendChild(this.overlay.el);
@@ -361,6 +365,8 @@ define([
           entries: content.entries,
           citations: content.citations,
           logo: content.logo,
+          attribution: content.attribution,
+          portalModel: this.portalModel,
           getContent: () => overlay.getContent(),
           signal: abortController.signal,
           onStatus: (status) => {

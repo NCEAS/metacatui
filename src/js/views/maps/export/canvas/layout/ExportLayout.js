@@ -28,6 +28,7 @@ define([
    * @param {string[]} options.citations One string per source.
    * @param {Function} options.measure The `measure` function.
    * @param {HTMLImageElement} [options.logo] The loaded logo, if any.
+   * @param {string} [options.attribution] The text shown below the citations.
    * @param {object} [options.style] The style.
    * @returns {object} The layout: `legend` (in the frame, or null),
    * `overflowBand` and `citationsBand` (below the frame, or null),
@@ -39,6 +40,7 @@ define([
     citations,
     measure,
     logo = null,
+    attribution = "",
     style = STYLE,
   }) {
     const { margin } = style;
@@ -101,6 +103,7 @@ define([
       style,
       measure,
       logo,
+      attribution,
     });
     const citationsBand = citationsLayout
       ? {

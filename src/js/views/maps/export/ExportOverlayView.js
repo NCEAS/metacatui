@@ -87,10 +87,14 @@ define([
        * @param {object} options Options.
        * @param {Map} options.model The Map model.
        * @param {CesiumWidgetView} options.widget The map widget.
+       * @param {Portal} [options.portalModel] The portal that contains the
+       * map, which provides the logo and name.
        */
       initialize(options) {
         this.model = options.model;
         this.widget = options.widget;
+        this.portalModel = options.portalModel;
+        this.attribution = this.buildAttribution();
         this.frame = null;
         this.layout = null;
         this.entries = [];
@@ -136,13 +140,30 @@ define([
       },
 
       /**
+       * @returns {string} The text shown below the citations, naming the
+       * repository and portal, or an empty string if there is no repository
+       * name.
+       */
+      buildAttribution() {
+        const repository = MetacatUI.appModel.get("repositoryName");
+        if (!repository) return "";
+        const origin = `${window.location.origin}${MetacatUI.root}`;
+        const portalName = this.portalModel?.get("name");
+        const portalLabel = this.portalModel?.get("label");
+        if (!portalName) return `This map was generated in the ${repository}: ${origin}`;
+        const portalTerm = MetacatUI.appModel.get("portalTermPlural") || "portals";
+        const url = portalLabel ? `${origin}/${portalTerm}/${portalLabel}` : origin;
+        return `This map was generated in the ${repository}'s ${portalName}: ${url}`;
+      },
+
+      /**
        * Load the logo that goes in the citations band, so that the preview is
        * laid out with the same band height as the saved image.
        */
       loadLogo() {
         if (this.logoLoad) return;
         this.logoLoad = new AbortController();
-        loadLogo(this.logoLoad.signal)
+        loadLogo(this.logoLoad.signal, this.portalModel)
           .then((logo) => {
             this.logo = logo;
             this.updateLayout();
@@ -244,14 +265,16 @@ define([
           citations: this.citationTexts,
           measure: this.measure,
           logo: this.logo,
+          attribution: this.attribution,
         });
         this.updateSummary({});
       },
 
       /**
        * @returns {{entries: LegendEntry[], citations: string[],
-       * logo: (HTMLImageElement|null|undefined)}} The content that will be
-       * exported. `logo` is undefined if it has not finished loading.
+       * logo: (HTMLImageElement|null|undefined), attribution: string}} The
+       * content that will be exported. `logo` is undefined if it has not
+       * finished loading.
        */
       getContent() {
         this.refreshContent();
@@ -259,6 +282,7 @@ define([
           entries: this.entries,
           citations: this.citationTexts,
           logo: this.logo,
+          attribution: this.attribution,
         };
       },
 

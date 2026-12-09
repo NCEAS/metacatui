@@ -89,6 +89,8 @@ define([
        * @property {Map} model The map model that contains the configs for this map view.
        * @property {boolean} isPortalMap Indicates whether the map view is a part of a
        * portal, which is styled differently.
+       * @property {Portal} [portalModel] The portal that contains the map, used
+       * for the logo and name on exported images.
        */
 
       /** @inheritdoc */
@@ -98,6 +100,7 @@ define([
 
         this.model = options?.model ? options.model : new Map();
         this.isPortalMap = options?.isPortalMap;
+        this.portalModel = options?.portalModel;
       },
 
       /**
@@ -266,6 +269,7 @@ define([
           toolbar: this.toolbar,
           widget,
           rootEl: this.el,
+          portalModel: this.portalModel,
         });
         return this.exportController;
       },

@@ -114,6 +114,7 @@ define([
         citations: content.citations,
         measure,
         logo,
+        attribution: content.attribution,
       });
     };
     const chooseScale = (layout) =>
@@ -217,11 +218,13 @@ define([
    * `height`), in CSS pixels relative to the widget's top left.
    * @param {LegendEntry[]} options.entries The legend entries.
    * @param {string[]} options.citations The citations, one string each.
-   * @param {Function} [options.getContent] Returns `{entries, citations}`.
-   * Called again after the map has loaded, so it replaces `entries` and
-   * `citations`.
+   * @param {string} [options.attribution] The text below the citations.
+   * @param {Function} [options.getContent] Returns `{entries, citations,
+   * attribution}`. Called again after the map has loaded, so it replaces
+   * those options.
    * @param {HTMLImageElement|null} [options.logo] The logo, or null for none.
-   * Loaded here when omitted.
+   * Loaded from `portalModel` here when omitted.
+   * @param {Portal} [options.portalModel] The portal whose logo is used.
    * @param {AbortSignal} [options.signal] Aborts the export.
    * @param {function(string): void} [options.onStatus] Called with
    * "loadingPreview", "loadingDetail" and "rendering".
@@ -238,7 +241,7 @@ define([
       FONT_FAMILY,
     );
     const logo =
-      opts.logo !== undefined ? opts.logo : await loadLogo(opts.signal);
+      opts.logo !== undefined ? opts.logo : await loadLogo(opts.signal, opts.portalModel);
 
     let multiplier = desired;
     let lastError = null;

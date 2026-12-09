@@ -22,6 +22,7 @@ define([
    * @param {object} [options.style] The style.
    * @param {Function} options.measure The `measure` function.
    * @param {HTMLImageElement} [options.logo] The loaded logo, if any.
+   * @param {string} [options.attribution] The text shown below the citations.
    * @returns {{title: (string|null), lines: string[],
    * attributionLines: string[], titleY: number, linesY: number,
    * attributionY: number, logo: ({image: HTMLImageElement, width: number,
@@ -35,11 +36,12 @@ define([
     style = STYLE,
     measure,
     logo = null,
+    attribution = "",
   }) {
     const C = style.citations;
     const hasCitations = !!citations?.length;
     const hasLogo = !!(logo?.naturalWidth && logo?.naturalHeight);
-    if (!hasCitations && !C.attribution && !hasLogo) return null;
+    if (!hasCitations && !attribution && !hasLogo) return null;
 
     const logoLayout = hasLogo
       ? {
@@ -56,7 +58,7 @@ define([
     const lineHeight = C.fontPx * C.lineHeight;
 
     const lines = hasCitations ? wrap(citations.join("  \u2022  ")) : [];
-    const attributionLines = C.attribution ? wrap(C.attribution) : [];
+    const attributionLines = attribution ? wrap(attribution) : [];
     const citationsHeight = hasCitations ? (lines.length + 1) * lineHeight : 0;
     const gap = hasCitations && attributionLines.length ? C.attributionGap : 0;
     const textHeight =
