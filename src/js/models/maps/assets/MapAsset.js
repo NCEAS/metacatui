@@ -510,9 +510,9 @@ define([
       },
 
       /**
-       * Show or hide the layer. A given opacity is always applied. Without
-       * one, a layer shown from 0% is raised to 50%.
-       * Failed layers stay hidden and take this visibility when they recover.
+       * Show or hide the layer. Restore cleared filter choices before showing it.
+       * When showing a layer at 0%, use 50% unless the caller supplies opacity.
+       * Failed layers apply the requested visibility when they recover.
        * @param {boolean} visible Whether the layer should be visible
        * @param {number} [opacity] The opacity to apply with the visibility
        * @since 0.0.0
@@ -528,6 +528,18 @@ define([
         if (this.get("status") === "error") {
           attributes.visible = false;
           attributes.visibilityBeforeError = visible;
+        }
+
+        const nextOpacity = _.has(attributes, "opacity")
+          ? attributes.opacity
+          : this.get("opacity");
+        if (attributes.visible && !this.get("visible") && nextOpacity > 0) {
+          const filters = this.get("filters")?.getEditableFilters?.();
+          filters?.forEach((filter) => {
+            if (!filter.get("values").length) {
+              filter.set("values", [...filter.get("allValues")]);
+            }
+          });
         }
         this.set(attributes);
       },
@@ -634,7 +646,10 @@ define([
         let errorListener = new Backbone.Model();
         errorListener.listenTo(this, "change:status", () => {
           if (this.get("status") !== "error") {
-            this.set("visible", this.get("visibilityBeforeError"));
+            this.setVisibility(
+              this.get("visibilityBeforeError"),
+              this.get("opacity"),
+            );
             this.setListeners();
             errorListener.stopListening(this);
             errorListener = null;

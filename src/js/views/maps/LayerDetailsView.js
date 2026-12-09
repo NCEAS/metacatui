@@ -124,7 +124,8 @@ define([
           collapsible: false,
           showTitle: true,
           hideIfError: true,
-          renderIf: (model) => model?.get("filters")?.length > 0,
+          renderIf: (model) =>
+            Boolean(model?.get("filters")?.getEditableFilters?.().length),
         },
         {
           label: "Opacity",

@@ -7,8 +7,6 @@ define([
   "views/searchSelect/SearchSelectView",
 ], (_, Backbone, Template, SearchSelect) => {
   const CLASS_NAMES = {
-    attributeSelectClass: "layer-details--open",
-    selected: "list-item--selected",
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
     valuesDropdownContainer: "filter-by-attribute__values-container",
@@ -60,10 +58,11 @@ define([
        */
       classes: CLASS_NAMES,
 
-      /** Start with the first filter in the layer config */
+      /** Start with the first filter the viewer can edit */
       initialize() {
-        this.filters = this.model?.get("filters");
-        this.filterModel = this.filters?.at(0);
+        this.editableFilters =
+          this.model?.get("filters")?.getEditableFilters?.() ?? [];
+        [this.filterModel] = this.editableFilters;
       },
 
       /** @inheritdoc */
@@ -82,10 +81,10 @@ define([
 
       /** Show the layer's filterable properties in the dropdown */
       renderPropertySelect() {
-        const options = this.filters.pluck("property").map((property) => ({
-          label: property,
-          value: property,
-        }));
+        const options = this.editableFilters.map((filter) => {
+          const property = filter.get("property");
+          return { label: property, value: property };
+        });
         const property = this.filterModel.get("property");
         this.propertySelect = new SearchSelect({
           options,
@@ -106,9 +105,9 @@ define([
           this.propertySelect.model,
           "change:selected",
           (_model, [selectedProperty]) => {
-            const filter = this.filters.findWhere({
-              property: selectedProperty,
-            });
+            const filter = this.editableFilters.find(
+              (candidate) => candidate.get("property") === selectedProperty,
+            );
             if (filter && filter !== this.filterModel) this.showFilter(filter);
           },
         );
@@ -169,8 +168,8 @@ define([
       handleValueChange(selectedValues) {
         const filterValues = selectedValues.filter((value) => value !== "");
 
-        // Empty filters match every feature, so hide the layer before clearing.
-        if (!filterValues.length && this.model.isVisible()) {
+        // Hide before clearing because an empty filter matches every value.
+        if (!filterValues.length) {
           this.model.setVisibility(false);
         }
         this.filterModel.set("values", filterValues);
