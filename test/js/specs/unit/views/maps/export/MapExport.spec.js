@@ -278,6 +278,9 @@ define([
             .resolves({ blob: new Blob(["png"]), settled: true }),
         };
         download = sinon.spy();
+        // The test page has no toolbar CSS, so the sidebar would otherwise span
+        // most of the page and leave a frame below the minimum export size.
+        toolbar.contentContainer.style.width = "200px";
         makeController();
       });
 
