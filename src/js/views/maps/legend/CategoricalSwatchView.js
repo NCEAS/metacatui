@@ -119,7 +119,7 @@ define([
           // When all values are cleared from the attribute values dropdown, the
           // layer visibility is set to false, and the filter icon is turned off
           // (i.e., transparent).
-          this.layer.set("visible", false);
+          this.layer.setVisibility(false);
         } else {
           this.filterModel.set("values", newFilterValues.slice());
         }
