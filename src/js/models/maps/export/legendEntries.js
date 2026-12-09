@@ -16,10 +16,10 @@ define([
 
   /**
    * @typedef {object} LegendEntry
-   * @property {string} layerId The layer's id, label or an index-based fallback.
    * @property {string} name The layer name, with the palette property in
    * parentheses when there is one.
-   * @property {'categorical'|'continuous'} type How the palette maps values.   * @property {Array<{label: string, css: string}>} [categories] Categorical only.
+   * @property {'categorical'|'continuous'} type How the palette maps values.
+   * @property {Array<{label: string, css: string}>} [categories] Categorical only.
    * @property {Array<{offset: number, css: string}>} [stops] Continuous only,
    * ordered from the top (min) to the bottom (max) of the gradient. The
    * offset is where the color's value falls between the min and the max.
@@ -95,7 +95,7 @@ define([
    */
   function getLegendEntries(mapModel) {
     const entries = [];
-    getExportLayers(mapModel).forEach((layer, index) => {
+    getExportLayers(mapModel).forEach((layer) => {
       const palette = layer.get("colorPalette");
       if (
         layer.get("hideInLegend") ||
@@ -112,7 +112,6 @@ define([
       if (layerName && propertyName) name = `${layerName} (${propertyName})`;
 
       const entry = {
-        layerId: layer.get("layerId") || layer.get("label") || `layer-${index}`,
         name,
         type: palette.get("paletteType"),
       };

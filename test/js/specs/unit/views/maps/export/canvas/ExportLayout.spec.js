@@ -12,7 +12,6 @@ define([
   const measure = (text, fontPx = 10) => text.length * fontPx * 0.5;
 
   const makeEntry = (i, categories = 3) => ({
-    layerId: `layer-${i}`,
     name: `Layer number ${i}`,
     type: "categorical",
     categories: Array.from({ length: categories }, (_, c) => ({
@@ -217,7 +216,6 @@ define([
     describe("layoutLegend", () => {
       it("shortens continuous labels so they stay inside the legend", () => {
         const entry = {
-          layerId: "depth",
           name: "Depth",
           type: "continuous",
           stops: [

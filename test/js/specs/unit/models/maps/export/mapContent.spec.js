@@ -146,7 +146,6 @@ define([
         ]);
         const entries = getLegendEntries(map);
         expect(entries).to.have.lengthOf(1);
-        expect(entries[0].layerId).to.equal("lc");
         expect(entries[0].name).to.equal("Land cover (type)");
         expect(entries[0].type).to.equal("categorical");
         expect(entries[0].categories).to.deep.equal([
