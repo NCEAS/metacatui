@@ -370,6 +370,8 @@ define([
             panel?.setStatus(message);
           },
         });
+        // Recheck now, since the debounced resize handler may not have run yet.
+        this.updateFrame();
         if (abortController.signal.aborted) {
           throw new DOMException("Aborted", "AbortError");
         }

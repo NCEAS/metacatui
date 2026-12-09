@@ -514,6 +514,29 @@ define([
         expect(controller.frame.width).to.be.below(800);
       });
 
+      it("does not download when the map is resized just before the export finishes", async () => {
+        toolbar.pinSection("export");
+        // Resize without calling updateFrame, as if the debounced handler had not run yet.
+        exporter.exportMap.callsFake(async () => {
+          widget.scene.canvas.getBoundingClientRect = () => ({
+            left: 0,
+            top: 0,
+            right: 800,
+            bottom: 500,
+            width: 800,
+            height: 500,
+          });
+          return { blob: new Blob(["png"]), settled: true };
+        });
+        await controller.save();
+        expect(download.callCount).to.equal(0);
+        expect(controller.state).to.equal("active");
+        const status = toolbar
+          .getSectionByKey("export")
+          .sectionView.getPart("status");
+        expect(status.textContent).to.contain("resized");
+      });
+
       it("stays in export mode and shows a message when the export fails", async () => {
         const consoleError = sinon.stub(console, "error");
         try {
