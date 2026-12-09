@@ -10,6 +10,7 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
     OSM: "OpenStreetMapImageryProvider",
     BING: "BingMapsImageryProvider",
     NATURAL_EARTH: "NaturalEarthII",
+    // Keep the saved type identifier after the Imagery Topo service retirement.
     USGS: "USGSImageryTopo",
   };
   const OSM_DEFAULT_URL = "https://tile.openstreetmap.org/";
@@ -17,18 +18,17 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
   const NATURAL_EARTH_TILE_PATH = "Assets/Textures/NaturalEarthII";
   const GEOGRAPHIC_TILING_SCHEME = "GeographicTilingScheme";
   const USGS_WMS = {
-    url: "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryTopo/MapServer/WmsServer",
+    url: "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryOnly/MapServer/WmsServer",
     layers: "0",
     format: "image/png",
   };
   const USGS_METADATA = {
     moreInfoLink:
-      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer",
-    attribution:
-      "USGS The National Map: Orthoimagery and US Topo. Data refreshed January, 2022.",
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer",
+    attribution: "USDA, USGS The National Map: Orthoimagery.",
     description:
-      "USGS Imagery Topo is a tile cache base map of orthoimagery in The National Map and US Topo vectors visible to the 1:9,028 scale.",
-    label: "USGS Imagery Topo",
+      "Aerial imagery from USGS The National Map, without topographic features or labels.",
+    label: "USGS Imagery",
   };
   const APPEARANCE_CHANGED = "appearanceChanged";
   const WMTS_TILE_PLACEHOLDERS = ["{TileMatrix}", "{TileCol}", "{TileRow}"];
@@ -136,7 +136,7 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
       },
 
       /**
-       * Set default metadata for the USGS Imagery Topo asset.
+       * Set default metadata for USGS imagery.
        * @param {MapConfig#MapAssetConfig} [assetConfig] The initial layer
        * config
        */

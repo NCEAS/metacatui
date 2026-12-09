@@ -309,7 +309,10 @@ define([
       transparent.setVisibility(true);
       faint.setVisibility(true);
 
-      expect(transparent.attributes).to.include({ visible: true, opacity: 0.5 });
+      expect(transparent.attributes).to.include({
+        visible: true,
+        opacity: 0.5,
+      });
       expect(faint.attributes).to.include({ visible: true, opacity: 0.01 });
     });
 

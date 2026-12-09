@@ -43,7 +43,7 @@ define(["backbone", "models/maps/assets/CesiumImagery"], (
     OSM: "OpenStreetMap",
     BING: "Bing Maps",
     NATURAL_EARTH: "Natural Earth II",
-    USGS: "USGS Imagery Topo",
+    USGS: "USGS Imagery",
     TILE_URL: "Tile URL",
     TILING_SCHEME: "Tiling scheme",
     PROVIDER_DEFAULT: "Provider default",
@@ -72,7 +72,7 @@ define(["backbone", "models/maps/assets/CesiumImagery"], (
       "Leave blank to use this site's Bing Maps API key, if configured.",
     NATURAL_EARTH:
       "Displays a world basemap with shaded terrain. No source settings are needed.",
-    USGS: "Displays USGS aerial imagery with topographic map details. No source settings are needed.",
+    USGS: "Displays USGS aerial imagery without topographic features or labels. No source settings are needed.",
   };
   const GENERAL_ERROR_KEY = "general";
 
