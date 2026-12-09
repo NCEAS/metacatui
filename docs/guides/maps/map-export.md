@@ -51,15 +51,7 @@ Set `attribution` on each layer to control the citation text:
 
 ## Attribution and logo
 
-Every export has an attribution line below the last citation, and a logo at the bottom right of the citations band. By default these are for the Permafrost Discovery Gateway. They are not part of the map config. To change them, edit these constants in [constants.js](https://github.com/NCEAS/metacatui/blob/develop/src/js/views/maps/export/constants.js):
-
-| Constant | Description |
-| -------- | ----------- |
-| `EXPORT_ATTRIBUTION` | The attribution text. Set it to an empty string to remove it. |
-| `EXPORT_LOGO_PATH` | The path to the logo image, relative to the MetacatUI root. Defaults to `/img/pdg-logo.png`. |
-| `STYLE.citations.logoHeight` | The logo's height in pixels. Its width follows the image's aspect ratio. |
-
-The logo image must be served from the same origin as MetacatUI. If it cannot be loaded, the export is still created without it.
+Every export has an attribution line below the last citation, and a logo at the bottom right of the citations band. These are sourced dynamically from the repository and portal. They are not part of the map config. If the logo cannot be loaded, the export is still created without it.
 
 ## Troubleshooting
 
