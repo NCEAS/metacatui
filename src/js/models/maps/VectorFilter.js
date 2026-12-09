@@ -1,6 +1,8 @@
 "use strict";
 
 define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
+  const CATEGORICAL = "categorical";
+
   /**
    * @classdesc A VectorFilter Model represents one condition used to show or hide
    * specific features of a vector layer on a map. The filter defines rules used to show
@@ -29,19 +31,14 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
        * 10km2. This configuration is passed to the {@link VectorFilter} model.
        * @typedef {Object} VectorFilterConfig
        * @name MapConfig#VectorFilterConfig
-       * @property {('categorical'|'numeric')} filterType If categorical, then a feature
-       * will be visible when its property value exactly matches one of those listed in
-       * the values attribute. If numeric, then a feature will be visible when its
-       * property value is between the min and max.
+       * @property {('categorical'|'numeric')} [filterType='categorical'] Match a
+       * selected value for categorical filters or a range for numeric filters
        * @property {string} property The property (attribute) of the {@link MapAsset}
        * feature to filter on.
-       * @property {(string[]|number[])} values Only used for categorical filters. If
-       * the property matches one of the values listed, the feature will be displayed.
-       * If the filter type is categorical and no values are set, then features will not
-       * be filtered on this property.
-       * @property {string[]} [allValues] Only used for categorical filters. The
-       * list of all possible values that can be set for the property. This is
-       * used to allow dynamic filtering of categorical properties.
+       * @property {(string[]|number[])} [values] Initial selection for a categorical
+       * filter. An omitted or empty selection starts with all choices
+       * @property {(string[]|number[])} [allValues] Choices for a categorical
+       * filter. The initial selection supplies the choices when this is empty
        * @property {number} max Only used for numeric filters. The property's value must
        * be less than the value set here for the feature to be visible. If the filter
        * type is numeric, and max is set, then the max is infinite.
@@ -90,7 +87,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
        */
       defaults: function () {
         return {
-          filterType: "categorical",
+          filterType: CATEGORICAL,
           property: null,
           values: [],
           max: null,
@@ -99,37 +96,25 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /** @inheritdoc */
-      initialize(attributes, _options) {
-        if (attributes.filterType === "categorical") {
-          // Read filter model values
-          const allValues = attributes?.allValues || [];
-          const values = attributes?.values || [];
+      initialize() {
+        if (this.get("filterType") === CATEGORICAL) {
+          const configuredChoices = this.get("allValues");
+          const choices = Array.isArray(configuredChoices)
+            ? configuredChoices
+            : [];
+          const values = this.get("values");
+          const selection =
+            Array.isArray(values) && values.length ? values : choices;
 
-          // Check if filter model value exist and are are non-empty arrays
-          const hasValues = Array.isArray(values) && values.length;
-          const hasAllValues = Array.isArray(allValues) && allValues.length;
-
-          // If allValues is not defined in the filter model but values is, copy current values into allValues
-          if (!hasAllValues && hasValues) {
-            this.set("allValues", [...values]);
+          if (!choices.length && selection.length) {
+            this.set("allValues", [...selection]);
           }
 
-          // Assign values that is initially set in filter model to modelValues if hasValues is true,
-          // otherwise if hasAllValues is true, assign allValues to modelValues.
-          // If neither hasValues or hasAllValues is true, then set modelValues to an empty array.
-          let modelValues = hasValues ? values : null;
-          if (!modelValues) modelValues = hasAllValues ? allValues : [];
-          this.set("values", [...modelValues]);
-
-          // Store a copy of the initial value selection as a default
-          this.set("defaultValues", [...modelValues]);
-
-          // Active status is set conditionally based on whether any features are filtered
+          this.set("values", [...selection]);
+          this.set("defaultValues", [...selection]);
           const filterEvents =
             "change:values change:allValues change:min change:max change:filterType";
-          this.stopListening(this, filterEvents);
           this.listenTo(this, filterEvents, this.setActiveState);
-          // Set the initial active state
           this.setActiveState();
         }
       },
@@ -155,7 +140,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
             properties = {};
           }
           var visible = true;
-          if (this.get("filterType") === "categorical") {
+          if (this.get("filterType") === CATEGORICAL) {
             var values = this.get("values");
             if (values.length > 0) {
               visible = _.contains(values, properties[this.get("property")]);
@@ -181,22 +166,22 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /**
-       * This function checks if the filter is active based on its configuration.
-       * A filter is considered active if it has values set (for categorical filters)
-       * or if it has a min or max set (for numeric filters).
-       * @returns {boolean} Returns true if the filter is active, false otherwise.
+       * A categorical filter is active when the selection includes at least one
+       * choice and leaves at least one out.
+       * A numeric filter is active when it has a min or max set.
+       * @returns {boolean} Whether the filter is active
        * @since 2.34.0
        */
       isActive() {
         const isDefinedNumber = (num) => num && num !== 0;
         const type = this.get("filterType");
-        if (type === "categorical") {
-          // A filter is active if it has values set, or if it has a min or max set
+        if (type === CATEGORICAL) {
           const values = this.get("values");
           const allValues = this.get("allValues");
           return (
             Array.isArray(values) &&
-            values.length &&
+            Array.isArray(allValues) &&
+            values.length > 0 &&
             values.length < allValues.length
           );
         }
