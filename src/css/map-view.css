@@ -2078,13 +2078,36 @@ other class: .ui-slider-range */
   width: auto;
 }
 
-.filter-by-attribute__values-container .search input {
-  font-size: 8px !important;
+/* Keep the count and search query side by side while filtering the menu. */
+.filter-by-attribute__values-container .ui.multiple.search.dropdown {
+  display: flex;
+  align-items: center;
 }
 
-.filter-by-attribute__values-container .item,
-.filter-by-attribute__values-container .ui.label {
+.filter-by-attribute__values-container .ui.multiple.search.dropdown > .text {
+  order: -1;
+  position: static;
+  padding: 0;
+  z-index: auto;
+  visibility: visible;
+  color: inherit;
+}
+
+.filter-by-attribute__values-container
+  .ui.multiple.search.dropdown
+  > input.search {
+  flex: 1;
+  min-width: 0;
+  font-size: inherit;
+}
+
+.filter-by-attribute__values-container .item {
   font-size: 12px !important;
+}
+
+.filter-by-attribute__values-container .menu .active.item::after {
+  content: "✓";
+  float: right;
 }
 
 /*****************************************************************************************

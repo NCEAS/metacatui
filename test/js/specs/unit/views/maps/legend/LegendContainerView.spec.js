@@ -1,13 +1,17 @@
 define([
   "views/maps/legend/LegendContainerView",
   "models/maps/Map",
+  "models/maps/assets/MapAsset",
   "collections/maps/MapAssets",
+  "collections/maps/VectorFilters",
   "/test/js/specs/shared/clean-state.js",
   "/test/js/specs/unit/views/maps/legend/LegendContainerViewHarness.js",
 ], (
   LegendContainerView,
   Map,
+  MapAsset,
   MapAssets,
+  VectorFilters,
   cleanState,
   LegendContainerViewHarness,
 ) => {
@@ -101,6 +105,29 @@ define([
         state.view.render();
 
         expect(state.harness.getContent().children()).to.have.lengthOf(0);
+      });
+
+      it("leaves a swatch display-only when the matching filter has no choices", () => {
+        const layer = new MapAsset({
+          label: "Research structures",
+          colorPalette: {
+            property: "kind",
+            colors: [{ color: "#1be3ee", value: "tower" }],
+          },
+          filters: new VectorFilters([
+            { filterType: "categorical", property: "kind" },
+          ]),
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        state.harness
+          .getContent()
+          .find(".categorical-swatch__value")[0]
+          .click();
+
+        expect(layer.get("filters").at(0).get("values")).to.deep.equal([]);
+        expect(layer.isVisible()).to.be.true;
       });
 
       it("ignores layers without colors config in the palette", () => {

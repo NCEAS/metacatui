@@ -142,8 +142,7 @@ define([
           this.insertIcon();
         }
 
-        // Add filter icon for "filterable" layers
-        if (this.model.get("filters")?.length) {
+        if (this.model.get("filters")?.getEditableFilters?.().length) {
           this.insertFilterIcon();
         }
 
@@ -251,27 +250,18 @@ define([
       },
 
       /**
-       * Turn off the Layer model's 'filter' icon (i.e., set to transparent), if the default
-       * filters is selected. Default filters indicated all values on the layer are visible and
-       * not user-selected filters are applied. The icon also is set to transparent when the
-       * layer visibility is toggled off.
+       * Highlight the filter icon when a visible layer has an active filter.
        * @since 2.34.0
        */
       toggleFilterIconVisibility() {
-        const filterIconEl = this.$(`.${CLASS_NAMES.FILTER_ICON}`);
-        if (!filterIconEl?.length || !filterIconEl[0]) {
-          return;
-        }
+        const icon = this.el.querySelector(`.${CLASS_NAMES.FILTER_ICON}`);
+        if (!icon) return;
 
-        const activeClass = CLASS_NAMES.FILTER_ICON_ACTIVE;
-        if (
+        icon.classList.toggle(
+          CLASS_NAMES.FILTER_ICON_ACTIVE,
           this.model.get("filters").hasActiveFilters() &&
-          this.model.isVisible()
-        ) {
-          filterIconEl.addClass(activeClass);
-        } else if (filterIconEl.hasClass(activeClass)) {
-          filterIconEl.removeClass(activeClass);
-        }
+            this.model.isVisible(),
+        );
       },
 
       /**

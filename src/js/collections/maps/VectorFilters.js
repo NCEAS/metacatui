@@ -6,6 +6,8 @@ define([
   "backbone",
   "models/maps/VectorFilter",
 ], function ($, _, Backbone, VectorFilter) {
+  const CATEGORICAL = "categorical";
+
   /**
    * @class VectorFilters
    * @classdesc A VectorFilters collection is a set of conditions used to show or hide
@@ -23,6 +25,22 @@ define([
        * @type {Backbone.Model}
        */
       model: VectorFilter,
+
+      /**
+       * Get categorical filters with choices, in layer order.
+       * @returns {VectorFilter[]} Filters the viewer can edit
+       * @since 0.0.0
+       */
+      getEditableFilters() {
+        return this.filter((filter) => {
+          const allValues = filter.get("allValues");
+          return (
+            filter.get("filterType") === CATEGORICAL &&
+            Array.isArray(allValues) &&
+            allValues.length > 0
+          );
+        });
+      },
 
       /**
        * Checks if there are any active filters in the collection.
