@@ -248,5 +248,5 @@ define([
     };
   }
 
-  return { measureEntry, packBlocks, layoutLegend };
+  return { layoutLegend };
 });

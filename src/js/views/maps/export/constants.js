@@ -39,7 +39,6 @@ define([], () => {
     'Barlow, "Helvetica Neue", Helvetica, Arial, sans-serif';
 
   const STYLE = {
-    fontFamily: FONT_FAMILY,
     textColor: "#000000",
     outlineColor: "#ffffff",
     margin: 16,
@@ -93,7 +92,6 @@ define([], () => {
       background: "#ffffff",
       title: "Legend (continued)",
     },
-    frameOutline: "rgba(255, 255, 255, 0.95)",
   };
 
   return {
