@@ -280,6 +280,14 @@ define([
         const config = state.model.toConfig();
         expect(config.type).to.equal(expectedType);
         expect(config.cesiumOptions).to.deep.equal({});
+        if (type === PROVIDER_TYPES.USGS) {
+          expect(field("type").selectedOptions[0].textContent).to.equal(
+            "USGS Imagery",
+          );
+          expect(source(type).textContent).to.contain(
+            "without topographic features or labels",
+          );
+        }
       });
     });
 

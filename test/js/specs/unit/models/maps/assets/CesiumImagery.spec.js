@@ -273,7 +273,7 @@ define([
       });
     });
 
-    it("expands USGS only for the provider and retains its metadata defaults", async () => {
+    it("uses Imagery Only WMS while keeping the saved USGS config", async () => {
       const createProvider = state.sandbox.spy(
         Cesium,
         "WebMapServiceImageryProvider",
@@ -289,19 +289,39 @@ define([
 
       expect(createProvider.calledOnce).to.equal(true);
       expect(createProvider.firstCall.args[0]).to.deep.equal({
-        url: "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryTopo/MapServer/WmsServer",
+        url: "https://basemap.nationalmap.gov:443/arcgis/services/USGSImageryOnly/MapServer/WmsServer",
         layers: "0",
         parameters: { transparent: true, format: "image/png" },
       });
       const config = state.model.toConfig();
       expect(config.type).to.equal("USGSImageryTopo");
       expect(config.cesiumOptions).to.deep.equal(cesiumOptions);
-      expect(config.label).to.equal("USGS Imagery Topo");
-      expect(config.attribution).to.contain("USGS The National Map");
-      expect(config.description).to.contain("USGS Imagery Topo");
-      expect(config.moreInfoLink).to.equal(
-        "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer",
+      expect(config.label).to.equal("USGS Imagery");
+      expect(config.attribution).to.equal(
+        "USDA, USGS The National Map: Orthoimagery.",
       );
+      expect(config.description).to.contain(
+        "without topographic features or labels",
+      );
+      expect(config.moreInfoLink).to.equal(
+        "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer",
+      );
+
+      const customMetadata = {
+        label: "Study area imagery",
+        description: "Imagery selected for this study.",
+        attribution: "Study team imagery credit",
+        moreInfoLink: "https://example.org/study-imagery",
+      };
+      state.model.set(customMetadata);
+      const savedConfig = state.model.toConfig();
+      state.model.stopListening();
+      state.model = new CesiumImagery(savedConfig);
+      expect(state.model.toConfig()).to.include({
+        ...customMetadata,
+        type: "USGSImageryTopo",
+      });
+      expect(state.model.toConfig().cesiumOptions).to.deep.equal(cesiumOptions);
     });
   });
 
