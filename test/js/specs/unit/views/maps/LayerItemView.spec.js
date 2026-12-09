@@ -1,9 +1,16 @@
 define([
   "views/maps/LayerItemView",
   "models/maps/assets/MapAsset",
+  "collections/maps/VectorFilters",
   "/test/js/specs/unit/views/maps/LayerItemViewHarness.js",
   "/test/js/specs/shared/clean-state.js",
-], (LayerItemView, MapAsset, LayerItemViewHarness, cleanState) => {
+], (
+  LayerItemView,
+  MapAsset,
+  VectorFilters,
+  LayerItemViewHarness,
+  cleanState,
+) => {
   const expect = chai.expect;
   const { CLASS_NAMES } = LayerItemView;
 
@@ -282,6 +289,56 @@ define([
         state.view.model.set("isLoadingLayer", false);
         const iconHidden = state.view.el.querySelector(".icon-spinner.loading");
         expect(iconHidden).to.equal(null);
+      });
+    });
+
+    describe("filter icon", () => {
+      it("omits the filter icon when Layer Details has no filter to edit", () => {
+        const asset = new MapAsset({
+          filters: new VectorFilters([
+            { filterType: "numeric", property: "area", max: 10000 },
+            { property: "region", allValues: [] },
+          ]),
+        });
+        const view = new LayerItemView({ model: asset });
+        try {
+          view.render();
+          expect(view.el.querySelector(`.${CLASS_NAMES.FILTER_ICON}`)).to.be
+            .null;
+        } finally {
+          view.remove();
+        }
+      });
+
+      it("highlights the filter icon when an editable filter limits a visible layer", () => {
+        const asset = new MapAsset({
+          visible: true,
+          filters: new VectorFilters([
+            { filterType: "numeric", property: "area", max: 10000 },
+            {
+              filterType: "categorical",
+              property: "year",
+              allValues: [2020, 2021],
+              values: [2020, 2021],
+            },
+          ]),
+        });
+        const view = new LayerItemView({ model: asset });
+        try {
+          view.render();
+          const icon = view.el.querySelector(`.${CLASS_NAMES.FILTER_ICON}`);
+          const isHighlighted = () =>
+            icon.classList.contains(CLASS_NAMES.FILTER_ICON_ACTIVE);
+          expect(isHighlighted()).to.be.false;
+
+          asset.get("filters").at(1).set("values", [2020]);
+          expect(isHighlighted()).to.be.true;
+
+          asset.setVisibility(false);
+          expect(isHighlighted()).to.be.false;
+        } finally {
+          view.remove();
+        }
       });
     });
   });

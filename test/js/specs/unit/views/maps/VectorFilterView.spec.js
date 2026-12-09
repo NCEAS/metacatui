@@ -3,6 +3,7 @@ define([
   "backbone",
   "collections/maps/VectorFilters",
   "models/maps/assets/MapAsset",
+  "views/maps/LayerItemView",
   "views/maps/VectorFilterView",
   "views/maps/legend/LegendContainerView",
   "views/searchSelect/SearchSelectView",
@@ -12,6 +13,7 @@ define([
   Backbone,
   VectorFilters,
   MapAsset,
+  LayerItemView,
   VectorFilterView,
   LegendContainerView,
   SearchSelectView,
@@ -160,8 +162,6 @@ define([
       swatch(2020).click();
       expectSelection([2018, 2020], 3);
       expect(writes.callCount).to.equal(2);
-      years.set("values", [2018, 2020]);
-      expectSelection([2018, 2020], 3);
       expect(option(view.valuesSelect, 2018)).to.equal(firstYear);
 
       open(select);
@@ -174,12 +174,27 @@ define([
       swatch(2018).click();
       expectSelection([2020], 3);
       const previousWrites = writes.callCount;
+      let visibleWhenCleared;
+      years.once("change:values", () => {
+        visibleWhenCleared = asset.isVisible();
+      });
       swatch(2020).click();
       expectSelection([], 3);
       expect(years.get("values")).to.deep.equal([]);
+      expect(visibleWhenCleared).to.be.false;
       expect(asset.isVisible()).to.be.false;
       expect(writes.callCount).to.equal(previousWrites + 1);
       expect(select.enabled).to.be.false;
+
+      const layerItem = new LayerItemView({ model: asset }).render();
+      layerItem.el.querySelector(".list-item__visibility-toggle").click();
+      layerItem.remove();
+      expect(asset.isVisible()).to.be.true;
+      expectSelection([2018, 2019, 2020], 3);
+      expect(years.get("values")).to.deep.equal([2018, 2019, 2020]);
+      expect(
+        [2018, 2019, 2020].map((year) => swatch(year).style.opacity),
+      ).to.deep.equal(["1", "1", "1"]);
     });
 
     it("keeps each property's selection and updates the count when options change", () => {
