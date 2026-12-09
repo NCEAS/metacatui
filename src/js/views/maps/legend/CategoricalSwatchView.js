@@ -7,7 +7,9 @@ define([
 ], (Backbone, _, Template) => {
   const BASE_CLASS = "categorical-swatch";
   const CLASS_NAMES = {
+    listItem: "list-item",
     swatch: `${BASE_CLASS}__swatch`,
+    value: `${BASE_CLASS}__value`,
   };
 
   /**
@@ -68,27 +70,16 @@ define([
         );
 
         if (this.filterModel) {
-          // Add list-item class to the view's main element
-          // This class is added to reuse functionality of the class from layer list items
-          this.el.classList.add("list-item");
-
-          // Rebind event after DOM content is replaced
-          // this.delegateEvents();
-
-          // Update visual filter state
+          this.el.classList.add(CLASS_NAMES.listItem);
           this.showFilterStatus();
         }
       },
 
-      /**
-       * Apply the correct opacity styling based on filterActive state.
-       * - When filterActive is true, opacity = 0.25 (transparent).
-       * - When filterActive is false, opacity = 1 (fully visible).
-       */
+      /** Dim the swatch and label when its value is unselected */
       showFilterStatus() {
         const opacity = this.model.get("filterActive") ? 1 : 0.25;
         this.$(`.${CLASS_NAMES.swatch}`).css("opacity", opacity);
-        this.$(".categorical-swatch__value").css("opacity", opacity);
+        this.$(`.${CLASS_NAMES.value}`).css("opacity", opacity);
       },
 
       /** Toggle this value and hide the layer when the last value is cleared */
@@ -97,19 +88,17 @@ define([
 
         const selectedValue = this.model.get("value");
         const oldFilterValues = this.filterModel.get("values") || [];
-        let newFilterValues;
+        const wasSelected = oldFilterValues.includes(selectedValue);
+        const newFilterValues = wasSelected
+          ? oldFilterValues.filter((value) => value !== selectedValue)
+          : [...oldFilterValues, selectedValue];
+        this.model.set("filterActive", !wasSelected);
 
-        if (oldFilterValues.includes(selectedValue)) {
-          newFilterValues = oldFilterValues.filter((v) => v !== selectedValue);
-          this.model.set("filterActive", false);
-        } else {
-          newFilterValues = [...oldFilterValues, selectedValue];
-          this.model.set("filterActive", true);
-        }
-        this.filterModel.set("values", newFilterValues);
+        // Hide before clearing because an empty filter matches every value.
         if (!newFilterValues.length) {
           this.layer.setVisibility(false);
         }
+        this.filterModel.set("values", newFilterValues);
         this.showFilterStatus();
       },
     },
