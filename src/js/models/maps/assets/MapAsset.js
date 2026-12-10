@@ -652,6 +652,18 @@ define([
       },
 
       /**
+       * Gets the credit that the map library's data provider gives for this
+       * asset, e.g. an imagery service's attribution. Used when the asset has
+       * no `attribution` of its own.
+       * @returns {string} The credit, which may contain HTML, or an empty
+       * string if there is none.
+       * @since 0.0.0
+       */
+      getProviderCredit() {
+        return this.get("cesiumModel")?.imageryProvider?.credit?.html || "";
+      },
+
+      /**
        * Given a feature object from a Feature model, checks if it is part of the
        * selectedFeatures collection. See featureObject property from
        * {@link Feature#defaults}. For vector and 3d tile models only.

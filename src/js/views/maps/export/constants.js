@@ -10,7 +10,7 @@
 define([], () => {
   /** Times the on-screen drawing buffer. */
   const EXPORT_RESOLUTION_MULTIPLIER = 2;
-  /** Maximum pixels in the Cesium canvas or the output. */
+  /** Maximum pixels in the map canvas or the output. */
   const EXPORT_MAX_PIXELS = 64e6;
   /** Narrowest frame (CSS px) that can be exported. */
   const EXPORT_MIN_FRAME_PX = 320;

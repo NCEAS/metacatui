@@ -7,6 +7,7 @@ define([
   "views/maps/export/MapExportController",
   "views/maps/export/canvas/MapExporter",
   "models/maps/Map",
+  "/test/js/specs/unit/views/maps/export/surface/FakeExportSurface.js",
 ], (
   ToolbarView,
   ExportPanelView,
@@ -14,40 +15,12 @@ define([
   MapExportController,
   MapExporter,
   Map,
+  makeFakeExportSurface,
 ) => {
   const { expect } = chai;
 
-  const makeWidget = (width = 1000, height = 600) => {
-    const el = document.createElement("div");
-    const canvas = {
-      clientWidth: width,
-      clientHeight: height,
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        right: width,
-        bottom: height,
-        width,
-        height,
-      }),
-    };
-    return {
-      el,
-      scene: {
-        canvas,
-        postRender: { addEventListener: () => () => {} },
-        renderError: { addEventListener: () => () => {} },
-        requestRender: sinon.spy(),
-      },
-      enterTopDownMode: sinon.spy(),
-      exitTopDownMode: sinon.spy(),
-      setCameraInputsEnabled: sinon.spy(),
-      guardRenderLoop: () => () => {},
-      getPixelRatio: () => 1,
-      getRenderLimits: () => ({}),
-      getExportViewInfo: () => ({ metersPerPixel: 10, northRotation: 0 }),
-    };
-  };
+  const makeSurface = (width, height) =>
+    makeFakeExportSurface({ width, height });
 
   const pressEscape = () => {
     document.dispatchEvent(
@@ -248,7 +221,7 @@ define([
     });
 
     describe("MapExportController", () => {
-      let widget;
+      let surface;
       let rootEl;
       let exporter;
       let download;
@@ -258,7 +231,7 @@ define([
         controller = new MapExportController({
           model,
           toolbar,
-          widget,
+          surface,
           rootEl,
           exporter,
           downloadBlob: download,
@@ -268,10 +241,10 @@ define([
       };
 
       beforeEach(() => {
-        widget = makeWidget();
+        surface = makeSurface();
         rootEl = document.createElement("div");
         document.body.appendChild(rootEl);
-        document.body.appendChild(widget.el);
+        document.body.appendChild(surface.el);
         exporter = {
           exportMap: sinon
             .stub()
@@ -287,23 +260,74 @@ define([
       afterEach(() => {
         controller.onClose();
         rootEl.remove();
-        widget.el.remove();
+        surface.el.remove();
       });
 
       it("is idle until the export section is pinned", () => {
         expect(controller.isActive()).to.be.false;
-        expect(widget.enterTopDownMode.callCount).to.equal(0);
+        expect(surface.enterTopDown.callCount).to.equal(0);
       });
 
       it("enters export mode when the section is pinned", () => {
         toolbar.pinSection("export");
         expect(controller.state).to.equal("active");
         expect(rootEl.classList.contains("map-view--export-mode")).to.be.true;
-        expect(widget.enterTopDownMode.callCount).to.equal(1);
-        expect(widget.el.querySelector(".map-export-overlay")).to.not.equal(
+        expect(surface.enterTopDown.callCount).to.equal(1);
+        expect(surface.el.querySelector(".map-export-overlay")).to.not.equal(
           null,
         );
         expect(controller.getFrame().width).to.be.above(0);
+      });
+
+      it("rotates the heading with a drag only while in export mode", () => {
+        const drag = (button, ctrlKey = false) => {
+          const init = { pointerId: 1, button, ctrlKey, bubbles: true };
+          surface.inputEl.dispatchEvent(
+            new PointerEvent("pointerdown", { ...init, clientX: 100 }),
+          );
+          surface.inputEl.dispatchEvent(
+            new PointerEvent("pointermove", { ...init, clientX: 120 }),
+          );
+          surface.inputEl.dispatchEvent(new PointerEvent("pointerup", init));
+        };
+        drag(2);
+        expect(surface.rotateHeadingBy.callCount).to.equal(0);
+
+        toolbar.pinSection("export");
+        drag(2);
+        drag(0, true);
+        drag(0);
+        expect(surface.rotateHeadingBy.callCount).to.equal(2);
+        // Dragging right turns the map clockwise.
+        expect(surface.rotateHeadingBy.firstCall.args[0]).to.be.below(0);
+
+        pressEscape();
+        drag(2);
+        expect(surface.rotateHeadingBy.callCount).to.equal(2);
+      });
+
+      it("skips the top-down lock and rotation when the map has neither", () => {
+        surface.capabilities = { topDown: false, heading: false };
+        toolbar.pinSection("export");
+        expect(controller.state).to.equal("active");
+        expect(surface.enterTopDown.callCount).to.equal(0);
+        surface.inputEl.dispatchEvent(
+          new PointerEvent("pointerdown", { pointerId: 1, button: 2 }),
+        );
+        surface.inputEl.dispatchEvent(
+          new PointerEvent("pointermove", { pointerId: 1, clientX: 50 }),
+        );
+        expect(surface.rotateHeadingBy.callCount).to.equal(0);
+        pressEscape();
+        expect(surface.exitTopDown.callCount).to.equal(0);
+      });
+
+      it("refuses a surface that is missing part of the interface", () => {
+        const incomplete = makeSurface();
+        delete incomplete.captureFrame;
+        expect(() => makeController({ surface: incomplete })).to.throw(
+          "captureFrame",
+        );
       });
 
       it("disables feature interaction only while in export mode", () => {
@@ -319,8 +343,8 @@ define([
         pressEscape();
         expect(controller.state).to.equal("idle");
         expect(rootEl.classList.contains("map-view--export-mode")).to.be.false;
-        expect(widget.exitTopDownMode.callCount).to.equal(1);
-        expect(widget.el.querySelector(".map-export-overlay")).to.equal(null);
+        expect(surface.exitTopDown.callCount).to.equal(1);
+        expect(surface.el.querySelector(".map-export-overlay")).to.equal(null);
         expect(toolbar.getSectionByKey("export").pinned).to.be.false;
       });
 
@@ -340,11 +364,11 @@ define([
         toolbar.pinSection("export");
         expect(controller.state).to.equal("active");
         pressEscape();
-        expect(widget.exitTopDownMode.callCount).to.equal(2);
+        expect(surface.exitTopDown.callCount).to.equal(2);
       });
 
       it("does not save when the frame is too small", async () => {
-        widget = makeWidget(300, 200);
+        surface = makeSurface(300, 200);
         controller.onClose();
         makeController();
         toolbar.pinSection("export");
@@ -360,7 +384,8 @@ define([
         await controller.save();
         expect(exporter.exportMap.callCount).to.equal(1);
         const args = exporter.exportMap.firstCall.args[0];
-        expect(args.widget).to.equal(widget);
+        expect(args.surface).to.equal(surface);
+        expect(args.model).to.equal(model);
         expect(args.frame.width).to.be.above(0);
         expect(args.entries).to.be.an("array");
         expect(args.citations).to.be.an("array");
@@ -381,7 +406,7 @@ define([
         toolbar.pinSection("export");
         const saving = controller.save();
         expect(controller.state).to.equal("capturing");
-        expect(widget.setCameraInputsEnabled.calledWith(false)).to.be.true;
+        expect(surface.setCameraInputsEnabled.calledWith(false)).to.be.true;
         expect(toolbar.linksContainer.hasAttribute("inert")).to.be.true;
         expect(
           toolbar.getSectionByKey("layers").contentEl.hasAttribute("inert"),
@@ -390,7 +415,7 @@ define([
           toolbar.getSectionByKey("export").contentEl.hasAttribute("inert"),
         ).to.be.false;
         expect(
-          widget.el.querySelector(".map-export-overlay__mask").hidden,
+          surface.el.querySelector(".map-export-overlay__mask").hidden,
         ).to.be.false;
 
         finish({ blob: new Blob(["png"]), settled: true });
@@ -418,9 +443,9 @@ define([
         expect(download.callCount).to.equal(0);
         expect(toolbar.linksContainer.hasAttribute("inert")).to.be.false;
         expect(
-          widget.el.querySelector(".map-export-overlay__mask").hidden,
+          surface.el.querySelector(".map-export-overlay__mask").hidden,
         ).to.be.true;
-        expect(widget.setCameraInputsEnabled.calledWith(true)).to.be.true;
+        expect(surface.setCameraInputsEnabled.calledWith(true)).to.be.true;
       });
 
       it("cancels the capture with the mask's Cancel button, then Escape leaves export mode", async () => {
@@ -434,7 +459,7 @@ define([
         );
         toolbar.pinSection("export");
         const saving = controller.save();
-        widget.el
+        surface.el
           .querySelector(".map-export-overlay__mask [data-action='cancel']")
           .click();
         await saving;
@@ -495,7 +520,7 @@ define([
         );
         toolbar.pinSection("export");
         const saving = controller.save();
-        widget.scene.canvas.getBoundingClientRect = () => ({
+        surface.getViewportRect = () => ({
           left: 0,
           top: 0,
           right: 800,
@@ -518,7 +543,7 @@ define([
         toolbar.pinSection("export");
         // Resize without calling updateFrame, as if the debounced handler had not run yet.
         exporter.exportMap.callsFake(async () => {
-          widget.scene.canvas.getBoundingClientRect = () => ({
+          surface.getViewportRect = () => ({
             left: 0,
             top: 0,
             right: 800,
@@ -563,11 +588,11 @@ define([
         exporter.exportMap.callsFake(({ onStatus }) => {
           onStatus("loadingPreview");
           seen.push(
-            widget.el.querySelector(".map-export-overlay__mask").textContent,
+            surface.el.querySelector(".map-export-overlay__mask").textContent,
           );
           onStatus("loadingDetail");
           seen.push(
-            widget.el.querySelector(".map-export-overlay__mask").textContent,
+            surface.el.querySelector(".map-export-overlay__mask").textContent,
           );
           return new Promise((resolve) => {
             finish = resolve;
@@ -615,8 +640,8 @@ define([
 
     describe("ExportOverlayView", () => {
       it("positions the frame outline and the preview", () => {
-        const widget = makeWidget();
-        const overlay = new ExportOverlayView({ model, widget });
+        const surface = makeSurface();
+        const overlay = new ExportOverlayView({ model, surface });
         overlay.render();
         overlay.setFrame({ left: 20, top: 12, width: 500, height: 300 });
         const outline = overlay.el.querySelector(".map-export-overlay__frame");
@@ -627,7 +652,7 @@ define([
       });
 
       it("shows and hides the mask", () => {
-        const overlay = new ExportOverlayView({ model, widget: makeWidget() });
+        const overlay = new ExportOverlayView({ model, surface: makeSurface() });
         overlay.render();
         expect(overlay.maskEl.hidden).to.be.true;
         overlay.showMask("Working");
@@ -639,31 +664,31 @@ define([
       });
 
       it("returns focus to where it was before the mask", () => {
-        const widget = makeWidget();
-        document.body.appendChild(widget.el);
+        const surface = makeSurface();
+        document.body.appendChild(surface.el);
         const opener = document.createElement("button");
-        widget.el.appendChild(opener);
-        const overlay = new ExportOverlayView({ model, widget });
+        surface.el.appendChild(opener);
+        const overlay = new ExportOverlayView({ model, surface });
         overlay.render();
-        widget.el.appendChild(overlay.el);
+        surface.el.appendChild(overlay.el);
         opener.focus();
         overlay.showMask("Working");
         expect(document.activeElement).to.not.equal(opener);
         overlay.hideMask();
         expect(document.activeElement).to.equal(opener);
         overlay.onClose();
-        widget.el.remove();
+        surface.el.remove();
       });
 
       it("returns focus to a disabled element, or else to the fallback", () => {
-        const widget = makeWidget();
-        document.body.appendChild(widget.el);
+        const surface = makeSurface();
+        document.body.appendChild(surface.el);
         const opener = document.createElement("button");
         const fallback = document.createElement("button");
-        widget.el.append(opener, fallback);
-        const overlay = new ExportOverlayView({ model, widget });
+        surface.el.append(opener, fallback);
+        const overlay = new ExportOverlayView({ model, surface });
         overlay.render();
-        widget.el.appendChild(overlay.el);
+        surface.el.appendChild(overlay.el);
         opener.focus();
         overlay.showMask("Working", { returnFocusTo: opener });
         opener.disabled = true;
@@ -671,16 +696,13 @@ define([
         overlay.restoreFocus(fallback);
         expect(document.activeElement).to.equal(fallback);
         overlay.onClose();
-        widget.el.remove();
+        surface.el.remove();
       });
 
       it("reports a missing scale bar", () => {
-        const widget = makeWidget();
-        widget.getExportViewInfo = () => ({
-          metersPerPixel: null,
-          northRotation: 0,
-        });
-        const overlay = new ExportOverlayView({ model, widget });
+        const surface = makeSurface();
+        surface.getMetersPerPixel = () => null;
+        const overlay = new ExportOverlayView({ model, surface });
         overlay.render();
         const summary = sinon.spy();
         overlay.on("summary", summary);
@@ -693,18 +715,11 @@ define([
 
     describe("MapExporter", () => {
       it("reads the legend and citations again after the map has loaded", async () => {
-        const widget = makeWidget();
+        const surface = makeSurface();
         const order = [];
-        widget.whenSceneSettled = async () => {
+        const waitForSettled = async () => {
           order.push("settled");
           return { settled: true };
-        };
-        widget.setResolutionScale = sinon.spy();
-        widget.renderTo = (draw) => {
-          const source = document.createElement("canvas");
-          source.width = 2000;
-          source.height = 1200;
-          draw(source);
         };
         const getContent = () => {
           order.push("content");
@@ -712,7 +727,8 @@ define([
         };
 
         const result = await MapExporter.exportMap({
-          widget,
+          surface,
+          waitForSettled,
           frame: { left: 0, top: 0, width: 500, height: 300 },
           entries: [],
           citations: [],
@@ -726,18 +742,18 @@ define([
       });
 
       it("restores the render loop settings after a failed attempt", async () => {
-        const widget = makeWidget();
+        const surface = makeSurface();
         const restore = sinon.spy();
-        widget.guardRenderLoop = sinon.stub().returns(restore);
-        widget.whenSceneSettled = async () => {
+        surface.guardRenderLoop = sinon.stub().returns(restore);
+        const waitForSettled = async () => {
           throw new Error("render failed");
         };
-        widget.setResolutionScale = sinon.spy();
 
         let error = null;
         try {
           await MapExporter.exportMap({
-            widget,
+            surface,
+            waitForSettled,
             frame: { left: 0, top: 0, width: 500, height: 300 },
             entries: [],
             citations: [],
@@ -748,20 +764,13 @@ define([
         }
 
         expect(error.message).to.equal("render failed");
-        expect(widget.guardRenderLoop.callCount).to.equal(restore.callCount);
+        expect(surface.guardRenderLoop.callCount).to.equal(restore.callCount);
         expect(restore.callCount).to.be.above(0);
       });
 
       it("rejects promptly when aborted while the PNG is being encoded", async () => {
-        const widget = makeWidget();
-        widget.whenSceneSettled = async () => ({ settled: true });
-        widget.setResolutionScale = sinon.spy();
-        widget.renderTo = (draw) => {
-          const source = document.createElement("canvas");
-          source.width = 2000;
-          source.height = 1200;
-          draw(source);
-        };
+        const surface = makeSurface();
+        const waitForSettled = async () => ({ settled: true });
         let encoded;
         const toBlob = sinon
           .stub(HTMLCanvasElement.prototype, "toBlob")
@@ -771,7 +780,8 @@ define([
         try {
           const controller = new AbortController();
           const exporting = MapExporter.exportMap({
-            widget,
+            surface,
+            waitForSettled,
             frame: { left: 0, top: 0, width: 500, height: 300 },
             entries: [],
             citations: [],

@@ -5,7 +5,14 @@ define([
   "views/maps/CesiumWidgetView",
   "views/maps/legend/LegendContainerView",
   "views/maps/MapStatusBarView",
-], (Backbone, CesiumWidgetView, LegendContainerView, MapStatusBarView) => {
+  "views/maps/export/surface/CesiumExportSurface",
+], (
+  Backbone,
+  CesiumWidgetView,
+  LegendContainerView,
+  MapStatusBarView,
+  CesiumExportSurface,
+) => {
   /**
    * @class MapWidgetContainerView
    * @classdesc A container for CesiumWidgetView and other map overlays, e.g. lat/lng, legends, etc.
@@ -107,6 +114,19 @@ define([
           "change:interactions",
           this.renderStatusBar,
         );
+      },
+
+      /**
+       * Gets the map, wrapped in the interface that the map export tool uses.
+       * When the map widget is replaced by another, return that widget's
+       * adapter here; see {@link ExportSurface}.
+       * @returns {ExportSurface|null} The map, or null if it has not been
+       * rendered.
+       * @since 0.0.0
+       */
+      getExportSurface() {
+        if (!this.mapWidget?.scene) return null;
+        return new CesiumExportSurface(this.mapWidget);
       },
 
       /** Call the onClose method of each subview. */

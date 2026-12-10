@@ -26,8 +26,7 @@ define(["common/HtmlUtilities", "models/maps/export/exportLayers"], (
   function getAttributionText(layer) {
     const attribution = htmlToText(layer.get("attribution"));
     if (attribution) return attribution;
-    const credit = layer.get("cesiumModel")?.imageryProvider?.credit;
-    return htmlToText(credit?.html);
+    return htmlToText(layer.getProviderCredit?.());
   }
 
   /**

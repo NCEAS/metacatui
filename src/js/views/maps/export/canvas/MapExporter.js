@@ -1,8 +1,8 @@
 "use strict";
 
 /**
- * Captures the map as a PNG: renders the Cesium scene at a higher resolution,
- * crops it to the export frame, and draws the legend, scale bar, north arrow
+ * Captures the map as a PNG: renders the map at a higher resolution, crops it
+ * to the export frame, and draws the legend, scale bar, north arrow
  * and the white bands below the frame.
  * @module MapExporter
  * @classcategory Views/Maps/Export/Canvas
@@ -17,6 +17,7 @@ define([
   "views/maps/export/canvas/layout/PlacementLayout",
   "views/maps/export/canvas/painters/FramePainter",
   "views/maps/export/canvas/painters/CitationsPainter",
+  "views/maps/export/waitForSettled",
 ], (
   CanvasTextUtilities,
   constants,
@@ -26,6 +27,7 @@ define([
   PlacementLayout,
   FramePainter,
   CitationsPainter,
+  waitForSettled,
 ) => {
   const {
     FONT_FAMILY,
@@ -96,13 +98,11 @@ define([
    * @returns {Promise<object>} The blob and image details.
    */
   async function captureOnce(options, multiplier, measure, logo, onScale) {
-    const { widget, frame, signal, onStatus } = options;
-    const container = {
-      width: widget.scene.canvas.clientWidth,
-      height: widget.scene.canvas.clientHeight,
-    };
-    const baseRatio = widget.getPixelRatio();
-    const limits = widget.getRenderLimits();
+    const { surface, model, frame, signal, onStatus } = options;
+    const wait = () => options.waitForSettled(surface, model, { signal });
+    const container = surface.getViewportSize();
+    const baseRatio = surface.getPixelRatio();
+    const limits = surface.getRenderLimits();
 
     // Imagery credits and palette ranges can arrive while layers load, so the
     // content is read again after each wait.
@@ -129,16 +129,14 @@ define([
 
     // The preview's own tiles load first, at the resolution already on screen.
     onStatus("loadingPreview");
-    await widget.whenSceneSettled({ signal });
+    await wait();
     if (signal?.aborted) throw abortError();
 
     let scale = chooseScale(computeLayout());
     onScale(scale);
-    widget.setResolutionScale(scale);
+    surface.setResolutionScale(scale);
     onStatus("loadingDetail");
-    const { settled, failedLayers = 0 } = await widget.whenSceneSettled({
-      signal,
-    });
+    const { settled, failedLayers = 0 } = await wait();
     if (signal?.aborted) throw abortError();
     onStatus("rendering");
 
@@ -149,20 +147,22 @@ define([
     if (finalScale < scale) {
       scale = finalScale;
       onScale(scale);
-      widget.setResolutionScale(scale);
+      surface.setResolutionScale(scale);
     }
 
-    const viewInfo = widget.getExportViewInfo(frame);
     const { scaleBar, northArrow } = PlacementLayout.placeForView({
       frame,
       layout,
-      metersPerPixel: viewInfo.metersPerPixel,
+      metersPerPixel: surface.getMetersPerPixel(
+        PlacementLayout.scaleAnchor(frame),
+      ),
       measure,
     });
+    const northRotation = -surface.getHeading();
 
     const out = document.createElement("canvas");
     let drawn = false;
-    widget.renderTo((source) => {
+    surface.captureFrame((source) => {
       if (!source.width || !source.height) return;
       const crop = FrameLayout.computeCrop({
         frame,
@@ -183,7 +183,7 @@ define([
         layout,
         scaleBar,
         northArrow,
-        northRotation: viewInfo.northRotation,
+        northRotation,
       });
       CitationsPainter.paintLegendBand(ctx, layout.overflowBand, frame.width);
       CitationsPainter.paintCitations(ctx, layout.citationsBand, frame.width);
@@ -210,12 +210,14 @@ define([
    * Exports the map as a PNG. The scene is rendered at up to
    * `EXPORT_RESOLUTION_MULTIPLIER` times its on-screen resolution, less if
    * the GPU or memory limits require. If rendering fails, it is retried at a
-   * lower resolution. The widget's resolution and render loop settings are
+   * lower resolution. The map's resolution and render loop settings are
    * always restored.
    * @param {object} options Options.
-   * @param {CesiumWidgetView} options.widget The map widget.
+   * @param {ExportSurface} options.surface The map.
+   * @param {Map} [options.model] The map model, whose layers are checked
+   * while waiting for the map to load.
    * @param {object} options.frame The frame (`left`, `top`, `width` and
-   * `height`), in CSS pixels relative to the widget's top left.
+   * `height`), in CSS pixels relative to the map's top left.
    * @param {LegendEntry[]} options.entries The legend entries.
    * @param {string[]} options.citations The citations, one string each.
    * @param {string} [options.attribution] The text below the citations.
@@ -228,12 +230,14 @@ define([
    * @param {AbortSignal} [options.signal] Aborts the export.
    * @param {function(string): void} [options.onStatus] Called with
    * "loadingPreview", "loadingDetail" and "rendering".
+   * @param {Function} [options.waitForSettled] Replaces
+   * {@link module:waitForSettled}, for testing.
    * @returns {Promise<ExportResult>} The image. Rejects with an AbortError if
    * aborted.
    */
   async function exportMap(options) {
-    const opts = { onStatus: () => {}, ...options };
-    const { widget } = opts;
+    const opts = { onStatus: () => {}, waitForSettled, ...options };
+    const { surface } = opts;
     const desired = EXPORT_RESOLUTION_MULTIPLIER;
 
     const measure = CanvasTextUtilities.createMeasurer(
@@ -247,7 +251,7 @@ define([
     let lastError = null;
     for (let attempt = 0; attempt <= EXPORT_MAX_RETRIES; attempt += 1) {
       let scale = multiplier;
-      const restoreRenderLoop = widget.guardRenderLoop();
+      const restoreRenderLoop = surface.guardRenderLoop();
       try {
         // eslint-disable-next-line no-await-in-loop
         const result = await captureOnce(opts, multiplier, measure, logo, (s) => {
@@ -259,7 +263,7 @@ define([
         lastError = error;
         multiplier = scale * EXPORT_RETRY_FACTOR;
       } finally {
-        widget.setResolutionScale(1);
+        surface.setResolutionScale(1);
         restoreRenderLoop();
       }
     }

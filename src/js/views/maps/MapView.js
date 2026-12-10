@@ -252,13 +252,9 @@ define([
       renderExportController() {
         this.exportController?.onClose();
         this.exportController = null;
-        const widget = this.mapWidgetContainer?.mapWidget;
+        const surface = this.mapWidgetContainer?.getExportSurface?.();
         const exportSection = this.toolbar?.getSectionByKey("export");
-        if (
-          !this.model.get("showExportMap") ||
-          !exportSection ||
-          !widget?.scene
-        ) {
+        if (!this.model.get("showExportMap") || !exportSection || !surface) {
           // Without a controller, pinning the section would trap the toolbar.
           if (exportSection) exportSection.linkEl.hidden = true;
           return null;
@@ -267,7 +263,7 @@ define([
         this.exportController = new MapExportController({
           model: this.model,
           toolbar: this.toolbar,
-          widget,
+          surface,
           rootEl: this.el,
           portalModel: this.portalModel,
         });

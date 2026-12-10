@@ -9,6 +9,7 @@ define([
 
   const makeLayer = (attributes) => ({
     get: (key) => attributes[key],
+    getProviderCredit: () => attributes.providerCredit || "",
     isVisible: () =>
       attributes.temporarilyHidden !== true &&
       Boolean(attributes.visible) &&
@@ -92,7 +93,7 @@ define([
           makeLayer({
             visible: true,
             label: "A",
-            cesiumModel: { imageryProvider: { credit: { html: "Credit" } } },
+            providerCredit: "<b>Credit</b>",
           }),
         ]);
         expect(getCitations(map)[0].text).to.equal("Credit");

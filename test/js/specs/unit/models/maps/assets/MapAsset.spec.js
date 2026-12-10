@@ -270,4 +270,19 @@ define([
       expect(reloaded.toConfig()).to.deep.equal(savedConfig);
     });
   });
+
+  describe("MapAsset getProviderCredit", () => {
+    it("returns the imagery provider's credit, or an empty string", () => {
+      const credited = new MapAsset({
+        cesiumModel: { imageryProvider: { credit: { html: "<b>Credit</b>" } } },
+      });
+      expect(credited.getProviderCredit()).to.equal("<b>Credit</b>");
+      expect(new MapAsset({}).getProviderCredit()).to.equal("");
+      expect(
+        new MapAsset({
+          cesiumModel: { imageryProvider: {} },
+        }).getProviderCredit(),
+      ).to.equal("");
+    });
+  });
 });

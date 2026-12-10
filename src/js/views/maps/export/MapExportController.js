@@ -7,7 +7,18 @@ define([
   "views/maps/export/canvas/layout/FrameLayout",
   "views/maps/export/canvas/MapExporter",
   "views/maps/export/ExportOverlayView",
-], (_, Backbone, constants, FrameLayout, MapExporter, ExportOverlayView) => {
+  "views/maps/export/HeadingDrag",
+  "views/maps/export/surface/ExportSurface",
+], (
+  _,
+  Backbone,
+  constants,
+  FrameLayout,
+  MapExporter,
+  ExportOverlayView,
+  HeadingDrag,
+  ExportSurface,
+) => {
   const EXPORT_MODE_CLASS = "map-view--export-mode";
   const SECTION_KEY = "export";
 
@@ -118,7 +129,8 @@ define([
      * @param {Map} options.model The Map model.
      * @param {ToolbarView} options.toolbar The rendered toolbar, which must
      * have an export section.
-     * @param {CesiumWidgetView} options.widget The map widget.
+     * @param {ExportSurface} options.surface The map, through the export
+     * interface (see {@link MapWidgetContainerView#getExportSurface}).
      * @param {HTMLElement} options.rootEl The map view's element, which gets
      * the export mode class.
      * @param {Portal} [options.portalModel] The portal that contains the map,
@@ -130,7 +142,7 @@ define([
     constructor(options) {
       this.model = options.model;
       this.toolbar = options.toolbar;
-      this.widget = options.widget;
+      this.surface = ExportSurface.assertSurface(options.surface);
       this.rootEl = options.rootEl;
       this.portalModel = options.portalModel;
       this.exporter = options.exporter || MapExporter;
@@ -139,6 +151,7 @@ define([
       this.overlay = null;
       this.frame = null;
       this.abortController = null;
+      this.removeHeadingDrag = null;
 
       this.panel = this.toolbar.getSectionByKey(SECTION_KEY)?.sectionView;
 
@@ -170,20 +183,26 @@ define([
      * Put the map in export mode.
      */
     enter() {
-      if (this.state !== "idle" || !this.widget?.scene) return;
+      const { surface } = this;
+      if (this.state !== "idle" || surface.isClosed()) return;
       this.state = "active";
       this.rootEl.classList.add(EXPORT_MODE_CLASS);
       this.interactions = this.model.get("interactions");
       this.interactions?.disableFeatureInteraction();
-      this.widget.enterTopDownMode();
+      if (surface.capabilities.topDown) surface.enterTopDown();
+      if (surface.capabilities.heading) {
+        this.removeHeadingDrag = HeadingDrag.bindHeadingDrag(surface, {
+          isEnabled: () => this.state === "active",
+        });
+      }
 
       this.overlay = new ExportOverlayView({
         model: this.model,
-        widget: this.widget,
+        surface,
         portalModel: this.portalModel,
       });
       this.overlay.render();
-      this.widget.el.appendChild(this.overlay.el);
+      surface.el.appendChild(this.overlay.el);
       this.listenTo(this.overlay, "summary", () => this.updatePanel());
       this.listenTo(this.overlay, "cancel", this.cancel);
 
@@ -191,7 +210,7 @@ define([
       window.addEventListener("resize", this.handleResize);
       if (typeof ResizeObserver === "function") {
         this.resizeObserver = new ResizeObserver(() => this.handleResize());
-        this.resizeObserver.observe(this.widget.el);
+        this.resizeObserver.observe(surface.el);
         if (this.toolbar.contentContainer) {
           this.resizeObserver.observe(this.toolbar.contentContainer);
         }
@@ -225,14 +244,16 @@ define([
         this.overlay = null;
       }
       this.setInert(false);
-      this.widget.setCameraInputsEnabled(true);
-      this.widget.exitTopDownMode();
+      this.removeHeadingDrag?.();
+      this.removeHeadingDrag = null;
+      this.surface.setCameraInputsEnabled(true);
+      if (this.surface.capabilities.topDown) this.surface.exitTopDown();
       this.rootEl.classList.remove(EXPORT_MODE_CLASS);
       this.interactions?.enableFeatureInteraction();
       this.interactions = null;
       this.panel?.setStatus("");
       this.toolbar.releaseSection(SECTION_KEY);
-      this.widget.scene?.requestRender();
+      this.surface.requestRender();
     }
 
     /**
@@ -253,7 +274,7 @@ define([
      * The frame, in CSS pixels relative to the map's top left corner.
      */
     getFrame() {
-      const canvasRect = this.widget.scene.canvas.getBoundingClientRect();
+      const canvasRect = this.surface.getViewportRect();
       const sidebar = this.toolbar.contentContainer;
       const sidebarRect = sidebar?.offsetParent
         ? sidebar.getBoundingClientRect()
@@ -287,16 +308,16 @@ define([
     updatePanel() {
       if (!this.panel || !this.overlay || !this.frame) return;
       if (this.state === "capturing") return;
-      const { canvas } = this.widget.scene;
+      const { surface } = this;
       const summary = this.overlay.summary || {};
       const tooSmall = isTooSmall(this.frame);
       const resolution = FrameLayout.computeResolutionScale({
         desired: constants.EXPORT_RESOLUTION_MULTIPLIER,
-        baseRatio: this.widget.getPixelRatio(),
-        container: { width: canvas.clientWidth, height: canvas.clientHeight },
+        baseRatio: surface.getPixelRatio(),
+        container: surface.getViewportSize(),
         frame: this.frame,
         extraHeight: summary.extraHeight || 0,
-        limits: this.widget.getRenderLimits(),
+        limits: surface.getRenderLimits(),
       });
 
       const notices = [];
@@ -353,14 +374,15 @@ define([
       panel?.setSaveEnabled(false);
       panel?.setStatus(MESSAGES.loadingPreview);
       overlay.showMask(MESSAGES.loadingPreview, { returnFocusTo: focusBefore });
-      this.widget.setCameraInputsEnabled(false);
+      this.surface.setCameraInputsEnabled(false);
       this.setInert(true);
 
       let result = null;
       try {
         const content = overlay.getContent();
         result = await this.exporter.exportMap({
-          widget: this.widget,
+          surface: this.surface,
+          model: this.model,
           frame,
           entries: content.entries,
           citations: content.citations,
@@ -401,7 +423,7 @@ define([
       this.abortController = null;
       this.state = "active";
       overlay.hideMask({ restoreFocus: false });
-      this.widget.setCameraInputsEnabled(true);
+      this.surface.setCameraInputsEnabled(true);
       this.setInert(false);
       overlay.start();
       // The frame may have changed while the image was being created.

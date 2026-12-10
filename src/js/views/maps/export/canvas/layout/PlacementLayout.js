@@ -142,5 +142,20 @@ define(["views/maps/export/constants", "models/maps/export/scaleBar"], (
     });
   }
 
-  return { placeControls, placeForView };
+  /**
+   * The point where the scale is measured: three quarters across the bottom
+   * of the frame, near where the scale bar is drawn. The scale changes across
+   * the frame, so it is measured close to the bar.
+   * @param {{left: number, top: number, width: number, height: number}} frame
+   * The frame, relative to the map.
+   * @returns {{x: number, y: number}} The point, relative to the map.
+   */
+  function scaleAnchor(frame) {
+    return {
+      x: frame.left + frame.width * 0.75,
+      y: frame.top + frame.height - 1,
+    };
+  }
+
+  return { placeControls, placeForView, scaleAnchor };
 });

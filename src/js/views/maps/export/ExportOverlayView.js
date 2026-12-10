@@ -73,10 +73,10 @@ define([
       model: null,
 
       /**
-       * The map widget.
-       * @type {CesiumWidgetView}
+       * The map, through the export interface.
+       * @type {ExportSurface}
        */
-      widget: null,
+      surface: null,
 
       /** @inheritdoc */
       events: {
@@ -86,13 +86,13 @@ define([
       /**
        * @param {object} options Options.
        * @param {Map} options.model The Map model.
-       * @param {CesiumWidgetView} options.widget The map widget.
+       * @param {ExportSurface} options.surface The map.
        * @param {Portal} [options.portalModel] The portal that contains the
        * map, which provides the logo and name.
        */
       initialize(options) {
         this.model = options.model;
-        this.widget = options.widget;
+        this.surface = options.surface;
         this.portalModel = options.portalModel;
         this.attribution = this.buildAttribution();
         this.frame = null;
@@ -177,9 +177,7 @@ define([
        */
       start() {
         this.stop();
-        this.removeRenderListener = this.widget.scene.postRender.addEventListener(
-          this.onPostRender,
-        );
+        this.removeRenderListener = this.surface.onRender(this.onPostRender);
         // Layer changes update the preview immediately instead of waiting for
         // the next rendered frame.
         const layers = this.model.get("allLayers");
@@ -191,7 +189,7 @@ define([
           );
         }
         this.refreshContent();
-        this.widget.scene.requestRender();
+        this.surface.requestRender();
       },
 
       /**
@@ -290,25 +288,26 @@ define([
        * Redraw the preview of the legend, scale bar and north arrow.
        */
       redraw() {
-        if (!this.frame || !this.layout || !this.widget?.scene) return;
+        if (!this.frame || !this.layout || this.surface.isClosed()) return;
         const ratio = window.devicePixelRatio || 1;
         const ctx = this.canvas.getContext("2d");
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
-        const info = this.widget.getExportViewInfo(this.frame);
         const { scaleBar, northArrow } = PlacementLayout.placeForView({
           frame: this.frame,
           layout: this.layout,
-          metersPerPixel: info.metersPerPixel,
+          metersPerPixel: this.surface.getMetersPerPixel(
+            PlacementLayout.scaleAnchor(this.frame),
+          ),
           measure: this.measure,
         });
         FramePainter.paintFrame(ctx, {
           layout: this.layout,
           scaleBar,
           northArrow,
-          northRotation: info.northRotation,
+          northRotation: -this.surface.getHeading(),
         });
         this.updateSummary({ scaleBarShown: Boolean(scaleBar) });
       },
