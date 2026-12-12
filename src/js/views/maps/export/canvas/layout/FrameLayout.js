@@ -48,10 +48,8 @@ define(["views/maps/export/constants"], (constants) => {
    * container, in CSS pixels. The whole widget is rendered, not just the frame.
    * @param {{width: number, height: number}} options.frame The frame.
    * @param {number} [options.extraHeight] Height of the bands below the frame.
-   * @param {object} [options.limits] The GPU limits.
-   * @param {number} [options.limits.maxViewportWidth] Max viewport width.
-   * @param {number} [options.limits.maxViewportHeight] Max viewport height.
-   * @param {number} [options.limits.maxRenderbufferSize] Max renderbuffer size.
+   * @param {RenderLimits} [options.limits] The GPU limits, where known (see
+   * {@link ExportSurface}).
    * @param {number} [options.maxPixels] The most pixels allowed in either the
    * buffer or the output.
    * @returns {{scale: number, reduced: boolean, outputWidth: number,
@@ -79,7 +77,10 @@ define(["views/maps/export/constants"], (constants) => {
 
     let scale = desired;
     scale = Math.min(scale, maxDim / Math.max(bufferW, bufferH, 1));
-    scale = Math.min(scale, Math.sqrt(maxPixels / Math.max(bufferW * bufferH, 1)));
+    scale = Math.min(
+      scale,
+      Math.sqrt(maxPixels / Math.max(bufferW * bufferH, 1)),
+    );
     scale = Math.min(scale, Math.sqrt(maxPixels / Math.max(outW * outH, 1)));
     // Keep a tidy value so that pixel sizes stay stable between calls.
     scale = Math.floor(scale * 100) / 100;

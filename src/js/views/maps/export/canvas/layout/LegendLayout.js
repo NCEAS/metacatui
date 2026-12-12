@@ -8,10 +8,10 @@
  * @classcategory Views/Maps/Export/Canvas/Layout
  * @since 0.0.0
  */
-define([
-  "common/CanvasTextUtilities",
-  "views/maps/export/constants",
-], (CanvasTextUtilities, constants) => {
+define(["common/CanvasTextUtilities", "views/maps/export/constants"], (
+  CanvasTextUtilities,
+  constants,
+) => {
   const { wrapText, fitText } = CanvasTextUtilities;
   const { STYLE, LEGEND_MIN_FONT_PX } = constants;
 
@@ -210,16 +210,14 @@ define([
           blocks.reduce((sum, b) => sum + b.height, 0) +
           spacing.entryGap * (blocks.length - 1);
         const maxColumns = Math.max(
-          Math.floor((innerWidth + spacing.columnGap) / (widest + spacing.columnGap)),
+          Math.floor(
+            (innerWidth + spacing.columnGap) / (widest + spacing.columnGap),
+          ),
           1,
         );
         let limit = Math.max(tallest, total / maxColumns + tallest / 2);
         packed = packBlocks(blocks, innerWidth, limit, spacing);
-        for (
-          let n = 0;
-          n < 200 && packed.used < blocks.length;
-          n += 1
-        ) {
+        for (let n = 0; n < 200 && packed.used < blocks.length; n += 1) {
           limit *= 1.1;
           packed = packBlocks(blocks, innerWidth, limit, spacing);
         }

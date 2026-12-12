@@ -419,7 +419,10 @@ define([
       }
 
       // The user may have left export mode while the image was being created.
-      if (this.state !== "capturing" || this.abortController !== abortController) {
+      if (
+        this.state !== "capturing" ||
+        this.abortController !== abortController
+      ) {
         return;
       }
       this.abortController = null;

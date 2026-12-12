@@ -6,10 +6,10 @@
  * @classcategory Views/Maps/Export/Canvas/Layout
  * @since 0.0.0
  */
-define([
-  "common/CanvasTextUtilities",
-  "views/maps/export/constants",
-], (CanvasTextUtilities, constants) => {
+define(["common/CanvasTextUtilities", "views/maps/export/constants"], (
+  CanvasTextUtilities,
+  constants,
+) => {
   const { wrapText } = CanvasTextUtilities;
   const { STYLE } = constants;
 

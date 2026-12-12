@@ -289,9 +289,7 @@ define([
           legendRight: frame.width - 16 - 16 - 120,
         });
         expect(scaleBar.arrangement).to.equal("stacked");
-        expect(northArrow.cy + northArrow.diameter / 2).to.be.below(
-          scaleBar.y,
-        );
+        expect(northArrow.cy + northArrow.diameter / 2).to.be.below(scaleBar.y);
         expect(northArrow.cx + northArrow.diameter / 2).to.equal(
           frame.width - 16,
         );

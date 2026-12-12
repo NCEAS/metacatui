@@ -80,6 +80,11 @@ define([
        * selected from the layer list to open their details, and the settings
        * buttons in the layer list are shown as disabled. Set while the map is
        * being exported.
+       * @property {boolean} featureInteractionDisabled - When true, features
+       * cannot be hovered, clicked or selected, and selected features are not
+       * highlighted. Set with {@link MapInteraction#disableFeatureInteraction}
+       * and {@link MapInteraction#enableFeatureInteraction} while the map is
+       * being exported.
        */
       defaults: function () {
         return {
@@ -95,6 +100,7 @@ define([
           previousAction: null,
           zoomTarget: null,
           layerDetailsDisabled: false,
+          featureInteractionDisabled: false,
         };
       },
 

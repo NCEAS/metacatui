@@ -1558,8 +1558,12 @@ define([
           const x = anchor ? anchor.x : width / 2;
           const y = anchor ? anchor.y : height - 1;
 
-          const left = camera.getPickRay(new Cesium.Cartesian2(x | 0, y));
-          const right = camera.getPickRay(new Cesium.Cartesian2((1 + x) | 0, y));
+          const left = camera.getPickRay(
+            new Cesium.Cartesian2(Math.trunc(x), y),
+          );
+          const right = camera.getPickRay(
+            new Cesium.Cartesian2(Math.trunc(1 + x), y),
+          );
 
           const leftPosition = globe.pick(left, scene);
           const rightPosition = globe.pick(right, scene);

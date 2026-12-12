@@ -106,9 +106,7 @@ define([
         const map = {
           getAllLayers: () => [],
           get: (key) =>
-            key === "terrains"
-              ? { first: () => first }
-              : undefined,
+            key === "terrains" ? { first: () => first } : undefined,
         };
         expect(getCitations(map)).to.deep.equal([
           { layers: ["Elevation"], text: "Terrain source" },

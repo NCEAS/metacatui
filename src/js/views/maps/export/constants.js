@@ -35,8 +35,7 @@ define([], () => {
   /** Gap (CSS px) between the sidebar/edges and the frame. */
   const EXPORT_FRAME_INSET = 12;
 
-  const FONT_FAMILY =
-    'Barlow, "Helvetica Neue", Helvetica, Arial, sans-serif';
+  const FONT_FAMILY = 'Barlow, "Helvetica Neue", Helvetica, Arial, sans-serif';
 
   const STYLE = {
     textColor: "#000000",

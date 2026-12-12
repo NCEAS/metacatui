@@ -28,7 +28,7 @@ Complete documentation for the option is in the [API docs `MapConfig` section]({
 
 ## Using the tool
 
-An **Export Map** link appears in the map toolbar, below **Download**. Selecting it opens an export panel and draws a dashed frame over the map. Only what is inside the frame is saved. The camera is locked to a top-down view, and users can pan, zoom and rotate the map. **Save PNG** downloads a file named `map-export-YYYYMMDD-HHMMSS.png`, rendered at up to twice the on-screen resolution. Pressing Escape or selecting **Cancel** leaves export mode.
+An **Export Map** link appears in the map toolbar, below **Download Partial Data**. Selecting it opens an export panel and draws a dashed frame over the map. Only what is inside the frame is saved. The camera is locked to a top-down view, and users can pan, zoom and rotate the map. **Save PNG** downloads a file named `map-export-YYYYMMDD-HHMMSS.png`, rendered at up to twice the on-screen resolution. Pressing Escape or selecting **Cancel** leaves export mode.
 
 ## Data citations
 
@@ -51,12 +51,19 @@ Set `attribution` on each layer to control the citation text:
 
 ## Attribution and logo
 
-Every export has an attribution line below the last citation, and a logo at the bottom right of the citations band. These are sourced dynamically from the repository and portal. They are not part of the map config. If the logo cannot be loaded, the export is still created without it.
+The citations band ends with an attribution line, below the last citation, and a logo at its bottom right. Both are sourced dynamically from the repository and portal, not from the map config:
+
+- The attribution names the repository (`repositoryName` in your configuration file) and, for a portal map, the portal and its URL. It is left out when `repositoryName` is not set.
+- The logo is the portal's logo. Maps outside a portal have no logo.
+
+The logo is drawn into the image, so it must be served with CORS headers (`Access-Control-Allow-Origin`) when it is on a different origin from MetacatUI. If the logo cannot be loaded, the export is still created without it.
 
 ## Troubleshooting
 
 - **No Export Map link:** check that `showExportMap`, `showToolbar` and `showLayerList` are all `true`.
 - **The scale bar is missing from the image:** the scale cannot be determined when the frame does not show the ground, for example when it shows space. Zoom in and try again.
 - **A warning says parts of the image may be missing:** the map was still loading data when the time limit was reached. The file is still downloaded. Wait for the layers to finish loading and save again.
+- **A warning says some layers could not be loaded:** a layer that is switched on, or the terrain, failed to load, so it is missing from the image, although it may still be listed in the legend or citations. Check the layer's error in the layer list, fix its configuration or source, and save again.
+- **The logo is missing from the image:** check that the portal has a logo, and that the logo's server sends CORS headers.
 - **The resolution is lower than expected:** the output is limited by the device's graphics memory. The export panel shows the size that will be produced.
 - **Credits from the on-screen map are missing:** credits shown only in the page (for example Google's) are not captured. Add an `attribution` to the layer instead.

@@ -150,9 +150,13 @@ define([
         const origin = `${window.location.origin}${MetacatUI.root}`;
         const portalName = this.portalModel?.get("name");
         const portalLabel = this.portalModel?.get("label");
-        if (!portalName) return `This map was generated in the ${repository}: ${origin}`;
-        const portalTerm = MetacatUI.appModel.get("portalTermPlural") || "portals";
-        const url = portalLabel ? `${origin}/${portalTerm}/${portalLabel}` : origin;
+        if (!portalName)
+          return `This map was generated in the ${repository}: ${origin}`;
+        const portalTerm =
+          MetacatUI.appModel.get("portalTermPlural") || "portals";
+        const url = portalLabel
+          ? `${origin}/${portalTerm}/${portalLabel}`
+          : origin;
         return `This map was generated in the ${repository}'s ${portalName}: ${url}`;
       },
 

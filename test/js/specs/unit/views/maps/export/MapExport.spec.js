@@ -79,8 +79,9 @@ define([
         const section = toolbar.getSectionByKey("export");
         expect(section).to.not.equal(undefined);
         expect(section.sectionView).to.be.instanceof(ExportPanelView);
-        expect(section.contentEl.classList.contains("toolbar__content--dock-bottom"))
-          .to.be.true;
+        expect(
+          section.contentEl.classList.contains("toolbar__content--dock-bottom"),
+        ).to.be.true;
       });
 
       it("has no export section when the tool is turned off", () => {
@@ -139,7 +140,8 @@ define([
         toolbar.pinSection("export");
         expect(linkEl.classList.contains("toolbar__link--disabled")).to.be.true;
         toolbar.releaseSection("export");
-        expect(linkEl.classList.contains("toolbar__link--disabled")).to.be.false;
+        expect(linkEl.classList.contains("toolbar__link--disabled")).to.be
+          .false;
       });
 
       it("ignores clicks on the pinned and disabled links", () => {
@@ -181,9 +183,11 @@ define([
         panel.on("cancel", cancel);
         panel.el.querySelector("[data-action='save']").click();
         expect(save.callCount).to.equal(1);
-        panel.el.querySelectorAll("[data-action='cancel']").forEach((button) => {
-          button.click();
-        });
+        panel.el
+          .querySelectorAll("[data-action='cancel']")
+          .forEach((button) => {
+            button.click();
+          });
         expect(cancel.callCount).to.equal(2);
       });
 
@@ -422,9 +426,8 @@ define([
         expect(
           toolbar.getSectionByKey("export").contentEl.hasAttribute("inert"),
         ).to.be.false;
-        expect(
-          surface.el.querySelector(".map-export-overlay__mask").hidden,
-        ).to.be.false;
+        expect(surface.el.querySelector(".map-export-overlay__mask").hidden).to
+          .be.false;
 
         finish({ blob: new Blob(["png"]), settled: true });
         await saving;
@@ -450,9 +453,8 @@ define([
         expect(controller.state).to.equal("active");
         expect(download.callCount).to.equal(0);
         expect(toolbar.linksContainer.hasAttribute("inert")).to.be.false;
-        expect(
-          surface.el.querySelector(".map-export-overlay__mask").hidden,
-        ).to.be.true;
+        expect(surface.el.querySelector(".map-export-overlay__mask").hidden).to
+          .be.true;
         expect(surface.setCameraInputsEnabled.calledWith(true)).to.be.true;
       });
 
@@ -632,7 +634,10 @@ define([
       });
 
       it("downloads the image but warns and stays in export mode when the map had not finished loading", async () => {
-        exporter.exportMap.resolves({ blob: new Blob(["png"]), settled: false });
+        exporter.exportMap.resolves({
+          blob: new Blob(["png"]),
+          settled: false,
+        });
         toolbar.pinSection("export");
         await controller.save();
         expect(download.callCount).to.equal(1);
@@ -660,7 +665,10 @@ define([
       });
 
       it("shows and hides the mask", () => {
-        const overlay = new ExportOverlayView({ model, surface: makeSurface() });
+        const overlay = new ExportOverlayView({
+          model,
+          surface: makeSurface(),
+        });
         overlay.render();
         expect(overlay.maskEl.hidden).to.be.true;
         overlay.showMask("Working");
@@ -744,7 +752,12 @@ define([
           getContent,
         });
 
-        expect(order).to.deep.equal(["settled", "content", "settled", "content"]);
+        expect(order).to.deep.equal([
+          "settled",
+          "content",
+          "settled",
+          "content",
+        ]);
         expect(result.blob).to.be.instanceof(Blob);
         expect(result.height).to.be.above(result.width * 0.6);
       });

@@ -175,7 +175,17 @@ define([
       const ctx = out.getContext("2d");
       ctx.fillStyle = EXPORT_BACKGROUND_COLOR;
       ctx.fillRect(0, 0, out.width, out.height);
-      ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
+      ctx.drawImage(
+        source,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        0,
+        0,
+        crop.sw,
+        crop.sh,
+      );
 
       ctx.save();
       ctx.scale(s, s);
@@ -245,7 +255,9 @@ define([
       FONT_FAMILY,
     );
     const logo =
-      opts.logo !== undefined ? opts.logo : await loadLogo(opts.signal, opts.portalModel);
+      opts.logo !== undefined
+        ? opts.logo
+        : await loadLogo(opts.signal, opts.portalModel);
 
     let multiplier = desired;
     let lastError = null;
@@ -254,9 +266,15 @@ define([
       const restoreRenderLoop = surface.guardRenderLoop();
       try {
         // eslint-disable-next-line no-await-in-loop
-        const result = await captureOnce(opts, multiplier, measure, logo, (s) => {
-          scale = s;
-        });
+        const result = await captureOnce(
+          opts,
+          multiplier,
+          measure,
+          logo,
+          (s) => {
+            scale = s;
+          },
+        );
         return { ...result, reducedResolution: result.scale < desired };
       } catch (error) {
         if (error?.name === "AbortError") throw error;

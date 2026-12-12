@@ -75,7 +75,8 @@ define(["views/maps/export/constants"], (constants) => {
           ctx.fillText(
             line,
             x + row.labelX,
-            rowY + textOffset(row.height, row.lines.length) +
+            rowY +
+              textOffset(row.height, row.lines.length) +
               i * block.lineHeight,
           );
         });
