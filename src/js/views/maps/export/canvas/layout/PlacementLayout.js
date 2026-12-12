@@ -8,9 +8,9 @@
  * @classcategory Views/Maps/Export/Canvas/Layout
  * @since 0.0.0
  */
-define(["views/maps/export/constants", "models/maps/export/scaleBar"], (
+define(["views/maps/export/constants", "common/ScaleBarUtilities"], (
   constants,
-  ScaleBar,
+  ScaleBarUtilities,
 ) => {
   const { STYLE } = constants;
 
@@ -131,7 +131,7 @@ define(["views/maps/export/constants", "models/maps/export/scaleBar"], (
   function placeForView({ frame, layout, metersPerPixel, measure }) {
     return placeControls({
       frame: { width: frame.width, height: frame.height },
-      choice: ScaleBar.chooseScaleBar(
+      choice: ScaleBarUtilities.chooseScaleBar(
         metersPerPixel,
         STYLE.scaleBar.maxBarWidth,
       ),

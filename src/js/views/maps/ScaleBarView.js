@@ -5,8 +5,8 @@ define([
   "underscore",
   "backbone",
   "text!templates/maps/scale-bar.html",
-  "models/maps/export/scaleBar",
-], ($, _, Backbone, Template, ScaleBar) => {
+  "common/ScaleBarUtilities",
+], ($, _, Backbone, Template, ScaleBarUtilities) => {
   /**
    * @class ScaleBarView
    * @classdesc The scale bar is a legend for a map that shows the current longitude,
@@ -85,7 +85,7 @@ define([
        * to one of the listed numbers in meters.
        * @type {number[]}
        */
-      distances: ScaleBar.DISTANCES,
+      distances: ScaleBarUtilities.DISTANCES,
 
       /**
        * The maximum width of the scale bar element, in pixels
@@ -301,7 +301,7 @@ define([
             if (distance !== undefined && distance !== null) {
               prettyValues = {
                 pixels: distance / onePixelInMeters,
-                label: ScaleBar.formatDistance(distance),
+                label: ScaleBarUtilities.formatDistance(distance),
               };
             }
           }

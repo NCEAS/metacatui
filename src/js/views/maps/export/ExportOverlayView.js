@@ -88,13 +88,16 @@ define([
        * @param {Map} options.model The Map model.
        * @param {ExportSurface} options.surface The map.
        * @param {Portal} [options.portalModel] The portal that contains the
-       * map, which provides the logo and name.
+       * map, which provides the logo.
+       * @param {string} [options.attribution] The line shown below the
+       * citations, naming where the map was made. Built by the
+       * {@link MapExportController}.
        */
       initialize(options) {
         this.model = options.model;
         this.surface = options.surface;
         this.portalModel = options.portalModel;
-        this.attribution = this.buildAttribution();
+        this.attribution = options.attribution || "";
         this.frame = null;
         this.layout = null;
         this.entries = [];
@@ -137,27 +140,6 @@ define([
         );
         this.loadLogo();
         return this;
-      },
-
-      /**
-       * @returns {string} The text shown below the citations, naming the
-       * repository and portal, or an empty string if there is no repository
-       * name.
-       */
-      buildAttribution() {
-        const repository = MetacatUI.appModel.get("repositoryName");
-        if (!repository) return "";
-        const origin = `${window.location.origin}${MetacatUI.root}`;
-        const portalName = this.portalModel?.get("name");
-        const portalLabel = this.portalModel?.get("label");
-        if (!portalName)
-          return `This map was generated in the ${repository}: ${origin}`;
-        const portalTerm =
-          MetacatUI.appModel.get("portalTermPlural") || "portals";
-        const url = portalLabel
-          ? `${origin}/${portalTerm}/${portalLabel}`
-          : origin;
-        return `This map was generated in the ${repository}'s ${portalName}: ${url}`;
       },
 
       /**

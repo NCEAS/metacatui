@@ -9,6 +9,7 @@ define([
   "views/maps/export/ExportOverlayView",
   "views/maps/export/HeadingDrag",
   "views/maps/export/surface/ExportSurface",
+  "models/maps/export/citations",
 ], (
   _,
   Backbone,
@@ -18,6 +19,7 @@ define([
   ExportOverlayView,
   HeadingDrag,
   ExportSurface,
+  getCitations,
 ) => {
   const EXPORT_MODE_CLASS = "map-view--export-mode";
   const SECTION_KEY = "export";
@@ -135,6 +137,14 @@ define([
      * the export mode class.
      * @param {Portal} [options.portalModel] The portal that contains the map,
      * which provides the logo and name shown on the export.
+     * @param {object} [options.repository] The repository the app belongs to,
+     * for the attribution line on the export. Without a `name` there is no
+     * attribution.
+     * @param {string} [options.repository.name] The repository's name.
+     * @param {string} [options.repository.url] The URL of the app, without a
+     * trailing slash.
+     * @param {string} [options.repository.portalTerm] The plural term used in
+     * portal URLs, e.g. "portals".
      * @param {object} [options.exporter] Replaces `MapExporter`, for testing.
      * @param {function(Blob, string): void} [options.downloadBlob] Replaces
      * the function that downloads the image, for testing.
@@ -145,6 +155,7 @@ define([
       this.surface = ExportSurface.assertSurface(options.surface);
       this.rootEl = options.rootEl;
       this.portalModel = options.portalModel;
+      this.repository = options.repository || {};
       this.exporter = options.exporter || MapExporter;
       this.downloadBlob = options.downloadBlob || downloadBlob;
       this.state = "idle";
@@ -201,6 +212,7 @@ define([
         model: this.model,
         surface,
         portalModel: this.portalModel,
+        attribution: this.getAttribution(),
       });
       this.overlay.render();
       surface.el.appendChild(this.overlay.el);
@@ -222,6 +234,23 @@ define([
       this.overlay.start();
       // The links stay fully visible while one of them has focus.
       this.panel?.focus?.();
+    }
+
+    /**
+     * @returns {string} The line below the citations that names the
+     * repository and, for a portal map, the portal and its URL. Empty when
+     * the repository has no name.
+     * @since 0.0.0
+     */
+    getAttribution() {
+      const { repository, portalModel } = this;
+      return getCitations.formatAttribution({
+        repositoryName: repository.name,
+        appUrl: repository.url,
+        portalTerm: repository.portalTerm,
+        portalName: portalModel?.get("name"),
+        portalLabel: portalModel?.get("label"),
+      });
     }
 
     /**

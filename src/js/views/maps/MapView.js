@@ -266,6 +266,11 @@ define([
           surface,
           rootEl: this.el,
           portalModel: this.portalModel,
+          repository: {
+            name: MetacatUI.appModel.get("repositoryName"),
+            url: `${window.location.origin}${MetacatUI.root}`,
+            portalTerm: MetacatUI.appModel.get("portalTermPlural"),
+          },
         });
         return this.exportController;
       },
