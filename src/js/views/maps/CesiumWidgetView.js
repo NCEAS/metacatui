@@ -687,6 +687,7 @@ define([
             moveEnd: [],
             moveStart: [],
             changed: [
+              "enforceOrientationLock",
               "updateCameraPosition",
               "updateScale",
               "updateViewExtent",
@@ -936,7 +937,10 @@ define([
           // If the target is a Bounding Sphere, use the camera's built-in
           // function
           if (target instanceof Cesium.BoundingSphere) {
-            view.camera.flyToBoundingSphere(target, options);
+            view.camera.flyToBoundingSphere(
+              target,
+              view.applyOrientationLockToOptions(options),
+            );
             return;
           }
 
@@ -1029,7 +1033,7 @@ define([
               target = Object.assign(target, options);
             }
             // Fly to the target
-            view.camera.flyTo(target);
+            view.camera.flyTo(view.applyOrientationLockToFlightTarget(target));
             view.resetZoomTarget();
           }
         } catch (e) {
@@ -1531,8 +1535,10 @@ define([
        * that is equivalent to 1 pixel on the screen at the center bottom point
        * of the current scene. Returns false if there was a problem getting the
        * measurement.
+       * @param {{x: number, y: number}} [anchor] A canvas position, in CSS
+       * pixels, to measure at instead of the bottom center.
        */
-      pixelToMeters() {
+      pixelToMeters(anchor) {
         try {
           const view = this;
           const scene = view.scene;
@@ -1549,13 +1555,11 @@ define([
           // cesium canvas.
           const width = scene.canvas.clientWidth;
           const height = scene.canvas.clientHeight;
+          const x = anchor ? anchor.x : width / 2;
+          const y = anchor ? anchor.y : height - 1;
 
-          const left = camera.getPickRay(
-            new Cesium.Cartesian2((width / 2) | 0, height - 1),
-          );
-          const right = camera.getPickRay(
-            new Cesium.Cartesian2((1 + width / 2) | 0, height - 1),
-          );
+          const left = camera.getPickRay(new Cesium.Cartesian2(x | 0, y));
+          const right = camera.getPickRay(new Cesium.Cartesian2((1 + x) | 0, y));
 
           const leftPosition = globe.pick(left, scene);
           const rightPosition = globe.pick(right, scene);
@@ -1927,9 +1931,163 @@ define([
         }
       },
 
+      /**
+       * Locks the camera's pitch, for views that must not be tilted, such as
+       * a map being exported. While locked, the user can still pan, zoom and
+       * turn the heading, but cannot tilt or look around, the pitch and roll
+       * are corrected if they drift, and flights (e.g. "Reset" or zooming to
+       * a layer) end at the locked pitch. Setting a lock flies the camera to
+       * the locked pitch, looking at whatever is at the center of the screen,
+       * at the same distance and heading. Pass null to remove the lock and
+       * restore the camera controls; the camera is not moved.
+       * @param {object|null} lock The lock, or null to remove it.
+       * @param {number} [lock.pitch] The pitch, in radians. Defaults to
+       * looking straight down. The roll is held at zero.
+       * @param {number} [lock.tolerance] How far, in radians, the pitch or
+       * roll may drift before it is corrected. Defaults to 0.
+       * @since 0.0.0
+       */
+      setOrientationLock(lock) {
+        if (!lock) {
+          if (!this.orientationLock) return;
+          this.orientationLock = null;
+          this.orientationTransition = false;
+          const saved = this.orientationSaved;
+          this.orientationSaved = null;
+          if (saved && this.scene && !this.scene.isDestroyed()) {
+            const controller = this.scene.screenSpaceCameraController;
+            controller.enableTilt = saved.enableTilt;
+            controller.enableLook = saved.enableLook;
+          }
+          return;
+        }
+        if (!this.orientationLock) {
+          const controller = this.scene.screenSpaceCameraController;
+          this.orientationSaved = {
+            enableTilt: controller.enableTilt,
+            enableLook: controller.enableLook,
+          };
+          controller.enableTilt = false;
+          controller.enableLook = false;
+        }
+        this.orientationLock = {
+          pitch: lock.pitch ?? -Cesium.Math.PI_OVER_TWO,
+          tolerance: lock.tolerance ?? 0,
+        };
+        this.flyToLockedOrientation();
+      },
+
+      /**
+       * Moves the camera so that it looks at whatever is at the center of the
+       * screen at the locked pitch, at the same distance and heading. Does
+       * nothing outside 3D mode.
+       * @since 0.0.0
+       */
+      flyToLockedOrientation() {
+        const { scene, camera } = this;
+        const lock = this.orientationLock;
+        if (!lock || scene.mode !== Cesium.SceneMode.SCENE3D) return;
+        const { heading } = camera;
+        const { pitch } = lock;
+        const done = () => {
+          this.orientationTransition = false;
+          this.enforceOrientationLock();
+        };
+        this.orientationTransition = true;
+        const options = { duration: 0.6, complete: done, cancel: done };
+        const center = camera.pickEllipsoid(
+          new Cesium.Cartesian2(
+            scene.canvas.clientWidth / 2,
+            scene.canvas.clientHeight / 2,
+          ),
+          scene.globe.ellipsoid,
+        );
+        if (center) {
+          const range = Cesium.Cartesian3.distance(camera.positionWC, center);
+          camera.flyToBoundingSphere(new Cesium.BoundingSphere(center, 0), {
+            ...options,
+            offset: new Cesium.HeadingPitchRange(heading, pitch, range),
+          });
+        } else {
+          camera.flyTo({
+            ...options,
+            destination: Cesium.Cartesian3.clone(camera.positionWC),
+            orientation: { heading, pitch, roll: 0 },
+          });
+        }
+      },
+
+      /**
+       * While the orientation is locked, puts the camera back to the locked
+       * pitch if its pitch or roll has drifted.
+       * @since 0.0.0
+       */
+      enforceOrientationLock() {
+        const lock = this.orientationLock;
+        if (!lock || this.orientationTransition) return;
+        const { camera, scene } = this;
+        if (scene.mode !== Cesium.SceneMode.SCENE3D) return;
+        const pitchError = Math.abs(camera.pitch - lock.pitch);
+        const rollError = Math.abs(Cesium.Math.negativePiToPi(camera.roll));
+        if (pitchError <= lock.tolerance && rollError <= lock.tolerance) return;
+        camera.setView({
+          orientation: {
+            heading: camera.heading,
+            pitch: lock.pitch,
+            roll: 0,
+          },
+        });
+      },
+
+      /**
+       * Change the flight options so that the camera ends up at the locked
+       * pitch, if the orientation is locked.
+       * @param {object} options Options for Camera.flyToBoundingSphere.
+       * @returns {object} The options, with the offset's pitch overridden when
+       * locked.
+       * @since 0.0.0
+       */
+      applyOrientationLockToOptions(options) {
+        const lock = this.orientationLock;
+        if (!lock) return options;
+        const offset = options?.offset;
+        return {
+          ...options,
+          offset: new Cesium.HeadingPitchRange(
+            offset?.heading ?? this.camera.heading,
+            lock.pitch,
+            offset?.range ?? 0,
+          ),
+        };
+      },
+
+      /**
+       * Change the target of Camera.flyTo so that the camera ends up at the
+       * locked pitch, if the orientation is locked.
+       * @param {object} target Options for Camera.flyTo.
+       * @returns {object} The target, with the orientation overridden when
+       * locked.
+       * @since 0.0.0
+       */
+      applyOrientationLockToFlightTarget(target) {
+        const lock = this.orientationLock;
+        if (!lock || !Cesium.defined(target?.destination)) {
+          return target;
+        }
+        return {
+          ...target,
+          orientation: {
+            heading: target.orientation?.heading ?? this.camera.heading,
+            pitch: lock.pitch,
+            roll: 0,
+          },
+        };
+      },
+
       /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
         this.isClosed = true;
+        this.setOrientationLock(null);
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
         this.removeCameraListeners();

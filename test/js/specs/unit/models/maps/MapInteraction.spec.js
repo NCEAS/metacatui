@@ -3,7 +3,8 @@ define([
   "collections/maps/Features",
   "models/maps/Map",
   "collections/maps/MapAssets",
-], function (MapInteraction, Features, Map, MapAssets) {
+  "models/maps/assets/MapAsset",
+], function (MapInteraction, Features, Map, MapAssets, MapAsset) {
   // Configure the Chai assertion library
   var should = chai.should();
   var expect = chai.expect;
@@ -89,5 +90,62 @@ define([
     model.set("hoveredFeatures", new Features([feature1]));
     model.handleClick(model, "LEFT_CLICK");
     model.get("clickFeatureAction").should.equal("zoom");
+  });
+
+  describe("disabling feature interaction", function () {
+    it("should ignore hover, click and select while disabled", function () {
+      const model = new MapInteraction();
+      model.disableFeatureInteraction();
+      model.setHoveredFeatures([{ id: "a" }]);
+      model.selectFeatures([{ id: "a" }]);
+      model.set("hoveredFeatures", new Features([{ label: "a" }]));
+      model.handleClick(model, "LEFT_CLICK");
+      model.get("hoveredFeatures").length.should.equal(1);
+      model.get("selectedFeatures").length.should.equal(0);
+      model.get("clickedFeatures").length.should.equal(0);
+    });
+
+    it("should clear hovered features and keep the selection", function () {
+      const model = new MapInteraction();
+      model.set("selectedFeatures", new Features([{ label: "a" }]));
+      model.set("hoveredFeatures", new Features([{ label: "b" }]));
+      model.disableFeatureInteraction();
+      model.get("hoveredFeatures").length.should.equal(0);
+      model.get("selectedFeatures").length.should.equal(1);
+    });
+
+    it("should select features again once enabled", function () {
+      const model = new MapInteraction();
+      model.disableFeatureInteraction();
+      model.enableFeatureInteraction();
+      model.selectFeatures([{ label: "a" }]);
+      model.get("selectedFeatures").length.should.equal(1);
+    });
+
+    it("should restyle the layers of selected features when toggled", function () {
+      const layer = { updateAppearance: sinon.spy() };
+      const model = new MapInteraction();
+      model.set("selectedFeatures", {
+        models: [{ get: () => layer }, { get: () => layer }],
+      });
+      model.disableFeatureInteraction();
+      layer.updateAppearance.callCount.should.equal(1);
+      model.enableFeatureInteraction();
+      layer.updateAppearance.callCount.should.equal(2);
+    });
+
+    it("should not report features as selected while disabled", function () {
+      const interactions = new MapInteraction();
+      const asset = new MapAsset();
+      asset.set("mapModel", {
+        get: () => interactions,
+        getSelectedFeatures: () => ({ containsFeature: () => true }),
+      });
+      asset.featureIsSelected({}).should.equal(true);
+      interactions.disableFeatureInteraction();
+      asset.featureIsSelected({}).should.equal(false);
+      interactions.enableFeatureInteraction();
+      asset.featureIsSelected({}).should.equal(true);
+    });
   });
 });

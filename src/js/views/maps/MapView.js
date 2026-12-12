@@ -12,6 +12,7 @@ define([
   "views/maps/FeatureInfoView",
   "views/maps/LayerDetailsView",
   "views/maps/VisualizationPanelView",
+  "views/maps/export/MapExportController",
   // CSS
   `text!${MetacatUI.root}/css/map-view.css`,
 ], (
@@ -26,6 +27,7 @@ define([
   FeatureInfoView,
   LayerDetailsView,
   VisualizationPanelView,
+  MapExportController,
   // CSS
   MapCSS,
 ) => {
@@ -87,6 +89,8 @@ define([
        * @property {Map} model The map model that contains the configs for this map view.
        * @property {boolean} isPortalMap Indicates whether the map view is a part of a
        * portal, which is styled differently.
+       * @property {Portal} [portalModel] The portal that contains the map, used
+       * for the logo and name on exported images.
        */
 
       /** @inheritdoc */
@@ -96,6 +100,7 @@ define([
 
         this.model = options?.model ? options.model : new Map();
         this.isPortalMap = options?.isPortalMap;
+        this.portalModel = options?.portalModel;
       },
 
       /**
@@ -233,7 +238,36 @@ define([
           this.model.updateSearchParams();
         });
         this.toolbar.render();
+        this.renderExportController();
         return this.toolbar;
+      },
+
+      /**
+       * Creates the controller that runs the "Export Map" tool, if the map is
+       * configured to show it and the toolbar has the export section.
+       * @returns {MapExportController|null} The controller, or null if the tool
+       * is not available.
+       * @since 0.0.0
+       */
+      renderExportController() {
+        this.exportController?.onClose();
+        this.exportController = null;
+        const surface = this.mapWidgetContainer?.getExportSurface?.();
+        const exportSection = this.toolbar?.getSectionByKey("export");
+        if (!this.model.get("showExportMap") || !exportSection || !surface) {
+          // Without a controller, pinning the section would trap the toolbar.
+          if (exportSection) exportSection.linkEl.hidden = true;
+          return null;
+        }
+        exportSection.linkEl.hidden = false;
+        this.exportController = new MapExportController({
+          model: this.model,
+          toolbar: this.toolbar,
+          surface,
+          rootEl: this.el,
+          portalModel: this.portalModel,
+        });
+        return this.exportController;
       },
 
       /**
@@ -306,6 +340,7 @@ define([
        */
       getSubViews() {
         return [
+          this.exportController,
           this.mapWidgetContainer,
           this.toolbar,
           this.featureInfo,
