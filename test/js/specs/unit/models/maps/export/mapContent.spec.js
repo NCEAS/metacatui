@@ -125,6 +125,59 @@ define([
       });
     });
 
+    describe("formatAttribution", () => {
+      const { formatAttribution } = getCitations;
+      const appUrl = "https://example.org/catalog";
+
+      it("names the repository and portal, linking to the portal", () => {
+        expect(
+          formatAttribution({
+            repositoryName: "Arctic Data Center",
+            appUrl,
+            portalName: "Permafrost Discovery Gateway",
+            portalLabel: "pdg",
+            portalTerm: "projects",
+          }),
+        ).to.equal(
+          "This map was generated in the Arctic Data Center's Permafrost Discovery Gateway: https://example.org/catalog/projects/pdg",
+        );
+      });
+
+      it("uses 'portals' in the portal URL when no term is given", () => {
+        expect(
+          formatAttribution({
+            repositoryName: "Repo",
+            appUrl,
+            portalName: "Portal",
+            portalLabel: "label",
+          }),
+        ).to.match(/\/portals\/label$/);
+      });
+
+      it("links to the app when the portal has no label", () => {
+        expect(
+          formatAttribution({
+            repositoryName: "Repo",
+            appUrl,
+            portalName: "Portal",
+          }),
+        ).to.equal(`This map was generated in the Repo's Portal: ${appUrl}`);
+      });
+
+      it("names only the repository when there is no portal", () => {
+        expect(formatAttribution({ repositoryName: "Repo", appUrl })).to.equal(
+          `This map was generated in the Repo: ${appUrl}`,
+        );
+      });
+
+      it("is empty without a repository name", () => {
+        expect(
+          formatAttribution({ appUrl, portalName: "Portal", portalLabel: "x" }),
+        ).to.equal("");
+        expect(formatAttribution()).to.equal("");
+      });
+    });
+
     describe("getLegendEntries", () => {
       const categorical = makePalette(
         { paletteType: "categorical", property: "type" },

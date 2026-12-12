@@ -8,6 +8,7 @@ define([
   "views/maps/export/canvas/MapExporter",
   "models/maps/Map",
   "/test/js/specs/unit/views/maps/export/surface/FakeExportSurface.js",
+  "backbone",
 ], (
   ToolbarView,
   ExportPanelView,
@@ -16,6 +17,7 @@ define([
   MapExporter,
   Map,
   makeFakeExportSurface,
+  Backbone,
 ) => {
   const { expect } = chai;
 
@@ -265,6 +267,32 @@ define([
         controller.onClose();
         rootEl.remove();
         surface.el.remove();
+      });
+
+      it("builds the attribution from the repository and portal, and gives it to the overlay", () => {
+        controller.onClose();
+        const portalModel = new Backbone.Model({
+          name: "Example Portal",
+          label: "example",
+        });
+        makeController({
+          portalModel,
+          repository: {
+            name: "Example Repository",
+            url: "https://example.org/catalog",
+            portalTerm: "projects",
+          },
+        });
+        const expected =
+          "This map was generated in the Example Repository's Example Portal: https://example.org/catalog/projects/example";
+        expect(controller.getAttribution()).to.equal(expected);
+
+        toolbar.pinSection("export");
+        expect(controller.overlay.getContent().attribution).to.equal(expected);
+      });
+
+      it("has no attribution without a repository name", () => {
+        expect(controller.getAttribution()).to.equal("");
       });
 
       it("is idle until the export section is pinned", () => {
@@ -713,6 +741,28 @@ define([
         expect(document.activeElement).to.equal(fallback);
         overlay.onClose();
         surface.el.remove();
+      });
+
+      it("exports the attribution it is given, without reading the app config", () => {
+        const overlay = new ExportOverlayView({
+          model,
+          surface: makeSurface(),
+          attribution:
+            "This map was generated in the Repo: https://example.org",
+        });
+        overlay.render();
+        expect(overlay.getContent().attribution).to.equal(
+          "This map was generated in the Repo: https://example.org",
+        );
+        overlay.onClose();
+
+        const withoutAttribution = new ExportOverlayView({
+          model,
+          surface: makeSurface(),
+        });
+        withoutAttribution.render();
+        expect(withoutAttribution.getContent().attribution).to.equal("");
+        withoutAttribution.onClose();
       });
 
       it("reports a missing scale bar", () => {
