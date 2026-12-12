@@ -1,9 +1,16 @@
 define([
   "views/maps/LayerItemView",
   "models/maps/assets/MapAsset",
+  "models/maps/MapInteraction",
   "/test/js/specs/unit/views/maps/LayerItemViewHarness.js",
   "/test/js/specs/shared/clean-state.js",
-], (LayerItemView, MapAsset, LayerItemViewHarness, cleanState) => {
+], (
+  LayerItemView,
+  MapAsset,
+  MapInteraction,
+  LayerItemViewHarness,
+  cleanState,
+) => {
   const expect = chai.expect;
   const { CLASS_NAMES } = LayerItemView;
 
@@ -169,6 +176,53 @@ define([
         const iconHidden = state.view.el.querySelector(".icon-spinner.loading");
         expect(iconHidden).to.equal(null);
       });
+    });
+  });
+
+  describe("settings button", () => {
+    const makeView = (interactions) => {
+      const model = new MapAsset({ label: "Layer label" });
+      model.set("mapModel", { get: () => interactions });
+      const view = new LayerItemView({ model });
+      view.render();
+      return view;
+    };
+    const getSettings = (view) =>
+      view.el.querySelector(`.${CLASS_NAMES.SETTINGS}`);
+
+    it("selects the layer when clicked", () => {
+      const view = makeView(new MapInteraction());
+      getSettings(view).click();
+      expect(view.model.get("selected")).to.equal(true);
+    });
+
+    it("is disabled and does nothing while layer details are disabled", () => {
+      const interactions = new MapInteraction();
+      const view = makeView(interactions);
+      interactions.set("layerDetailsDisabled", true);
+      const settings = getSettings(view);
+
+      expect(settings.classList.contains(CLASS_NAMES.SETTINGS_DISABLED)).to.be
+        .true;
+      expect(settings.getAttribute("aria-disabled")).to.equal("true");
+      settings.click();
+      expect(view.model.get("selected")).to.not.equal(true);
+      expect(view.model.get("visible")).to.equal(new MapAsset().get("visible"));
+    });
+
+    it("is enabled again when layer details are allowed", () => {
+      const interactions = new MapInteraction({ layerDetailsDisabled: true });
+      const view = makeView(interactions);
+      expect(
+        getSettings(view).classList.contains(CLASS_NAMES.SETTINGS_DISABLED),
+      ).to.be.true;
+
+      interactions.set("layerDetailsDisabled", false);
+      expect(
+        getSettings(view).classList.contains(CLASS_NAMES.SETTINGS_DISABLED),
+      ).to.be.false;
+      getSettings(view).click();
+      expect(view.model.get("selected")).to.equal(true);
     });
   });
 });

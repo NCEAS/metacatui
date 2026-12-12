@@ -1198,6 +1198,23 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   }
 }
 
+/* The settings button is disabled while the map does not allow layer details to
+   be opened (e.g. while it is being exported). It overrides the hover and
+   selected styles above. */
+.list-item .list-item__settings.list-item__settings--disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+
+  &:is(:hover, .list-item--selected) {
+    background-color: transparent;
+    border-color: var(--portal-col-neutral-4);
+
+    .list-item__settings-toggle {
+      color: var(--portal-col-neutral-6, currentColor);
+    }
+  }
+}
+
 .list-item__label {
   font-size: 0.825rem;
   font-weight: 400;
@@ -3172,7 +3189,8 @@ other class: .ui-slider-range */
 
 /* The export has its own legend. The feature info box would cover the frame and
    the layer details box would cover the Export panel. Features cannot be selected
-   in export mode, so the feature info box can only show an earlier selection. */
+   and layer details cannot be opened in export mode, so these boxes can only show
+   an earlier selection, which returns when export mode ends. */
 .map-view--export-mode .legend-container,
 .map-view--export-mode .map-view__feature-info-container,
 .map-view--export-mode .map-view__layer-details-container {

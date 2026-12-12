@@ -22,6 +22,7 @@ define([
     CATEGORIZED: "list-item__categorized",
     SETTINGS: "list-item__settings",
     SETTINGS_TOGGLE: "list-item__settings-toggle",
+    SETTINGS_DISABLED: "list-item__settings--disabled",
     BADGE: "map-view__badge",
     TOOLTIP: "map-tooltip",
     BUTTON: "map-view__button",
@@ -168,6 +169,19 @@ define([
         this.stopListening(this.model, "change:selected");
         this.listenTo(this.model, "change:selected", this.showSelection);
 
+        // Disable the settings button while the map does not allow layer details
+        // to be opened (e.g. while it is being exported).
+        const interactions = this.getInteractions();
+        this.showSettingsDisabled();
+        if (interactions) {
+          this.stopListening(interactions, "change:layerDetailsDisabled");
+          this.listenTo(
+            interactions,
+            "change:layerDetailsDisabled",
+            this.showSettingsDisabled,
+          );
+        }
+
         // Similar to above, add or remove the shown class when the layer's
         // visibility changes
         this.stopListening(this.model, "change:visible");
@@ -280,6 +294,7 @@ define([
        * Layer List view.
        */
       toggleSelected() {
+        if (this.isSettingsDisabled()) return;
         const layerModel = this.model;
         if (layerModel.get("selected")) {
           layerModel.set("selected", false);
@@ -309,6 +324,40 @@ define([
         } else {
           layerModel.show();
         }
+      },
+
+      /**
+       * @returns {MapInteraction|undefined} The interactions model of the map that
+       * this layer belongs to, if there is one.
+       * @since 0.0.0
+       */
+      getInteractions() {
+        const mapModel = this.model?.get("mapModel");
+        return typeof mapModel?.get === "function"
+          ? mapModel.get("interactions")
+          : undefined;
+      },
+
+      /**
+       * @returns {boolean} True when the map does not allow layer details to be
+       * opened, so the settings button does nothing.
+       * @since 0.0.0
+       */
+      isSettingsDisabled() {
+        return Boolean(this.getInteractions()?.get("layerDetailsDisabled"));
+      },
+
+      /**
+       * Show the settings button as disabled, or enabled, depending on the map's
+       * layerDetailsDisabled attribute.
+       * @since 0.0.0
+       */
+      showSettingsDisabled() {
+        const disabled = this.isSettingsDisabled();
+        const settings = this.el.querySelector(`.${CLASS_NAMES.SETTINGS}`);
+        if (!settings) return;
+        settings.classList.toggle(CLASS_NAMES.SETTINGS_DISABLED, disabled);
+        settings.setAttribute("aria-disabled", String(disabled));
       },
 
       /**

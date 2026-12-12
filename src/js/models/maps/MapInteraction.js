@@ -76,6 +76,10 @@ define([
        * this property and zoom to the specified feature or map asset when this
        * property is set. The property should be cleared after the map widget
        * has zoomed to the specified feature or map asset.
+       * @property {boolean} layerDetailsDisabled - When true, layers cannot be
+       * selected from the layer list to open their details, and the settings
+       * buttons in the layer list are shown as disabled. Set while the map is
+       * being exported.
        */
       defaults: function () {
         return {
@@ -90,6 +94,7 @@ define([
           firstInteraction: false,
           previousAction: null,
           zoomTarget: null,
+          layerDetailsDisabled: false,
         };
       },
 

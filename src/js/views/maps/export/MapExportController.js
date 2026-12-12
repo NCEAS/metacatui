@@ -189,6 +189,7 @@ define([
       this.rootEl.classList.add(EXPORT_MODE_CLASS);
       this.interactions = this.model.get("interactions");
       this.interactions?.disableFeatureInteraction();
+      this.interactions?.set("layerDetailsDisabled", true);
       if (surface.capabilities.topDown) surface.enterTopDown();
       if (surface.capabilities.heading) {
         this.removeHeadingDrag = HeadingDrag.bindHeadingDrag(surface, {
@@ -250,6 +251,7 @@ define([
       if (this.surface.capabilities.topDown) this.surface.exitTopDown();
       this.rootEl.classList.remove(EXPORT_MODE_CLASS);
       this.interactions?.enableFeatureInteraction();
+      this.interactions?.set("layerDetailsDisabled", false);
       this.interactions = null;
       this.panel?.setStatus("");
       this.toolbar.releaseSection(SECTION_KEY);

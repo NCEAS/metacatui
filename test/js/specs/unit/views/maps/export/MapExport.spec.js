@@ -338,6 +338,14 @@ define([
         expect(interactions.get("featureInteractionDisabled")).to.be.false;
       });
 
+      it("disables layer details only while in export mode", () => {
+        const interactions = model.get("interactions");
+        toolbar.pinSection("export");
+        expect(interactions.get("layerDetailsDisabled")).to.be.true;
+        pressEscape();
+        expect(interactions.get("layerDetailsDisabled")).to.be.false;
+      });
+
       it("leaves export mode on Escape", () => {
         toolbar.pinSection("export");
         pressEscape();
