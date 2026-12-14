@@ -2,6 +2,8 @@
 
 define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
   const CATEGORICAL = "categorical";
+  const FILTER_EVENTS =
+    "change:values change:allValues change:min change:max change:filterType";
 
   /**
    * @classdesc A VectorFilter Model represents one condition used to show or hide
@@ -36,9 +38,10 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
        * @property {string} property The property (attribute) of the {@link MapAsset}
        * feature to filter on.
        * @property {(string[]|number[])} [values] Initial selection for a categorical
-       * filter. An omitted or empty selection starts with all choices
-       * @property {(string[]|number[])} [allValues] Choices for a categorical
-       * filter. The initial selection supplies the choices when this is empty
+       * filter. If none of the values are valid, all choices start selected.
+       * @property {(string[]|number[])} [allValues] Allowed categories. If the
+       * list is missing or empty, use the matching palette and any initial
+       * values. With no choices, the filter allows all features.
        * @property {number} max Only used for numeric filters. The property's value must
        * be less than the value set here for the feature to be visible. If the filter
        * type is numeric, and max is set, then the max is infinite.
@@ -95,28 +98,58 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
         };
       },
 
-      /** @inheritdoc */
-      initialize() {
-        if (this.get("filterType") === CATEGORICAL) {
-          const configuredChoices = this.get("allValues");
-          const choices = Array.isArray(configuredChoices)
-            ? configuredChoices
-            : [];
-          const values = this.get("values");
-          const selection =
-            Array.isArray(values) && values.length ? values : choices;
+      /**
+       * Set the choices and initial selection for a categorical filter.
+       * @param {MapConfig#VectorFilterConfig} [config] The layer's filter config
+       * @param {object} [options] Options from the filters collection
+       * @param {AssetColorPalette} [options.colorPalette] The layer's palette
+       */
+      initialize(config, { colorPalette } = {}) {
+        if (this.get("filterType") !== CATEGORICAL) return;
 
-          if (!choices.length && selection.length) {
-            this.set("allValues", [...selection]);
+        let choices = config?.allValues;
+        let selection = Array.isArray(config?.values) ? config.values : [];
+        if (Array.isArray(choices) && choices.length) {
+          const invalid = _.difference(selection, choices);
+          if (invalid.length) {
+            console.warn(
+              `Map filter "${this.get("property")}" ignored values outside allValues (${invalid.join(", ")}).`,
+            );
+            selection = selection.filter((value) => choices.includes(value));
           }
-
-          this.set("values", [...selection]);
-          this.set("defaultValues", [...selection]);
-          const filterEvents =
-            "change:values change:allValues change:min change:max change:filterType";
-          this.listenTo(this, filterEvents, this.setActiveState);
-          this.setActiveState();
+        } else if (this.matchesPalette(colorPalette)) {
+          // The default colour doesn't represent a specific category.
+          const categories = colorPalette
+            .get("colors")
+            .pluck("value")
+            .filter((value) => value != null);
+          choices = _.union(categories, selection);
+        } else {
+          choices = selection;
         }
+
+        if (!selection.length) selection = choices;
+        this.set({
+          allValues: [...choices],
+          values: [...selection],
+          defaultValues: [...selection],
+        });
+        this.listenTo(this, FILTER_EVENTS, this.setActiveState);
+        this.setActiveState();
+      },
+
+      /**
+       * Check whether the palette defines categories for this property.
+       * @param {AssetColorPalette} [palette] The layer's colour palette
+       * @returns {boolean} True if the palette matches this filter
+       * @since 0.0.0
+       */
+      matchesPalette(palette) {
+        return (
+          this.has("property") &&
+          palette?.get("paletteType") === CATEGORICAL &&
+          palette.get("property") === this.get("property")
+        );
       },
 
       /**

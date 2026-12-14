@@ -4,9 +4,10 @@ define([
   "underscore",
   "backbone",
   "models/maps/AssetColorPalette",
+  "collections/maps/VectorFilters",
   "common/IconUtilities",
   `${MetacatUI.root}/components/dayjs.min.js`,
-], (_, Backbone, AssetColorPalette, IconUtilities, dayjs) => {
+], (_, Backbone, AssetColorPalette, VectorFilters, IconUtilities, dayjs) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
   const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
 
@@ -431,6 +432,15 @@ define([
           this.set(
             "colorPalette",
             new AssetColorPalette(assetConfigCopy.colorPalette),
+          );
+        }
+
+        if (Array.isArray(assetConfigCopy.filters)) {
+          this.set(
+            "filters",
+            new VectorFilters(assetConfigCopy.filters, {
+              colorPalette: this.get("colorPalette"),
+            }),
           );
         }
 

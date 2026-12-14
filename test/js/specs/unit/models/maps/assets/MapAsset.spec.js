@@ -151,6 +151,110 @@ define([
       expect(asset.toConfig().colorPalette.colors[0].color).to.equal("#008800");
     });
 
+    it("adds palette choices without changing the selection or saved config", () => {
+      const asset = new CesiumVectorData({
+        visible: false,
+        filters: [{ property: "kind", values: ["tower"] }],
+        colorPalette: {
+          property: "kind",
+          colors: [
+            { value: "station", label: "Research Station", color: "#114477" },
+            { value: "tower", color: "#337788" },
+            { value: null, color: "#dddddd" },
+          ],
+        },
+      });
+      const filter = asset.get("filters").at(0);
+      expect(filter.get("allValues")).to.deep.equal(["station", "tower"]);
+      expect(asset.featureIsVisible({ kind: "station" })).to.be.false;
+      expect(asset.featureIsVisible({ kind: "tower" })).to.be.true;
+      filter.set("values", ["station"]);
+      expect(asset.toConfig().filters).to.deep.equal([
+        { property: "kind", values: ["tower"] },
+      ]);
+    });
+
+    it("keeps selected values missing from the palette when allValues is empty", () => {
+      const asset = new MapAsset({
+        filters: [{ property: "kind", allValues: [], values: ["tower"] }],
+        colorPalette: {
+          property: "kind",
+          colors: [{ value: "station", color: "#114477" }],
+        },
+      });
+      const filter = asset.get("filters").at(0);
+      expect(filter.get("allValues")).to.deep.equal(["station", "tower"]);
+      expect(filter.get("values")).to.deep.equal(["tower"]);
+    });
+
+    it("selects all palette values, including zero, when a tileset filter gives only the property", () => {
+      const colorPalette = {
+        property: "class",
+        colors: [
+          { value: 0, color: "#114477" },
+          { value: 1, color: "#337788" },
+        ],
+      };
+      const asset = new Cesium3DTileset({
+        visible: false,
+        filters: [{ property: "class" }, { property: "region" }],
+        colorPalette,
+      });
+      const filters = asset.get("filters");
+      expect(filters.getEditableFilters()).to.deep.equal([filters.at(0)]);
+      expect(filters.at(0).get("values")).to.deep.equal([0, 1]);
+      expect(asset.featureIsVisible({ class: 0 })).to.be.true;
+      expect(asset.featureIsVisible({ class: 2 })).to.be.false;
+      expect(asset.featureIsVisible({})).to.be.false;
+
+      const unfiltered = new Cesium3DTileset({ visible: false, colorPalette });
+      expect(unfiltered.get("filters").length).to.equal(0);
+      expect(unfiltered.featureIsVisible({ class: 2 })).to.be.true;
+    });
+
+    it("ignores continuous palettes when choosing categories", () => {
+      const asset = new CesiumVectorData({
+        visible: false,
+        filters: [{ property: "height", values: [5] }],
+        colorPalette: {
+          property: "height",
+          paletteType: "continuous",
+          colors: [
+            { value: 0, color: "#114477" },
+            { value: 10, color: "#337788" },
+          ],
+        },
+      });
+      expect(asset.get("filters").at(0).get("allValues")).to.deep.equal([5]);
+    });
+
+    it("warns about invalid selections and keeps the original filter config", () => {
+      const filters = [
+        {
+          property: "kind",
+          allValues: ["station", "tower"],
+          values: ["tower", "misc"],
+        },
+        { property: "year", allValues: [2019, 2020], values: [2021] },
+      ];
+      const warn = sinon.stub(console, "warn");
+      try {
+        const asset = new CesiumVectorData({
+          filters,
+          visible: false,
+          configuredVisibility: false,
+        });
+        const [kinds, years] = asset.get("filters").models;
+        expect(kinds.get("values")).to.deep.equal(["tower"]);
+        expect(years.get("values")).to.deep.equal([2019, 2020]);
+        expect(warn.calledWithMatch(/kind.*misc/)).to.be.true;
+        expect(warn.calledWithMatch(/year.*2021/)).to.be.true;
+        expect(asset.toConfig().filters).to.deep.equal(filters);
+      } finally {
+        warn.restore();
+      }
+    });
+
     it("keeps tileset filters as configured input", () => {
       const filters = [{ filterType: "numeric", property: "height", max: 10 }];
       const asset = new Cesium3DTileset({
