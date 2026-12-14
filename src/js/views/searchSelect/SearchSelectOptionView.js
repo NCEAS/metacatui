@@ -10,6 +10,7 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
     iconOnLeft: "icon-on-left",
     iconOnRight: "icon-on-right",
   };
+  const VALUE_ATTRIBUTE = "data-value";
 
   /**
    * @class
@@ -57,9 +58,19 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
         exclusive: true,
       },
 
-      /** @inheritdoc */
+      /**
+       * Set up the option and redraw it when its label or value changes.
+       * @param {object} [opts] Options for the view
+       * @param {SearchSelectOption} [opts.model] The option to display
+       * @param {boolean} [opts.useListbox] Render a listbox option
+       */
       initialize(opts = {}) {
         this.model = opts?.model || new OptionModel();
+        if (opts.useListbox) {
+          this.el.id = this.cid;
+          this.el.setAttribute("role", "option");
+          this.el.setAttribute("aria-selected", "false");
+        }
         this.listenTo(this.model, "change", this.render);
       },
 
@@ -69,8 +80,8 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
         this.removeTooltip();
 
         const label = this.model.get("label");
-        const value = this.model.get("value") || label;
-        this.el.setAttribute("data-value", value);
+        const value = this.model.get("value") ?? "";
+        this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? label : value);
 
         const decorEl = this.createIconEl() || this.createImageEl() || "";
         const labelEl = document.createTextNode(label);

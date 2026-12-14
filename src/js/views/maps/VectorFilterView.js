@@ -86,20 +86,17 @@ define([
           return { label: property, value: property };
         });
         const property = this.filterModel.get("property");
-        this.propertySelect = new SearchSelect({
-          options,
-          allowMulti: false,
-          inputLabel: LABELS.property,
-          placeholderText: LABELS.propertyPlaceholder,
-          clearable: false,
-          selected: property ? [property] : [],
-        });
-
-        const container = this.el.querySelector(
-          `.${this.classes.filterPropertyDropdownContainer}`,
+        this.propertySelect = this.renderSelect(
+          this.classes.filterPropertyDropdownContainer,
+          {
+            options,
+            allowMulti: false,
+            inputLabel: LABELS.property,
+            placeholderText: LABELS.propertyPlaceholder,
+            clearable: false,
+            selected: property ? [property] : [],
+          },
         );
-        container.append(this.propertySelect.el);
-        this.propertySelect.render();
 
         this.listenTo(
           this.propertySelect.model,
@@ -124,34 +121,36 @@ define([
         this.renderValueSelect();
         this.listenTo(filter, "change:allValues", this.renderValueSelect);
         this.listenTo(filter, "change:values", (_filter, values) => {
-          // For dropdown edits the selection already matches, so Backbone
-          // skips the change:selected event.
-          this.valuesSelect.model.set("selected", values || [], {
-            fromFilter: true,
-          });
+          const { model } = this.valuesSelect;
+          if (_.isEqual(model.get("selected"), values)) return;
+          model.set("selected", values, { silent: true });
+          this.valuesSelect.showSelected();
         });
       },
 
       /** Show the values for the selected property */
       renderValueSelect() {
         this.removeSelect(this.valuesSelect);
-        const allValues = this.filterModel.get("allValues");
-        this.valuesSelect = new SearchSelect({
-          options: Array.isArray(allValues)
-            ? allValues.map((value) => ({ label: value, value }))
-            : [],
-          selected: this.filterModel.get("values") || [],
-          placeholderText: LABELS.valuesPlaceholder,
-          inputLabel: this.propertySelect
-            ? LABELS.values
-            : this.filterModel.get("property") || LABELS.values,
-          showSelectionCount: true,
-        });
-        const container = this.el.querySelector(
-          `.${this.classes.valuesDropdownContainer}`,
+        const palette = this.model.get("colorPalette");
+        const colors = this.filterModel.matchesPalette(palette)
+          ? palette.get("colors")
+          : null;
+        const options = this.filterModel.get("allValues").map((value) => ({
+          value,
+          label: colors?.findWhere({ value })?.get("label") || value,
+        }));
+        this.valuesSelect = this.renderSelect(
+          this.classes.valuesDropdownContainer,
+          {
+            options,
+            selected: this.filterModel.get("values"),
+            placeholderText: LABELS.valuesPlaceholder,
+            inputLabel: this.propertySelect
+              ? LABELS.values
+              : this.filterModel.get("property") || LABELS.values,
+            showSelectionCount: true,
+          },
         );
-        container.append(this.valuesSelect.el);
-        this.valuesSelect.render();
         if (!this.propertySelect) {
           // Move the label Fomantic linked to the search input.
           this.el
@@ -161,34 +160,32 @@ define([
         this.listenTo(
           this.valuesSelect.model,
           "change:selected",
-          (_model, selected, { fromFilter }) => {
-            if (fromFilter) this.valuesSelect.showSelected();
-            else this.handleValueChange(selected);
-          },
+          (_model, selected) =>
+            this.model.setFilterValues(this.filterModel, selected),
         );
       },
 
       /**
-       * Set the filter values. Show the layer when any values are selected and
-       * hide it when the selection is cleared.
-       * @param {string[]|number[]} selectedValues Values selected in the dropdown
+       * Render the property or values dropdown.
+       * @param {string} containerClass The container for the dropdown
+       * @param {object} settings Options for the search select view
+       * @returns {SearchSelectView} The property or values dropdown
+       * @since 0.0.0
        */
-      handleValueChange(selectedValues) {
-        this.model.setFilterValues(
-          this.filterModel,
-          selectedValues.filter((value) => value !== ""),
-        );
+      renderSelect(containerClass, settings) {
+        const select = new SearchSelect({ ...settings, useListbox: true });
+        this.el.querySelector(`.${containerClass}`).append(select.el);
+        return select.render();
       },
 
       /**
-       * Destroy the dropdown and remove its view.
+       * Stop listening to the dropdown and remove it.
        * @param {SearchSelectView|null} [select] The dropdown to remove
        * @since 0.0.0
        */
       removeSelect(select) {
         if (!select) return;
         this.stopListening(select.model);
-        select.$selectUI.dropdown("destroy");
         select.remove();
       },
 
