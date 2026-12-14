@@ -3,22 +3,31 @@ define([
   "models/maps/Map",
   "models/maps/assets/MapAsset",
   "collections/maps/MapAssets",
-  "collections/maps/VectorFilters",
   "/test/js/specs/shared/clean-state.js",
   "/test/js/specs/unit/views/maps/legend/LegendContainerViewHarness.js",
+  `text!${MetacatUI.root}/css/map-view.css`,
 ], (
   LegendContainerView,
   Map,
   MapAsset,
   MapAssets,
-  VectorFilters,
   cleanState,
   LegendContainerViewHarness,
+  mapCSS,
 ) => {
   const expect = chai.expect;
   const COLORS_CONFIG = [{ color: "#1be3ee", value: 0 }];
+  const SELECTORS = {
+    header: ".legend-container__header",
+    label: ".categorical-swatch__value",
+    filterIcon: ".list-item__filter-icon",
+  };
 
   describe("LegendContainerView Test Suite", () => {
+    const styleId = "legendContainerTestStyles";
+    before(() => MetacatUI.appModel.addCSS(mapCSS, styleId));
+    after(() => MetacatUI.appModel.removeCSS(styleId));
+
     const state = cleanState(() => {
       const view = new LegendContainerView({
         el: document.createElement("div"),
@@ -28,6 +37,8 @@ define([
 
       return { view, harness };
     }, beforeEach);
+
+    afterEach(() => state.view.remove());
 
     describe("Initialization", () => {
       it("creates an LegendContainerView instance", () => {
@@ -107,27 +118,146 @@ define([
         expect(state.harness.getContent().children()).to.have.lengthOf(0);
       });
 
-      it("leaves a swatch display-only when the matching filter has no choices", () => {
+      it("keeps focus on the category until the layer hides, then focuses the header", () => {
+        const layers = new MapAssets([
+          {
+            type: "CustomDataSource",
+            label: "Research structures",
+            colorPalette: {
+              property: "kind",
+              colors: [
+                { color: "#1be3ee", value: "station", label: "Field station" },
+                { color: "#1b22ee", value: "tower", label: "Radio tower" },
+              ],
+            },
+            filters: [{ property: "kind" }],
+          },
+        ]);
+        const layer = layers.at(0);
+        state.view.model.set("layers", layers);
+        document.body.append(state.view.el);
+        state.view.render();
+        const header = state.view.el.querySelector(SELECTORS.header);
+        header.click();
+
+        const [station, tower] = state.harness
+          .getContent()
+          .find("button")
+          .get();
+        expect(station).to.exist;
+        expect(station.textContent.trim()).to.equal("Field station");
+        expect(station.getAttribute("aria-pressed")).to.equal("true");
+        station.focus();
+        station.click();
+        expect(document.activeElement).to.equal(station);
+        expect(station.getAttribute("aria-pressed")).to.equal("false");
+        expect(layer.get("filters").at(0).get("values")).to.deep.equal([
+          "tower",
+        ]);
+        const chip = station.querySelector(".categorical-swatch__swatch");
+        const label = station.querySelector(SELECTORS.label);
+        expect(Number(getComputedStyle(label).opacity))
+          .to.be.greaterThan(Number(getComputedStyle(chip).opacity))
+          .and.lessThan(1);
+
+        tower.focus();
+        tower.click();
+        expect(layer.isVisible()).to.be.false;
+        expect(document.activeElement).to.equal(header);
+
+        layer.show();
+        expect(
+          state.harness.getContent().find('button[aria-pressed="true"]'),
+        ).to.have.lengthOf(2);
+      });
+
+      it("hides excluded categories and lets viewers reselect a category", () => {
         const layer = new MapAsset({
-          label: "Research structures",
           colorPalette: {
             property: "kind",
-            colors: [{ color: "#1be3ee", value: "tower" }],
+            colors: [
+              { color: "#1be3ee", value: "station" },
+              { color: "#1b22ee", value: "misc" },
+              { color: "#111111", value: null, label: "Other" },
+            ],
           },
-          filters: new VectorFilters([
-            { filterType: "categorical", property: "kind" },
-          ]),
+          filters: [
+            {
+              property: "kind",
+              allValues: ["tower", "station"],
+              values: ["tower"],
+            },
+          ],
         });
         state.view.model.set("layers", new MapAssets([layer]));
         state.view.render();
 
-        state.harness
-          .getContent()
-          .find(".categorical-swatch__value")[0]
-          .click();
+        const content = state.harness.getContent();
+        expect(content.find(SELECTORS.label).text()).to.equal("station");
+        expect(content.find(SELECTORS.filterIcon)).to.have.lengthOf(1);
+        const button = content.find("button")[0];
+        expect(button.getAttribute("aria-pressed")).to.equal("false");
+        button.click();
+        expect(button.getAttribute("aria-pressed")).to.equal("true");
+        const filters = layer.get("filters");
+        expect(filters.at(0).get("values")).to.deep.equal(["tower", "station"]);
+        expect(filters.featureIsVisible({ kind: "misc" })).to.be.false;
+        expect(filters.featureIsVisible({})).to.be.false;
+      });
 
+      it("matches an empty property name and toggles the numeric value zero", () => {
+        const layer = new MapAsset({
+          label: "Observations",
+          colorPalette: { property: "", colors: COLORS_CONFIG },
+          filters: [{ property: "", allValues: [0, 1] }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        state.harness.getContent().find(SELECTORS.label)[0].click();
+        expect(layer.get("filters").at(0).get("values")).to.deep.equal([1]);
+      });
+
+      it("omits the legend entry when no palette categories are permitted", () => {
+        const layer = new MapAsset({
+          label: "Observations",
+          colorPalette: { property: "count", colors: COLORS_CONFIG },
+          filters: [{ property: "count", allValues: [1] }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        expect(state.harness.getContent().children()).to.have.lengthOf(0);
+      });
+
+      it("ignores swatch clicks for a matching numeric filter", () => {
+        const layer = new MapAsset({
+          colorPalette: { property: "area", colors: COLORS_CONFIG },
+          filters: [{ filterType: "numeric", property: "area", min: 10 }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        state.harness.getContent().find(SELECTORS.label)[0].click();
         expect(layer.get("filters").at(0).get("values")).to.deep.equal([]);
-        expect(layer.isVisible()).to.be.true;
+      });
+
+      it("ignores clicks on the default colour when there are no categories", () => {
+        const layer = new MapAsset({
+          colorPalette: {
+            property: "kind",
+            colors: [{ color: "#1be3ee", label: "Other" }],
+          },
+          filters: [{ property: "kind" }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        state.harness.getContent().find(SELECTORS.label)[0].click();
+        expect(layer.get("filters").at(0).get("values")).to.deep.equal([]);
+        expect(
+          state.harness.getContent().find(SELECTORS.filterIcon),
+        ).to.have.lengthOf(0);
       });
 
       it("ignores layers without colors config in the palette", () => {
@@ -144,12 +274,17 @@ define([
     describe("toggleExpanded", () => {
       it("toggles expanded status when triggered", () => {
         state.view.render();
+        const button = state.view.el.querySelector(SELECTORS.header);
+        expect(button.tagName).to.equal("BUTTON");
+        expect(button.getAttribute("aria-expanded")).to.equal("false");
         expect(state.harness.isExpanded()).to.be.false;
 
-        state.view.toggleExpanded();
+        button.click();
+        expect(button.getAttribute("aria-expanded")).to.equal("true");
         expect(state.harness.isExpanded()).to.be.true;
 
-        state.view.toggleExpanded();
+        button.click();
+        expect(button.getAttribute("aria-expanded")).to.equal("false");
         expect(state.harness.isExpanded()).to.be.false;
       });
     });

@@ -520,6 +520,19 @@ define([
       },
 
       /**
+       * Apply a selection from the filter dropdown or legend.
+       * @param {VectorFilter} filter The categorical filter being edited
+       * @param {(string[]|number[])} values The viewer's selected categories
+       * @since 0.0.0
+       */
+      setFilterValues(filter, values) {
+        // Hide before clearing because an empty filter matches every value.
+        if (!values.length) this.setVisibility(false);
+        filter.set("values", values);
+        if (values.length && !this.isVisible()) this.show();
+      },
+
+      /**
        * Show or hide the layer. Restore cleared filter choices before showing it.
        * When showing a layer at 0%, use 50% unless the caller supplies opacity.
        * Failed layers apply the requested visibility when they recover.

@@ -166,17 +166,10 @@ define([
        * @param {string[]|number[]} selectedValues Values selected in the dropdown
        */
       handleValueChange(selectedValues) {
-        const filterValues = selectedValues.filter((value) => value !== "");
-
-        // Hide before clearing because an empty filter matches every value.
-        if (!filterValues.length) {
-          this.model.setVisibility(false);
-        }
-        this.filterModel.set("values", filterValues);
-
-        if (filterValues.length && !this.model.isVisible()) {
-          this.model.show();
-        }
+        this.model.setFilterValues(
+          this.filterModel,
+          selectedValues.filter((value) => value !== ""),
+        );
       },
 
       /**
