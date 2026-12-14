@@ -13,12 +13,23 @@ define(["collections/maps/VectorFilters"], (VectorFilters) => {
       expect(filter.get("active")).to.be.false;
     });
 
-    it("selects the configured choices if the type and selection are omitted", () => {
-      const filters = new VectorFilters([
-        { property: "year", allValues: [2020, 2021] },
-      ]);
+    it("excludes unlisted and missing values even when filterType is omitted", () => {
+      for (const config of [{}, { filterType: "categorical", values: [] }]) {
+        const filters = new VectorFilters([
+          { ...config, property: "year", allValues: [2020, 2021] },
+        ]);
+        expect(filters.at(0).get("values")).to.deep.equal([2020, 2021]);
+        expect(filters.featureIsVisible({ year: 2021 })).to.be.true;
+        expect(filters.featureIsVisible({ year: 2022 })).to.be.false;
+        expect(filters.featureIsVisible({})).to.be.false;
+      }
+    });
 
-      expect(filters.at(0).get("values")).to.deep.equal([2020, 2021]);
+    it("allows all features and hides the filter when it has no choices", () => {
+      const filters = new VectorFilters([{ property: "kind" }]);
+      expect(filters.getEditableFilters()).to.be.empty;
+      expect(filters.featureIsVisible({ kind: "misc" })).to.be.true;
+      expect(filters.featureIsVisible({})).to.be.true;
     });
 
     it("keeps a categorical filter without choices inactive after a value change", () => {

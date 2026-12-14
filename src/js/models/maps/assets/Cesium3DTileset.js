@@ -88,10 +88,6 @@ define([
        */
       initialize: function (assetConfig) {
         try {
-          if (assetConfig?.filters) {
-            this.set("filters", new VectorFilters(assetConfig.filters));
-          }
-
           MapAsset.prototype.initialize.call(this, assetConfig);
           this.createCesiumModelWhenVisible();
         } catch (error) {

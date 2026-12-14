@@ -111,11 +111,6 @@ define([
         try {
           if (!assetConfig) assetConfig = {};
 
-          if (assetConfig.filters) {
-            const filters = new VectorFilters(assetConfig.filters);
-            this.set("filters", filters);
-          }
-
           MapAsset.prototype.initialize.call(this, assetConfig);
 
           // displayReady will be updated by the Cesium map within which the
