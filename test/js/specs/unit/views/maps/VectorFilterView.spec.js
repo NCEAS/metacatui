@@ -1,7 +1,6 @@
 define([
   "jquery",
   "backbone",
-  "collections/maps/VectorFilters",
   "models/maps/assets/MapAsset",
   "views/maps/LayerItemView",
   "views/maps/VectorFilterView",
@@ -11,7 +10,6 @@ define([
 ], (
   $,
   Backbone,
-  VectorFilters,
   MapAsset,
   LayerItemView,
   VectorFilterView,
@@ -34,23 +32,17 @@ define([
     after(() => MetacatUI.appModel.removeCSS(styleId));
 
     beforeEach(() => {
-      const filters = new VectorFilters([
-        {
-          filterType: "categorical",
-          property: "year",
-          allValues: [2018, 2019, 2020],
-          values: [2018, 2019],
-        },
-        {
-          filterType: "categorical",
-          property: "region",
-          allValues: ["north", "south"],
-          values: ["north"],
-        },
-      ]);
-      [years, regions] = filters.models;
       asset = new MapAsset({
-        filters,
+        filters: [
+          { property: "year", values: [2018, 2019] },
+          {
+            filterType: "categorical",
+            property: "region",
+            allValues: ["north", "south"],
+            values: ["north"],
+          },
+          { property: "DN", values: [0] },
+        ],
         colorPalette: {
           property: "year",
           colors: [2018, 2019, 2020].map((value) => ({
@@ -59,6 +51,7 @@ define([
           })),
         },
       });
+      [years, regions] = asset.get("filters").models;
       view = new VectorFilterView({ model: asset });
       document.body.append(view.el);
       view.render();
@@ -154,7 +147,9 @@ define([
       function swatch(year) {
         return Array.from(
           legend.el.querySelectorAll(".categorical-swatch__value"),
-        ).find((label) => label.textContent === `Season ${year}`);
+        )
+          .find((label) => label.textContent === `Season ${year}`)
+          .closest("button");
       }
 
       swatch(2019).click();
@@ -166,9 +161,9 @@ define([
 
       open(select);
       option(select, 2019).click();
-      expect(swatch(2019).style.opacity).to.equal("1");
+      expect(swatch(2019).getAttribute("aria-pressed")).to.equal("true");
       option(select, 2019).click();
-      expect(swatch(2019).style.opacity).to.equal("0.25");
+      expect(swatch(2019).getAttribute("aria-pressed")).to.equal("false");
 
       select.inactivate();
       swatch(2018).click();
@@ -192,9 +187,11 @@ define([
       expect(asset.isVisible()).to.be.true;
       expectSelection([2018, 2019, 2020], 3);
       expect(years.get("values")).to.deep.equal([2018, 2019, 2020]);
-      expect(
-        [2018, 2019, 2020].map((year) => swatch(year).style.opacity),
-      ).to.deep.equal(["1", "1", "1"]);
+      expect(swatch(2020).getAttribute("aria-pressed")).to.equal("true");
+
+      asset.resetVisibility();
+      expectSelection([2018, 2019], 3);
+      expect(swatch(2020).getAttribute("aria-pressed")).to.equal("false");
     });
 
     it("keeps each property's selection and updates the count when options change", () => {
@@ -216,6 +213,22 @@ define([
       option(property, "year").click();
       expectSelection([2018, 2019], 3);
       expect(option(view.valuesSelect, "north")).to.be.null;
+    });
+
+    it("keeps zero as a number after clearing and reselecting it", () => {
+      open(view.propertySelect);
+      option(view.propertySelect, "DN").click();
+      expectSelection([0], 1);
+      open(view.valuesSelect);
+      const zero = option(view.valuesSelect, 0);
+      expect(zero.textContent.trim()).to.equal("0");
+      zero.click();
+      expectSelection([], 1);
+      expect(asset.isVisible()).to.be.false;
+      zero.click();
+      expectSelection([0], 1);
+      expect(view.filterModel.get("values")).to.deep.equal([0]);
+      expect(asset.isVisible()).to.be.true;
     });
 
     it("shows selected values as chips by default", () => {

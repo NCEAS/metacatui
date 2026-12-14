@@ -1,6 +1,6 @@
-<div class="<%= classNames.header %>">
-  <i class="icon-list-ul legend-container__header-icon"></i>
-  <div class="legend-container__header-name">Legend</div>
-  <i class="icon-caret-down <%= classNames.expandIcon %>"></i>
-</div>
+<button type="button" class="<%= classNames.header %>" aria-expanded="<%= expanded %>">
+  <i class="<%= classNames.listIcon %> <%= classNames.headerIcon %>" aria-hidden="true"></i>
+  <span class="<%= classNames.headerName %>"><%= label %></span>
+  <i class="<%= classNames.caretIcon %> <%= classNames.expandIcon %>" aria-hidden="true"></i>
+</button>
 <div class="<%= classNames.content %>"></div>

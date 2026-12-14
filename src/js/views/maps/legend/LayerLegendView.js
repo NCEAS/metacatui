@@ -75,7 +75,7 @@ define([
         }
       },
 
-      /** Populates the view template with variabels. */
+      /** Render the legend heading and palette container */
       renderTemplate() {
         let name;
         const property = this.model.get("label") || this.model.get("property");
@@ -92,11 +92,8 @@ define([
           }),
         );
 
-        // Insert the filter icon to the right of the label element text. This
-        //  icon appears for layers that are "filterable" based on their
-        //  atrributes.
-        this.swatchEl = this.el.querySelector(`.${CLASS_NAMES.layerName}`);
-        if (this.filterModel && this.swatchEl) {
+        const heading = this.el.querySelector(`.${CLASS_NAMES.layerName}`);
+        if (this.filterModel && heading) {
           const filterIconEl = document.createElement("span");
           const classes = [
             CLASS_NAMES.icon,
@@ -106,29 +103,34 @@ define([
           filterIconEl.classList.add(...classes);
           filterIconEl.title = "Filter by property"; // add tooltip
           filterIconEl.innerHTML = `<i class="icon icon-filter"></i>`;
-          this.swatchEl.prepend(filterIconEl);
+          heading.prepend(filterIconEl);
         }
       },
 
-      /** Fills the palette div with categorical swatches. */
+      /** Show a swatch for each allowed category */
       renderCategoricalPalette() {
+        const choices = this.filterModel?.get("allValues");
+        const colors = this.model
+          .get("colors")
+          .filter((color) => !choices || choices.includes(color.get("value")));
+        if (!colors.length) return;
+
         this.renderTemplate();
-        this.model.get("colors").forEach((color) => {
-          // if (color.get("value")) {
-          // const swatch = new CategoricalSwatchView({ model: color });
+        const palette = this.el.querySelector(`.${CLASS_NAMES.palette}`);
+        this.swatches = colors.map((color) => {
           const swatch = new CategoricalSwatchView({
+            tagName: this.filterModel ? "button" : "div",
             model: color,
             filterModel: this.filterModel,
             layerModel: this.layerModel,
           });
           swatch.render();
-
-          this.$(`.${CLASS_NAMES.palette}`).append(swatch.el);
-          // }
+          palette.append(swatch.el);
+          return swatch;
         });
       },
 
-      /** Fills the palette div with a continuous swatch. */
+      /** Show the continuous colour scale */
       renderContinuousPalette() {
         this.renderTemplate();
         const swatch = new ContinuousSwatchView({
@@ -137,6 +139,17 @@ define([
         swatch.render();
 
         this.$(`.${CLASS_NAMES.palette}`).append(swatch.el);
+        this.swatches = [swatch];
+      },
+
+      /**
+       * Remove the swatches and their listeners with the layer legend.
+       * @returns {LayerLegendView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.swatches?.forEach((swatch) => swatch.remove());
+        return Backbone.View.prototype.remove.call(this);
       },
     },
   );

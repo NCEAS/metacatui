@@ -36,23 +36,23 @@ define([
        */
       model: null,
 
-      /**
-       * A function that gives the events this view will listen to and the associated
-       * function to call.
-       * @returns {object} Returns an object with events in the format 'event selector':
-       * 'function'
-       */
-      events() {
-        return {
-          click: "onLegendItemClick", // fires when you click anywhere on each legend swatch element
-        };
-      },
+      /** @inheritdoc */
+      events: { click: "onLegendItemClick" },
 
       /** @inheritdoc */
       initialize(options) {
         this.model = options.model;
         this.filterModel = options.filterModel;
         this.layer = options.layerModel;
+        if (this.filterModel) {
+          this.el.type = "button";
+          this.el.classList.add(CLASS_NAMES.listItem);
+          this.listenTo(
+            this.filterModel,
+            "change:values",
+            this.showFilterStatus,
+          );
+        }
       },
 
       /** @inheritdoc */
@@ -69,37 +69,28 @@ define([
           this.model.getCss(),
         );
 
-        if (this.filterModel) {
-          this.el.classList.add(CLASS_NAMES.listItem);
-          this.showFilterStatus();
-        }
+        if (this.filterModel) this.showFilterStatus();
       },
 
-      /** Dim the swatch and label when its value is unselected */
+      /** Update the selection without moving keyboard focus */
       showFilterStatus() {
-        const opacity = this.model.get("filterActive") ? 1 : 0.25;
-        this.$(`.${CLASS_NAMES.swatch}`).css("opacity", opacity);
-        this.$(`.${CLASS_NAMES.value}`).css("opacity", opacity);
+        const selected = this.filterModel
+          .get("values")
+          .includes(this.model.get("value"));
+        this.el.setAttribute("aria-pressed", String(selected));
       },
 
-      /** Toggle this value and hide the layer when the last value is cleared */
+      /** Toggle the category by its stored value */
       onLegendItemClick() {
         if (!this.filterModel) return;
 
         const selectedValue = this.model.get("value");
-        const oldFilterValues = this.filterModel.get("values") || [];
+        const oldFilterValues = this.filterModel.get("values");
         const wasSelected = oldFilterValues.includes(selectedValue);
         const newFilterValues = wasSelected
           ? oldFilterValues.filter((value) => value !== selectedValue)
           : [...oldFilterValues, selectedValue];
-        this.model.set("filterActive", !wasSelected);
-
-        // Hide before clearing because an empty filter matches every value.
-        if (!newFilterValues.length) {
-          this.layer.setVisibility(false);
-        }
-        this.filterModel.set("values", newFilterValues);
-        this.showFilterStatus();
+        this.layer.setFilterValues(this.filterModel, newFilterValues);
       },
     },
   );

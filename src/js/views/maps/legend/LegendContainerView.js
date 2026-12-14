@@ -7,9 +7,14 @@ define([
   "text!templates/maps/legend/legend-container.html",
 ], (Backbone, _, LayerLegendView, Template) => {
   const BASE_CLASS = "legend-container";
+  const LEGEND_LABEL = "Legend";
   const CLASS_NAMES = {
     content: `${BASE_CLASS}__content`,
     header: `${BASE_CLASS}__header`,
+    headerIcon: `${BASE_CLASS}__header-icon`,
+    headerName: `${BASE_CLASS}__header-name`,
+    listIcon: "icon-list-ul",
+    caretIcon: "icon-caret-down",
     expandIcon: `${BASE_CLASS}__header-expand`,
     expanded: `${BASE_CLASS}--expanded`,
   };
@@ -49,74 +54,43 @@ define([
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
+            label: LEGEND_LABEL,
+            expanded: this.el.classList.contains(CLASS_NAMES.expanded),
           }),
         );
 
-        this.updateLegend();
         this.listenTo(this.model, "change:allLayers", this.render);
-        const allLayers =
+        this.layers =
           typeof this.model.getAllLayers === "function"
             ? this.model.getAllLayers()
             : this.model.get("allLayers")?.models || [];
 
-        allLayers.forEach((layer) => {
+        this.layers.forEach((layer) => {
           this.listenTo(
             layer,
             "change:visible change:hideInLegend",
             this.updateLegend,
           );
-
-          const filter = this.getEditablePaletteFilter(layer);
-          if (filter) {
-            this.listenTo(filter, "change:values", this.updateLegend);
-          }
         });
+        this.updateLegend();
       },
 
-      /**
-       * Find the editable filter for the palette's property.
-       * @param {MapAsset} layer The layer that supplies the palette
-       * @returns {VectorFilter|undefined} The matching editable filter
-       * @since 0.0.0
-       */
-      getEditablePaletteFilter(layer) {
-        const property = layer.get("colorPalette")?.get("property");
-        return layer
-          .get("filters")
-          ?.getEditableFilters?.()
-          .find((filter) => filter.get("property") === property);
-      },
-
-      /**
-       * Highlight swatches for the values selected in the filter.
-       * @param {AssetColorPalette} colorPaletteModel The layer's color palette
-       * @param {VectorFilter} filter The editable filter for that palette
-       */
-      updateColorPalette(colorPaletteModel, filter) {
-        const selected = filter.get("values");
-        colorPaletteModel.get("colors").forEach((color) => {
-          color.set("filterActive", selected.includes(color.get("value")));
-        });
-      },
-
-      /**
-       * Toggles the expanded state of the legend container.
-       */
+      /** Open or close the legend */
       toggleExpanded() {
-        this.$el.toggleClass(CLASS_NAMES.expanded);
+        const expanded = this.el.classList.toggle(CLASS_NAMES.expanded);
+        this.$(`.${CLASS_NAMES.header}`).attr("aria-expanded", expanded);
       },
 
-      /**
-       * Updates the legend with the current color palettes.
-       */
+      /** Show the palettes for visible layers */
       updateLegend() {
-        const content = this.$(`.${CLASS_NAMES.content}`).empty();
-        const allLayers =
-          typeof this.model.getAllLayers === "function"
-            ? this.model.getAllLayers()
-            : this.model.get("allLayers")?.models || [];
-
-        allLayers.forEach((layer) => {
+        const content = this.el.querySelector(`.${CLASS_NAMES.content}`);
+        // Move focus to the header before removing the focused swatch.
+        if (content.contains(document.activeElement)) {
+          this.el.querySelector(`.${CLASS_NAMES.header}`).focus();
+        }
+        this.legendViews?.forEach((view) => view.remove());
+        this.legendViews = [];
+        this.layers.forEach((layer) => {
           const palette = layer.get("colorPalette");
           if (
             !layer.get("visible") ||
@@ -127,12 +101,10 @@ define([
             return;
           }
 
-          const filterModel = this.getEditablePaletteFilter(layer);
-
-          if (filterModel) {
-            this.updateColorPalette(palette, filterModel);
-          }
-
+          const filterModel = layer
+            .get("filters")
+            ?.getEditableFilters()
+            .find((filter) => filter.matchesPalette(palette));
           const layerLegendView = new LayerLegendView({
             filterModel,
             model: palette,
@@ -140,8 +112,30 @@ define([
             layerModel: layer,
           });
           layerLegendView.render();
-          content.append(layerLegendView.el);
+          if (layerLegendView.el.childElementCount) {
+            this.legendViews.push(layerLegendView);
+            content.append(layerLegendView.el);
+          }
         });
+      },
+
+      /**
+       * Stop listening for layer and filter changes when the map closes.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.stopListening();
+        this.legendViews?.forEach((view) => view.remove());
+      },
+
+      /**
+       * Remove the layer legends and the legend container.
+       * @returns {LegendContainerView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.onClose();
+        return Backbone.View.prototype.remove.call(this);
       },
     },
   );
