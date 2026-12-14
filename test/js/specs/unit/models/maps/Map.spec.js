@@ -399,6 +399,40 @@ define([
     });
 
     describe("resetLayerVisibility", () => {
+      it("restores the initial filter selections on visible and hidden layers", () => {
+        const map = new Map({
+          layers: [true, false].map((visible) => ({
+            type: "GeoJsonDataSource",
+            cesiumOptions: {
+              data: { type: "FeatureCollection", features: [] },
+            },
+            visible,
+            filters: [
+              { property: "year", allValues: [2019, 2020], values: [2019] },
+              { property: "region", allValues: ["north", "south"] },
+            ],
+          })),
+        });
+        const [shown, hidden] = map.getAllLayers();
+        for (const layer of [shown, hidden]) {
+          layer.setVisibility(false);
+          const [year, region] = layer.get("filters").models;
+          year.set("values", []);
+          region.set("values", ["south"]);
+        }
+
+        map.resetLayerVisibility();
+
+        expect(shown.isVisible()).to.be.true;
+        expect(hidden.isVisible()).to.be.false;
+        for (const layer of [shown, hidden]) {
+          expect(layer.get("filters").pluck("values")).to.deep.equal([
+            [2019],
+            ["north", "south"],
+          ]);
+        }
+      });
+
       it("restores each layer's configured visibility and opacity", () => {
         const map = new Map({
           layers: [

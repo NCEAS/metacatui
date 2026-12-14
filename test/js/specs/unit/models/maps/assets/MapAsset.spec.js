@@ -228,7 +228,7 @@ define([
       expect(asset.get("filters").at(0).get("allValues")).to.deep.equal([5]);
     });
 
-    it("warns about invalid selections and keeps the original filter config", () => {
+    it("warns about invalid selections and resets to the valid defaults", () => {
       const filters = [
         {
           property: "kind",
@@ -249,6 +249,11 @@ define([
         expect(years.get("values")).to.deep.equal([2019, 2020]);
         expect(warn.calledWithMatch(/kind.*misc/)).to.be.true;
         expect(warn.calledWithMatch(/year.*2021/)).to.be.true;
+        kinds.set("values", ["station"]);
+        years.set("values", [2019]);
+        asset.resetVisibility();
+        expect(kinds.get("values")).to.deep.equal(["tower"]);
+        expect(years.get("values")).to.deep.equal([2019, 2020]);
         expect(asset.toConfig().filters).to.deep.equal(filters);
       } finally {
         warn.restore();
@@ -433,7 +438,7 @@ define([
       expect(hidden.attributes).to.include({ visible: false, opacity: 0.8 });
     });
 
-    it("restores all cleared choices before Reset shows the layer", () => {
+    it("restores cleared filters and keeps partial selections when showing a layer", () => {
       const filters = new VectorFilters([
         {
           filterType: "categorical",
@@ -462,7 +467,7 @@ define([
       asset.once("change:visible", () => {
         selectionOnShow = years.get("values");
       });
-      asset.resetVisibility();
+      asset.setVisibility(true, 0.4);
 
       expect(asset.attributes).to.include({ visible: true, opacity: 0.4 });
       expect(selectionOnShow).to.deep.equal([2019, 2020]);

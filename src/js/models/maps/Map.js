@@ -1049,7 +1049,7 @@ define([
         this.zoomTo(this.get("homePosition"));
       },
 
-      /** Restore each layer's configured visibility and opacity. */
+      /** Restore each layer's initial filters, visibility and opacity */
       resetLayerVisibility() {
         this.getAllLayers().forEach((layer) => layer.resetVisibility());
       },

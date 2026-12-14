@@ -9,6 +9,7 @@ define([
   "models/maps/viewfinder/ViewfinderCardModel",
   "collections/maps/viewfinder/ViewfinderCards",
   "models/maps/GeoPoint",
+  "collections/maps/VectorFilters",
   // The file extension is required for files loaded from the /test directory.
   "/test/js/specs/shared/clean-state.js",
 ], (
@@ -20,6 +21,7 @@ define([
   ViewfinderCardModel,
   ViewfinderCards,
   GeoPoint,
+  VectorFilters,
   cleanState,
 ) => {
   const should = chai.should();
@@ -352,9 +354,14 @@ define([
     });
 
     describe("selecting a viewfinder card", () => {
-      it("shows only the card's enabled layers, raising one at 0% to 50%", () => {
+      it("shows only enabled layers, restores cleared filters and raises 0% opacity to 50%", () => {
         const [enabled, excluded] = state.model.mapModel.getAllLayers();
+        const filters = new VectorFilters([
+          { property: "year", allValues: [2019, 2020], values: [2019] },
+        ]);
+        enabled.set("filters", filters);
         enabled.set("opacity", 0);
+        filters.at(0).set("values", []);
         excluded.set("visible", true);
 
         state.model.selectViewfinderCard(
@@ -362,6 +369,7 @@ define([
         );
 
         expect(enabled.attributes).to.include({ visible: true, opacity: 0.5 });
+        expect(filters.at(0).get("values")).to.deep.equal([2019, 2020]);
         expect(excluded.get("visible")).to.be.false;
       });
 
