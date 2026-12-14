@@ -255,8 +255,8 @@ define([
        * custom properties can be used in the filters, colorPalette, or featureTemplate.
        * So far, custom strings and formatted dates are supported. Eventually, the
        * custom properties may be expanded to support formatted numbers and booleans.
-       * @property {MapConfig#VectorFilterConfig} [filters] - A set of conditions used
-       * to show or hide specific features of this tileset.
+       * @property {(MapConfig#VectorFilterConfig|MapConfig#VectorFilterConfig[])} [filters]
+       * A single filter or an array of filters that determine which features to show.
        * @property {MapConfig#Notification} [notification] A custom badge and message to
        * display about the layer in the Layer list. For example, this could highlight
        * the layer if it is new, give a warning if they layer is under development, etc.
@@ -435,10 +435,11 @@ define([
           );
         }
 
-        if (Array.isArray(assetConfigCopy.filters)) {
+        const { filters } = assetConfigCopy;
+        if (filters && !(filters instanceof VectorFilters)) {
           this.set(
             "filters",
-            new VectorFilters(assetConfigCopy.filters, {
+            new VectorFilters(filters, {
               colorPalette: this.get("colorPalette"),
             }),
           );

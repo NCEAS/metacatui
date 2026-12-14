@@ -151,6 +151,30 @@ define([
       expect(asset.toConfig().colorPalette.colors[0].color).to.equal("#008800");
     });
 
+    it("applies and resets a single filter supplied as an object", () => {
+      const filters = {
+        property: "year",
+        allValues: [2019, 2020],
+        values: [2019],
+      };
+      for (const Layer of [CesiumVectorData, Cesium3DTileset]) {
+        const asset = new Layer({
+          visible: false,
+          configuredVisibility: false,
+          filters,
+        });
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.false;
+
+        asset.get("filters").at(0).set("values", [2020]);
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.true;
+        expect(asset.toConfig().filters).to.deep.equal(filters);
+
+        asset.resetVisibility();
+        expect(asset.featureIsVisible({ year: 2019 })).to.be.true;
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.false;
+      }
+    });
+
     it("adds palette choices without changing the selection or saved config", () => {
       const asset = new CesiumVectorData({
         visible: false,
