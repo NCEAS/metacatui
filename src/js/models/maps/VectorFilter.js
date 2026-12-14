@@ -139,6 +139,18 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /**
+       * Check whether the viewer can choose between categories.
+       * @returns {boolean} True for a categorical filter with at least two choices
+       * @since 0.0.0
+       */
+      isEditable() {
+        return (
+          this.get("filterType") === CATEGORICAL &&
+          this.get("allValues").length > 1
+        );
+      },
+
+      /**
        * Check whether the palette defines categories for this property.
        * @param {AssetColorPalette} [palette] The layer's colour palette
        * @returns {boolean} True if the palette matches this filter

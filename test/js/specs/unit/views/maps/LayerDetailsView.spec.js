@@ -221,11 +221,33 @@ define([
         .be.false;
     });
 
-    it("omits the entire filter section for a layer with only numeric filters", () => {
+    it("labels the year dropdown and still shows only towers", () => {
+      const asset = new MapAsset({
+        status: "ready",
+        filters: [
+          { property: "kind", values: ["tower"] },
+          { property: "year", allValues: [2020, 2021] },
+        ],
+      });
+      openPanel(asset);
+
+      const label = view.el.querySelector(`${filterProperty} label`);
+      expect(label.textContent).to.equal("year");
+      expect(view.$(`${filterProperty} .ui.dropdown`)).to.have.lengthOf(0);
+      const { search } = $.fn.dropdown.settings.selector;
+      const input = view.$(filterValues).find(search)[0];
+      expect(input.getAttribute("aria-labelledby")).to.equal(label.id);
+      expect(asset.featureIsVisible({ year: 2020, kind: "tower" })).to.be.true;
+      expect(asset.featureIsVisible({ year: 2020, kind: "station" })).to.be
+        .false;
+    });
+
+    it("omits the filter section when no filter offers a choice", () => {
       const asset = new MapAsset({
         status: "ready",
         filters: new VectorFilters([
           { filterType: "numeric", property: "depth", min: 10 },
+          { property: "kind", allValues: ["tower"] },
         ]),
       });
       openPanel(asset);

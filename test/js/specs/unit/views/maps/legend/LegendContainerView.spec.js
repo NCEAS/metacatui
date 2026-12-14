@@ -205,6 +205,28 @@ define([
         expect(filters.featureIsVisible({})).to.be.false;
       });
 
+      it("shows the only allowed category without a button or filter icon", () => {
+        const layer = new MapAsset({
+          colorPalette: {
+            property: "kind",
+            colors: [
+              { color: "#1be3ee", value: "station" },
+              { color: "#1b22ee", value: "tower" },
+            ],
+          },
+          filters: [{ property: "kind", allValues: ["tower"] }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        const content = state.harness.getContent();
+        expect(content.find(SELECTORS.label).text()).to.equal("tower");
+        expect(content.find("button")).to.have.lengthOf(0);
+        expect(content.find(SELECTORS.filterIcon)).to.have.lengthOf(0);
+        content.find(SELECTORS.label)[0].click();
+        expect(layer.isVisible()).to.be.true;
+      });
+
       it("matches an empty property name and toggles the numeric value zero", () => {
         const layer = new MapAsset({
           label: "Observations",
