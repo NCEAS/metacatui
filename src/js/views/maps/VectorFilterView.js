@@ -74,7 +74,7 @@ define([
         }
 
         this.$el.html(this.template({}));
-        this.renderPropertySelect();
+        if (this.editableFilters.length > 1) this.renderPropertySelect();
         this.showFilter(this.filterModel);
         return this;
       },
@@ -142,7 +142,9 @@ define([
             : [],
           selected: this.filterModel.get("values") || [],
           placeholderText: LABELS.valuesPlaceholder,
-          inputLabel: LABELS.values,
+          inputLabel: this.propertySelect
+            ? LABELS.values
+            : this.filterModel.get("property") || LABELS.values,
           showSelectionCount: true,
         });
         const container = this.el.querySelector(
@@ -150,6 +152,12 @@ define([
         );
         container.append(this.valuesSelect.el);
         this.valuesSelect.render();
+        if (!this.propertySelect) {
+          // Move the label Fomantic linked to the search input.
+          this.el
+            .querySelector(`.${this.classes.filterPropertyDropdownContainer}`)
+            .replaceChildren(this.valuesSelect.labelEl);
+        }
         this.listenTo(
           this.valuesSelect.model,
           "change:selected",

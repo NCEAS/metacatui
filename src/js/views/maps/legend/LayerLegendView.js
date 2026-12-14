@@ -75,8 +75,11 @@ define([
         }
       },
 
-      /** Render the legend heading and palette container */
-      renderTemplate() {
+      /**
+       * Render the legend heading and palette container.
+       * @param {boolean} [showFilterIcon] Whether the viewer can toggle categories
+       */
+      renderTemplate(showFilterIcon = false) {
         let name;
         const property = this.model.get("label") || this.model.get("property");
         if (this.layerName && property) {
@@ -93,7 +96,7 @@ define([
         );
 
         const heading = this.el.querySelector(`.${CLASS_NAMES.layerName}`);
-        if (this.filterModel && heading) {
+        if (showFilterIcon && heading) {
           const filterIconEl = document.createElement("span");
           const classes = [
             CLASS_NAMES.icon,
@@ -115,13 +118,14 @@ define([
           .filter((color) => !choices || choices.includes(color.get("value")));
         if (!colors.length) return;
 
-        this.renderTemplate();
+        const editable = this.filterModel?.isEditable();
+        this.renderTemplate(editable);
         const palette = this.el.querySelector(`.${CLASS_NAMES.palette}`);
         this.swatches = colors.map((color) => {
           const swatch = new CategoricalSwatchView({
-            tagName: this.filterModel ? "button" : "div",
+            tagName: editable ? "button" : "div",
             model: color,
-            filterModel: this.filterModel,
+            filterModel: editable ? this.filterModel : undefined,
             layerModel: this.layerModel,
           });
           swatch.render();

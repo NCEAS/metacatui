@@ -27,11 +27,20 @@ define([
       model: VectorFilter,
 
       /**
-       * Get categorical filters with choices, in layer order.
-       * @returns {VectorFilter[]} Filters the viewer can edit
+       * Get the filters the viewer can edit, in layer order.
+       * @returns {VectorFilter[]} Categorical filters with at least two choices
        * @since 0.0.0
        */
       getEditableFilters() {
+        return this.filter((filter) => filter.isEditable());
+      },
+
+      /**
+       * Include fixed categories when resetting the layer or building its legend.
+       * @returns {VectorFilter[]} Categorical filters with at least one choice
+       * @since 0.0.0
+       */
+      getCategoricalFiltersWithChoices() {
         return this.filter((filter) => {
           const allValues = filter.get("allValues");
           return (

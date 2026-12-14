@@ -103,7 +103,7 @@ define([
 
           const filterModel = layer
             .get("filters")
-            ?.getEditableFilters()
+            ?.getCategoricalFiltersWithChoices()
             .find((filter) => filter.matchesPalette(palette));
           const layerLegendView = new LayerLegendView({
             filterModel,

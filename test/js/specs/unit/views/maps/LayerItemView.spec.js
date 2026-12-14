@@ -298,6 +298,7 @@ define([
           filters: new VectorFilters([
             { filterType: "numeric", property: "area", max: 10000 },
             { property: "region", allValues: [] },
+            { property: "kind", allValues: ["tower"] },
           ]),
         });
         const view = new LayerItemView({ model: asset });

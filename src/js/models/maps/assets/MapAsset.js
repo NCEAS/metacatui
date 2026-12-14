@@ -558,7 +558,7 @@ define([
           : this.get("opacity");
         if (attributes.visible && !this.get("visible") && nextOpacity > 0) {
           this.get("filters")
-            ?.getEditableFilters()
+            ?.getCategoricalFiltersWithChoices()
             .forEach((filter) => {
               if (!filter.get("values").length) {
                 filter.set("values", [...filter.get("allValues")]);
@@ -575,7 +575,7 @@ define([
        */
       resetVisibility() {
         this.get("filters")
-          ?.getEditableFilters()
+          ?.getCategoricalFiltersWithChoices()
           .forEach((filter) => {
             filter.set("values", [...filter.get("defaultValues")]);
           });

@@ -41,7 +41,7 @@ define([
             allValues: ["north", "south"],
             values: ["north"],
           },
-          { property: "DN", values: [0] },
+          { property: "DN", allValues: [0, 1], values: [0] },
         ],
         colorPalette: {
           property: "year",
@@ -218,15 +218,15 @@ define([
     it("keeps zero as a number after clearing and reselecting it", () => {
       open(view.propertySelect);
       option(view.propertySelect, "DN").click();
-      expectSelection([0], 1);
+      expectSelection([0], 2);
       open(view.valuesSelect);
       const zero = option(view.valuesSelect, 0);
       expect(zero.textContent.trim()).to.equal("0");
       zero.click();
-      expectSelection([], 1);
+      expectSelection([], 2);
       expect(asset.isVisible()).to.be.false;
       zero.click();
-      expectSelection([0], 1);
+      expectSelection([0], 2);
       expect(view.filterModel.get("values")).to.deep.equal([0]);
       expect(asset.isVisible()).to.be.true;
     });
