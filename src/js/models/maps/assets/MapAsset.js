@@ -544,22 +544,28 @@ define([
           ? attributes.opacity
           : this.get("opacity");
         if (attributes.visible && !this.get("visible") && nextOpacity > 0) {
-          const filters = this.get("filters")?.getEditableFilters?.();
-          filters?.forEach((filter) => {
-            if (!filter.get("values").length) {
-              filter.set("values", [...filter.get("allValues")]);
-            }
-          });
+          this.get("filters")
+            ?.getEditableFilters()
+            .forEach((filter) => {
+              if (!filter.get("values").length) {
+                filter.set("values", [...filter.get("allValues")]);
+              }
+            });
         }
         this.set(attributes);
       },
 
       /**
-       * Restore configured visibility and opacity.
+       * Restore the initial filter selections, visibility and opacity.
        * Failed layers stay hidden until they recover.
        * @since 0.0.0
        */
       resetVisibility() {
+        this.get("filters")
+          ?.getEditableFilters()
+          .forEach((filter) => {
+            filter.set("values", [...filter.get("defaultValues")]);
+          });
         this.setVisibility(
           this.get("configuredVisibility") && !this.startsTransparent(),
           this._configValues.opacity,

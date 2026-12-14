@@ -49,9 +49,17 @@ define([
       );
     }
 
-    it("shows a hidden layer before zooming to its extent", () => {
+    it("shows the layer and restores cleared filters when zooming to its extent", () => {
       const zoomTo = sinon.stub();
-      const asset = new MapAsset({ visible: false, mapModel: { zoomTo } });
+      const filters = new VectorFilters([
+        { property: "year", allValues: [2019, 2020], values: [2019] },
+      ]);
+      const asset = new MapAsset({
+        visible: false,
+        filters,
+        mapModel: { zoomTo },
+      });
+      filters.at(0).set("values", []);
       openPanel(asset);
       expect(asset.isVisible()).to.be.false;
       const shown = sinon.spy();
@@ -60,6 +68,7 @@ define([
       view.el.querySelector(zoomButton).click();
 
       expect(asset.isVisible()).to.be.true;
+      expect(filters.at(0).get("values")).to.deep.equal([2019, 2020]);
       expect(zoomTo.calledOnceWithExactly(asset)).to.be.true;
       expect(shown.calledBefore(zoomTo)).to.be.true;
     });
