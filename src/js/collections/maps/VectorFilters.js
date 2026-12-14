@@ -1,13 +1,6 @@
 "use strict";
 
-define([
-  "jquery",
-  "underscore",
-  "backbone",
-  "models/maps/VectorFilter",
-], function ($, _, Backbone, VectorFilter) {
-  const CATEGORICAL = "categorical";
-
+define(["backbone", "models/maps/VectorFilter"], (Backbone, VectorFilter) => {
   /**
    * @class VectorFilters
    * @classdesc A VectorFilters collection is a set of conditions used to show or hide
@@ -41,14 +34,7 @@ define([
        * @since 0.0.0
        */
       getCategoricalFiltersWithChoices() {
-        return this.filter((filter) => {
-          const allValues = filter.get("allValues");
-          return (
-            filter.get("filterType") === CATEGORICAL &&
-            Array.isArray(allValues) &&
-            allValues.length > 0
-          );
-        });
+        return this.filter((filter) => filter.getChoiceCount() > 0);
       },
 
       /**

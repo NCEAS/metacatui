@@ -1,6 +1,6 @@
 "use strict";
 
-define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
+define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
   const CATEGORICAL = "categorical";
   const FILTER_EVENTS =
     "change:values change:allValues change:min change:max change:filterType";
@@ -100,6 +100,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
 
       /**
        * Set the choices and initial selection for a categorical filter.
+       * Keep the first occurrence of each value in both lists.
        * @param {MapConfig#VectorFilterConfig} [config] The layer's filter config
        * @param {object} [options] Options from the filters collection
        * @param {AssetColorPalette} [options.colorPalette] The layer's palette
@@ -107,10 +108,11 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       initialize(config, { colorPalette } = {}) {
         if (this.get("filterType") !== CATEGORICAL) return;
 
-        let choices = config?.allValues;
-        let selection = Array.isArray(config?.values) ? config.values : [];
-        if (Array.isArray(choices) && choices.length) {
-          const invalid = _.difference(selection, choices);
+        let choices = ValueUtilities.dedupeArray(config?.allValues);
+        let selection = ValueUtilities.dedupeArray(config?.values);
+
+        if (choices.length) {
+          const invalid = selection.filter((value) => !choices.includes(value));
           if (invalid.length) {
             console.warn(
               `Map filter "${this.get("property")}" ignored values outside allValues (${invalid.join(", ")}).`,
@@ -123,14 +125,14 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
             .get("colors")
             .pluck("value")
             .filter((value) => value != null);
-          choices = _.union(categories, selection);
+          choices = ValueUtilities.dedupeArray([...categories, ...selection]);
         } else {
           choices = selection;
         }
 
         if (!selection.length) selection = choices;
         this.set({
-          allValues: [...choices],
+          allValues: choices,
           values: [...selection],
           defaultValues: [...selection],
         });
@@ -139,15 +141,24 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /**
+       * Count the categories available for this filter.
+       * @returns {number} The number of choices, or 0 for a numeric filter
+       * @since 0.0.0
+       */
+      getChoiceCount() {
+        const choices = this.get("allValues");
+        return this.get("filterType") === CATEGORICAL && Array.isArray(choices)
+          ? choices.length
+          : 0;
+      },
+
+      /**
        * Check whether the viewer can choose between categories.
        * @returns {boolean} True for a categorical filter with at least two choices
        * @since 0.0.0
        */
       isEditable() {
-        return (
-          this.get("filterType") === CATEGORICAL &&
-          this.get("allValues").length > 1
-        );
+        return this.getChoiceCount() > 1;
       },
 
       /**
@@ -188,7 +199,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
           if (this.get("filterType") === CATEGORICAL) {
             var values = this.get("values");
             if (values.length > 0) {
-              visible = _.contains(values, properties[this.get("property")]);
+              visible = values.includes(properties[this.get("property")]);
             }
           } else if (this.get("filterType") === "numeric") {
             var max = this.get("max");
@@ -222,12 +233,10 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
         const type = this.get("filterType");
         if (type === CATEGORICAL) {
           const values = this.get("values");
-          const allValues = this.get("allValues");
           return (
             Array.isArray(values) &&
-            Array.isArray(allValues) &&
             values.length > 0 &&
-            values.length < allValues.length
+            values.length < this.getChoiceCount()
           );
         }
         if (type === "numeric") {
