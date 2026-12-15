@@ -1,10 +1,11 @@
 "use strict";
 
-define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
-  Backbone,
-  Semantic,
-  OptionModel,
-) => {
+define([
+  "backbone",
+  "semantic",
+  "models/searchSelect/SearchSelectOption",
+  "xss",
+], (Backbone, Semantic, OptionModel, filterXSS) => {
   const CLASS_NAMES = {
     icon: "icon",
     iconOnLeft: "icon-on-left",
@@ -12,6 +13,12 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
   };
   const VALUE_ATTRIBUTE = "data-value";
   const TEXT_ATTRIBUTE = "data-text";
+  // Allowed HTML tags must be a subset of showdown xss filter, since dropdown
+  // labels can support more limited HTML than a markdown -> HTML doc.
+  const LABEL_FORMATTING = {
+    allowList: { b: [], em: [], i: [], strong: [], sub: [], sup: [], u: [] },
+    stripIgnoreTag: true,
+  };
 
   /**
    * @class
@@ -79,23 +86,27 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
 
       /** @inheritdoc */
       render() {
-        this.el.innerHTML = "";
         this.removeTooltip();
 
         const label = this.model.get("label");
+        if (this.model.get("allowLabelFormatting")) {
+          this.el.innerHTML = filterXSS(label, LABEL_FORMATTING);
+        } else {
+          this.el.textContent = label;
+        }
+
+        const text = this.el.textContent;
         const value = this.model.get("value") ?? "";
         if (this.useOptionId) {
           this.el.setAttribute(VALUE_ATTRIBUTE, this.model.cid);
           // Keep both the label and the original value searchable.
-          this.el.setAttribute(TEXT_ATTRIBUTE, `${label}\n${value}`);
+          this.el.setAttribute(TEXT_ATTRIBUTE, `${text}\n${value}`);
         } else {
-          this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? label : value);
+          this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? text : value);
         }
 
-        const decorEl = this.createIconEl() || this.createImageEl() || "";
-        const labelEl = document.createTextNode(label);
-
-        this.el.append(decorEl, labelEl);
+        const decorEl = this.createIconEl() || this.createImageEl();
+        if (decorEl) this.el.prepend(decorEl);
         return this;
       },
 
