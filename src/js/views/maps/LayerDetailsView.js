@@ -9,6 +9,7 @@ define([
   "text!templates/maps/layer-details.html",
 ], (_, Backbone, sanitizeHTML, trustedContent, LayerControlsView, Template) => {
   const BASE_CLASS = "layer-details";
+  const HTTP_PREFIX = /^https?:\/\//i;
   const CLASS_NAMES = {
     base: BASE_CLASS,
     open: `${BASE_CLASS}--open`,
@@ -28,7 +29,7 @@ define([
   const LABELS = {
     close: "Close layer details",
     download: "Download",
-    viewDataset: "View dataset",
+    moreInfo: "More info",
     zoom: "Zoom to extent",
   };
 
@@ -107,10 +108,11 @@ define([
         const zoom = this.el.querySelector(`button.${this.classes.zoom}`);
         const links = [
           [LABELS.download, model.get("downloadLink")],
-          [LABELS.viewDataset, model.get("moreInfoLink")],
+          [LABELS.moreInfo, model.get("moreInfoLink")],
         ];
         links.forEach(([label, url]) => {
-          if (!trustedContent.isHttpUrl(url)) return;
+          // Browsers can treat "https:/example.org" as a path on this site.
+          if (!HTTP_PREFIX.test(url) || !trustedContent.isHttpUrl(url)) return;
           const link = document.createElement("a");
           link.href = url;
           link.target = "_blank";

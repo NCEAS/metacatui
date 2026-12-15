@@ -100,9 +100,9 @@
   /* ORDERING */
   --map-z-index-base: 1;
   --map-z-index-top-shadow: calc(var(--map-z-index-base) + 1);
-  --map-z-index-layer-details: calc(var(--map-z-index-top-shadow) + 1);
-  --map-z-index-feature-info: calc(var(--map-z-index-layer-details) + 1);
-  --map-z-index-visualization-panel: calc(var(--map-z-index-feature-info) + 1);
+  --map-z-index-feature-info: calc(var(--map-z-index-top-shadow) + 1);
+  --map-z-index-layer-details: calc(var(--map-z-index-feature-info) + 1);
+  --map-z-index-visualization-panel: calc(var(--map-z-index-layer-details) + 1);
 }
 
 /* hide the credits until we can find a better placement for them */
@@ -370,6 +370,8 @@
   max-width: 100%;
   max-height: 100%;
   overflow: auto;
+  border-radius: var(--map-border-radius-big) var(--map-border-radius-big) 0 0;
+  box-shadow: var(--map-shadow-md);
   /* required to be placed above map widget in firefox: */
   z-index: var(--map-z-index-layer-details);
 }
@@ -1224,14 +1226,12 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-details {
   width: var(--map-width-toolbar);
-  border-top-right-radius: var(--map-border-radius-big);
-  border-top-left-radius: var(--map-border-radius-big);
+  border-radius: inherit;
   background-color: var(
     --portal-col-primary-1,
     var(--map-col-bkg-lighter__deprecate)
   );
   color: var(--portal-col-neutral-8, var(--map-col-text__deprecate));
-  box-shadow: var(--map-shadow-md);
   max-width: 100%;
   box-sizing: border-box;
   /* Don't show the details panel unless it also has the layer-details--open class */
