@@ -20,6 +20,7 @@ define([
   const SELECTORS = {
     header: ".legend-container__header",
     label: ".categorical-swatch__value",
+    swatch: ".categorical-swatch__swatch",
     filterIcon: ".list-item__filter-icon",
   };
 
@@ -154,7 +155,7 @@ define([
         expect(layer.get("filters").at(0).get("values")).to.deep.equal([
           "tower",
         ]);
-        const chip = station.querySelector(".categorical-swatch__swatch");
+        const chip = station.querySelector(SELECTORS.swatch);
         const label = station.querySelector(SELECTORS.label);
         expect(Number(getComputedStyle(label).opacity))
           .to.be.greaterThan(Number(getComputedStyle(chip).opacity))
@@ -171,7 +172,7 @@ define([
         ).to.have.lengthOf(2);
       });
 
-      it("hides excluded categories and lets viewers reselect a category", () => {
+      it("shows allowed categories in their map colours and hides excluded ones", () => {
         const layer = new MapAsset({
           colorPalette: {
             property: "kind",
@@ -193,16 +194,26 @@ define([
         state.view.render();
 
         const content = state.harness.getContent();
-        expect(content.find(SELECTORS.label).text()).to.equal("station");
+        const buttons = content.find("button").get();
+        expect(
+          buttons.map((button) => button.textContent.trim()),
+        ).to.deep.equal(["station", "tower"]);
         expect(content.find(SELECTORS.filterIcon)).to.have.lengthOf(1);
-        const button = content.find("button")[0];
-        expect(button.getAttribute("aria-pressed")).to.equal("false");
-        button.click();
-        expect(button.getAttribute("aria-pressed")).to.equal("true");
+        const [station, tower] = buttons;
+        expect(
+          tower.querySelector(SELECTORS.swatch).style.backgroundColor,
+        ).to.equal("rgb(17, 17, 17)");
+        expect(tower.getAttribute("aria-pressed")).to.equal("true");
+        expect(station.getAttribute("aria-pressed")).to.equal("false");
+        station.click();
+        expect(station.getAttribute("aria-pressed")).to.equal("true");
         const filters = layer.get("filters");
         expect(filters.at(0).get("values")).to.deep.equal(["tower", "station"]);
         expect(filters.featureIsVisible({ kind: "misc" })).to.be.false;
         expect(filters.featureIsVisible({})).to.be.false;
+        tower.click();
+        expect(filters.at(0).get("values")).to.deep.equal(["station"]);
+        expect(tower.getAttribute("aria-pressed")).to.equal("false");
       });
 
       it("shows the only allowed category without a button or filter icon", () => {
@@ -240,7 +251,7 @@ define([
         expect(layer.get("filters").at(0).get("values")).to.deep.equal([1]);
       });
 
-      it("omits the legend entry when no palette categories are permitted", () => {
+      it("shows a single permitted value in the fallback colour without a button", () => {
         const layer = new MapAsset({
           label: "Observations",
           colorPalette: { property: "count", colors: COLORS_CONFIG },
@@ -249,7 +260,45 @@ define([
         state.view.model.set("layers", new MapAssets([layer]));
         state.view.render();
 
-        expect(state.harness.getContent().children()).to.have.lengthOf(0);
+        const content = state.harness.getContent();
+        expect(content.find(SELECTORS.label).text()).to.equal("1");
+        expect(
+          content.find(SELECTORS.swatch)[0].style.backgroundColor,
+        ).to.equal("rgb(27, 227, 238)");
+        expect(content.find("button")).to.have.lengthOf(0);
+      });
+
+      it("uses the last palette colour for selected values missing from the palette", () => {
+        const layer = new MapAsset({
+          colorPalette: {
+            property: "cover",
+            colors: [
+              { color: "#114477", value: "water", label: "H<sub>2</sub>O" },
+              { color: "#337788", value: "trees", label: "Forest" },
+            ],
+          },
+          filters: [{ property: "cover", values: [0, "Ice & <snow>"] }],
+        });
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+
+        const content = state.harness.getContent();
+        expect(content.find("sub").text()).to.equal("2");
+        const selected = content.find('button[aria-pressed="true"]').get();
+        expect(
+          selected.map((button) => button.textContent.trim()),
+        ).to.deep.equal(["0", "Ice & <snow>"]);
+        const { red, green, blue } = layer.getColor({ cover: 0 });
+        const fallback = `rgb(${red * 255}, ${green * 255}, ${blue * 255})`;
+        for (const button of selected) {
+          const chip = button.querySelector(SELECTORS.swatch);
+          expect(chip.style.backgroundColor).to.equal(fallback);
+        }
+        selected[0].click();
+        expect(layer.get("filters").at(0).get("values")).to.deep.equal([
+          "Ice & <snow>",
+        ]);
+        expect(layer.get("colorPalette").get("colors").length).to.equal(2);
       });
 
       it("ignores swatch clicks for a matching numeric filter", () => {

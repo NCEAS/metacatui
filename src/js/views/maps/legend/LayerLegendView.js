@@ -3,7 +3,7 @@
 define([
   "backbone",
   "underscore",
-  "models/maps/AssetColorPalette",
+  "models/maps/AssetColor",
   "showdownXssFilter",
   "views/maps/legend/CategoricalSwatchView",
   "views/maps/legend/ContinuousSwatchView",
@@ -11,7 +11,7 @@ define([
 ], (
   Backbone,
   _,
-  AssetColorPalette,
+  AssetColor,
   sanitizeHTML,
   CategoricalSwatchView,
   ContinuousSwatchView,
@@ -112,10 +112,21 @@ define([
 
       /** Show a swatch for each allowed category */
       renderCategoricalPalette() {
-        const choices = this.filterModel?.get("allValues");
-        const colors = this.model
-          .get("colors")
-          .filter((color) => !choices || choices.includes(color.get("value")));
+        const colors = [];
+        const remainingChoices = new Set(this.filterModel?.get("allValues"));
+        this.model.get("colors").forEach((color) => {
+          const value = color.get("value");
+          if (this.filterModel && !remainingChoices.has(value)) return;
+          colors.push(color);
+          remainingChoices.delete(value);
+        });
+
+        // Keep choices independently selectable when they share the fallback colour.
+        remainingChoices.forEach((value) => {
+          colors.push(
+            new AssetColor({ value, color: this.model.getDefaultColor() }),
+          );
+        });
         if (!colors.length) return;
 
         const editable = this.filterModel?.isEditable();

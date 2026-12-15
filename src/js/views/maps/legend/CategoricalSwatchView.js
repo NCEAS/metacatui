@@ -3,8 +3,9 @@
 define([
   "backbone",
   "underscore",
+  "showdownXssFilter",
   "text!templates/maps/legend/categorical-swatch.html",
-], (Backbone, _, Template) => {
+], (Backbone, _, sanitizeHTML, Template) => {
   const BASE_CLASS = "categorical-swatch";
   const CLASS_NAMES = {
     listItem: "list-item",
@@ -57,12 +58,11 @@ define([
 
       /** @inheritdoc */
       render() {
-        this.$el.html(
-          this.template({
-            classNames: CLASS_NAMES,
-            value: this.model.get("label") || this.model.get("value"),
-          }),
-        );
+        this.$el.html(this.template({ classNames: CLASS_NAMES }));
+        const caption = this.el.querySelector(`.${CLASS_NAMES.value}`);
+        const label = this.model.get("label");
+        if (label) caption.innerHTML = sanitizeHTML(label);
+        else caption.textContent = this.model.get("value");
 
         this.$(`.${CLASS_NAMES.swatch}`).css(
           "background-color",
