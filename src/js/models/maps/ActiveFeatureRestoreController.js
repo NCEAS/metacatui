@@ -417,39 +417,42 @@ define([
     },
 
     /**
-     * Search layers for features matching the given feature state and return
-     * feature attribute objects ready to be passed to selectFeatures().
-     * @param {Array.<{featureId: string, layerId: (string|null)}>} features
-     * Feature state entries to search for.
-     * @param {Array<object>} [layers] Layers to search within.
-     * @returns {object[]} Matching feature attribute objects.
+     * Check the layer's current filters when a requested feature loads.
+     * @param {Array<{featureId: string, layerId: ?string}>} requests
+     * Features still to restore
+     * @param {MapAsset[]} layers Visible layers that support feature lookup
+     * @returns {object} Visible feature attributes, hidden request keys and
+     * requests that haven't loaded yet
      * @since 2.40.0
      */
-    findFeatureAttributes(features, layers = this.mapModel.getAllLayers()) {
-      const normalizedFeatures = normalizeFeatureState(features);
-
-      return normalizedFeatures.reduce((result, featureState) => {
-        const candidateLayers = layers.filter((layer) => {
-          if (typeof layer.getFeatureById !== "function") return false;
-          if (layer.get("status") === "error") return false;
-          if (!featureState.layerId) return true;
-          return normalizeId(layer.get("layerId")) === featureState.layerId;
-        });
-
-        const featureAttrs = candidateLayers.reduce((foundAttrs, layer) => {
-          if (foundAttrs) return foundAttrs;
-
-          const feature = layer.getFeatureById(featureState.featureId);
-          if (!feature || typeof layer.getFeatureAttributes !== "function") {
-            return foundAttrs;
+    findFeatureAttributes(requests, layers) {
+      const found = [];
+      const hiddenKeys = new Set();
+      const missing = [];
+      requests.forEach((request) => {
+        const attrs = layers.reduce((match, layer) => {
+          if (match) return match;
+          if (
+            request.layerId &&
+            normalizeId(layer.get("layerId")) !== request.layerId
+          ) {
+            return null;
           }
-
-          return layer.getFeatureAttributes(feature) || foundAttrs;
+          const feature = layer.getFeatureById(request.featureId);
+          return feature ? layer.getFeatureAttributes?.(feature) : null;
         }, null);
 
-        if (featureAttrs) result.push(featureAttrs);
-        return result;
-      }, []);
+        if (!attrs) {
+          missing.push(request);
+        } else if (
+          attrs.mapAsset?.featureIsVisible?.(attrs.properties) === false
+        ) {
+          hiddenKeys.add(getFeatureStateKey(request));
+        } else {
+          found.push(attrs);
+        }
+      });
+      return { found, hiddenKeys, missing };
     },
 
     /**
@@ -485,12 +488,9 @@ define([
       }
 
       const selectedFeatures = mapModel.getSelectedFeatures();
-      const selectedRequestedFeatures = getFeatureStateFromSelections(
-        selectedFeatures?.models || [],
-      ).filter((featureState) =>
-        activeFeatures.some((requestedFeature) =>
-          matchesRequestedFeature(requestedFeature, featureState),
-        ),
+      const selected = getFeatureStateFromSelections(selectedFeatures?.models);
+      const pending = activeFeatures.filter(
+        (request) => !isFeatureResolved(request, selected),
       );
       const allSearchableLayers = mapModel
         .getAllLayers()
@@ -500,113 +500,55 @@ define([
             typeof layer.getFeatureById === "function" &&
             layer.get("status") !== "error",
         );
-      const featureAttrs = this.findFeatureAttributes(
-        activeFeatures,
+      const { found, hiddenKeys, missing } = this.findFeatureAttributes(
+        pending,
         allSearchableLayers,
       );
-      const resolvedFeatures = selectedRequestedFeatures.slice();
-
-      featureAttrs.forEach((feature) => {
-        const featureState = getFeatureStateFromSelection(feature);
-        if (featureState) resolvedFeatures.push(featureState);
-      });
-
-      const unresolvedFeatures = activeFeatures.filter(
-        (featureState) => !isFeatureResolved(featureState, resolvedFeatures),
-      );
+      if (hiddenKeys.size) {
+        // Removing requests restarts the restore for the remaining features.
+        this.removeRestoreEntries((entry) =>
+          hiddenKeys.has(getFeatureStateKey(entry)),
+        );
+        return;
+      }
       const searchableLayerIds = allSearchableLayers
         .map(
           (layer) =>
             normalizeId(layer.get("layerId")) || normalizeId(layer.cid),
         )
         .filter((layerId) => typeof layerId === "string" && layerId.length);
-      const restoreScopeKey = serializeRestoreScopeKey(
-        activeFeatures.map((feature) => getFeatureStateKey(feature)),
-        searchableLayerIds,
-      );
       const canResolveAsynchronously = allSearchableLayers.some(
         (layer) =>
           layer.get("status") !== "ready" ||
           typeof layer.waitForFeatureById === "function",
       );
       const existingSession = this.getSession();
-      let restoreSession = existingSession;
+      const restoreSession =
+        missing.length && canResolveAsynchronously
+          ? this.beginSession(activeFeatures, searchableLayerIds)
+          : null;
 
-      if (
-        unresolvedFeatures.length &&
-        canResolveAsynchronously &&
-        existingSession?.key !== restoreScopeKey
-      ) {
-        restoreSession = this.beginSession(activeFeatures, searchableLayerIds);
-      }
-
-      if (featureAttrs.length) {
+      if (found.length) {
         mapModel.selectFeatures(
-          mergeFeatureSelections(selectedFeatures?.models || [], featureAttrs),
+          mergeFeatureSelections(selectedFeatures?.models || [], found),
         );
       }
 
-      if (!unresolvedFeatures.length) {
+      if (!missing.length || !allSearchableLayers.length) {
         this.clearSession();
         return;
       }
 
-      if (!allSearchableLayers.length) {
-        this.clearSession();
-        return;
-      }
-
-      if (!canResolveAsynchronously) {
+      if (!restoreSession) {
         this.clearSession();
         mapModel.syncSelectedFeaturesToUrl();
         return;
       }
 
-      if (
-        this.getSession()?.key === restoreScopeKey &&
-        existingSession?.key === restoreScopeKey
-      ) {
-        return;
-      }
+      if (restoreSession === existingSession) return;
 
       const selectIfFound = () => {
-        if (!this.isActiveSession(restoreSession)) return;
-
-        const selectedFeatureStates = getFeatureStateFromSelections(
-          mapModel.getSelectedFeatures()?.models || [],
-        );
-        if (
-          activeFeatures.every((featureState) =>
-            isFeatureResolved(featureState, selectedFeatureStates),
-          )
-        ) {
-          this.clearSession();
-          return;
-        }
-
-        const attrs = this.findFeatureAttributes(
-          activeFeatures,
-          allSearchableLayers,
-        );
-        if (attrs.length) {
-          mapModel.selectFeatures(
-            mergeFeatureSelections(
-              mapModel.getSelectedFeatures()?.models || [],
-              attrs,
-            ),
-          );
-        }
-
-        const resolvedAfterRetry = getFeatureStateFromSelections(
-          mapModel.getSelectedFeatures()?.models || [],
-        );
-        if (
-          activeFeatures.every((featureState) =>
-            isFeatureResolved(featureState, resolvedAfterRetry),
-          )
-        ) {
-          this.clearSession();
-        }
+        if (this.isActiveSession(restoreSession)) this.applyRestoreState();
       };
 
       const registerTileWaiters = (layer) => {
@@ -626,18 +568,17 @@ define([
         });
 
         missingFeatures.forEach((featureState) => {
-          const cancel = layer.waitForFeatureById(featureState.featureId, () =>
-            selectIfFound(),
+          const cancel = layer.waitForFeatureById(
+            featureState.featureId,
+            selectIfFound,
           );
           this.addWaiter(cancel, restoreSession);
         });
       };
 
-      if (!allSearchableLayers.length) return;
-
       allSearchableLayers.forEach((layer) => {
         const layerId = normalizeId(layer.get("layerId"));
-        const isRelevantLayer = unresolvedFeatures.some(
+        const isRelevantLayer = missing.some(
           (featureState) =>
             !featureState.layerId || featureState.layerId === layerId,
         );
