@@ -1,26 +1,27 @@
 define([
   "jquery",
   "views/maps/LayerDetailsView",
-  "views/maps/LayerNavigationView",
+  "views/maps/LayerControlsView",
   "views/maps/LayerOpacityView",
   "views/maps/VectorFilterView",
   "models/maps/assets/MapAsset",
   "collections/maps/VectorFilters",
+  `text!${MetacatUI.root}/css/map-view.css`,
 ], (
   $,
   LayerDetailsView,
-  LayerNavigationView,
+  LayerControlsView,
   LayerOpacityView,
   VectorFilterView,
   MapAsset,
   VectorFilters,
+  mapCSS,
 ) => {
   const { expect } = chai;
-  const CLASS_NAMES = {
-    infoDescription: "layer-info__description",
-    infoLinks: "layer-info__links",
-  };
-  const zoomButton = `.${LayerNavigationView.prototype.classes.extentButton}`;
+  const panelClasses = LayerDetailsView.prototype.classes;
+  const controlClasses = LayerControlsView.prototype.classes;
+  const zoomButton = `button.${panelClasses.zoom}`;
+  const actionLinks = `.${panelClasses.actions} a`;
   const opacityClasses = LayerOpacityView.prototype.classes;
   const opacitySlider = `.${opacityClasses.sliderContainer}`;
   const filterProperty = `.${VectorFilterView.prototype.classes.filterPropertyDropdownContainer}`;
@@ -28,6 +29,9 @@ define([
 
   describe("LayerDetailsView Test Suite", () => {
     let view;
+
+    before(() => MetacatUI.appModel.addCSS(mapCSS, "layerDetailsTestStyles"));
+    after(() => MetacatUI.appModel.removeCSS("layerDetailsTestStyles"));
 
     function openPanel(asset) {
       view = new LayerDetailsView({ model: asset });
@@ -49,6 +53,47 @@ define([
       );
     }
 
+    it("removes controls on close and shows the latest values on reopen", () => {
+      const asset = new MapAsset({
+        filters: [
+          { property: "year", allValues: [2020, 2021] },
+          { property: "depth", allValues: [10, 20] },
+        ],
+      });
+      view = new LayerDetailsView({ model: asset }).render();
+      document.body.append(view.el);
+      expect(view.$(opacitySlider)).to.have.length(0);
+      view.open();
+      const slider = view.$(opacitySlider);
+      const property = view.$(`${filterProperty} .ui.dropdown`).data("view");
+      const values = view.$(`${filterValues} .ui.dropdown`).data("view");
+
+      view.el.querySelector(`.${view.classes.toggle}`).click();
+      expect(asset.get("selected")).to.be.false;
+      expect(slider.slider("instance")).to.be.undefined;
+      expect(property.$selectUI).to.be.null;
+      expect(values.$selectUI).to.be.null;
+
+      asset.set("opacity", 0.4);
+      asset.get("filters").at(0).set("values", [2021]);
+      view.open();
+      expect(asset.get("selected")).to.be.true;
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.4);
+      expect(view.$(filterValues).text()).to.include("1 of 2 selected");
+    });
+
+    it("restores 50% opacity when zooming to a transparent layer", () => {
+      const zoomTo = sinon.stub();
+      const asset = new MapAsset({ opacity: 0, mapModel: { zoomTo } });
+      openPanel(asset);
+
+      view.el.querySelector(zoomButton).click();
+
+      expect(asset.isVisible()).to.be.true;
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.5);
+      expect(zoomTo.calledOnceWithExactly(asset)).to.be.true;
+    });
+
     it("shows the layer and restores cleared filters when zooming to its extent", () => {
       const zoomTo = sinon.stub();
       const filters = new VectorFilters([
@@ -69,8 +114,104 @@ define([
 
       expect(asset.isVisible()).to.be.true;
       expect(filters.at(0).get("values")).to.deep.equal([2019, 2020]);
+      expect(view.$(filterValues).text()).to.include("2 of 2 selected");
       expect(zoomTo.calledOnceWithExactly(asset)).to.be.true;
       expect(shown.calledBefore(zoomTo)).to.be.true;
+    });
+
+    it("shows formatted credits and a plain text notice without a description", () => {
+      openPanel(
+        new MapAsset({
+          attribution:
+            '<a href="https://example.org/" onclick="void(0)"><strong>Natural Earth</strong></a>',
+          notification: {
+            badge: "<b>QA</b>",
+            message: "<i>Sample</i>\nUpdated daily",
+            style: "blue",
+          },
+        }),
+      );
+      const credit = view.$(`.${controlClasses.attribution} a`);
+      expect(credit.attr("href")).to.equal("https://example.org/");
+      expect(credit.find("strong").text()).to.equal("Natural Earth");
+      expect(credit.attr("onclick")).to.be.undefined;
+      expect(view.$(`.${panelClasses.badge}--blue`).text()).to.equal(
+        "<b>QA</b>",
+      );
+      expect(
+        view.$(`.${controlClasses.notification}--blue`)[0].innerText,
+      ).to.equal("<i>Sample</i>\nUpdated daily");
+    });
+
+    it("keeps unclosed tags from wrapping the close button and slider", () => {
+      openPanel(
+        new MapAsset({
+          label: "Surveys of <i>Salmo salar",
+          description: '<a href="https://example.org/">Read the survey',
+          attribution: "Survey team",
+        }),
+      );
+      expect(view.$(`.${view.classes.label} i`).text().trim()).to.equal(
+        "Salmo salar",
+      );
+      expect(view.$(`.${view.classes.toggle}`).closest("i")).to.have.length(0);
+      expectControlsVisible(true);
+      expect(view.$(`.${controlClasses.base} a`).text()).to.equal(
+        "Read the survey",
+      );
+      expect(view.$(opacitySlider).closest("a")).to.have.length(0);
+    });
+
+    it("ignores control classes on description and credit links", () => {
+      const zoomTo = sinon.spy();
+      const asset = new MapAsset({
+        description: `<a class="${panelClasses.zoom}" href="https://example.org/">Map</a>`,
+        attribution: `<a class="${controlClasses.settings}" href="https://example.org/">Credit</a>`,
+        mapModel: { zoomTo },
+      });
+      openPanel(asset);
+      const link = view.$(`.${controlClasses.description} a`);
+      link.on("click", (event) => event.preventDefault());
+      link.trigger("click");
+      expect(zoomTo.called).to.be.false;
+
+      asset.setError("Layer unavailable");
+
+      expect(view.$(`.${controlClasses.base} a:visible`)).to.have.length(2);
+      expectControlsVisible(false);
+    });
+
+    it("sets HTTP(S) links to open in a new tab and keeps quotes in the URL", () => {
+      const downloadLink =
+        'https://example.org/data?name=" onmouseover="void(0)';
+      const moreInfoLink = "http://example.org/info";
+      openPanel(new MapAsset({ downloadLink, moreInfoLink }));
+      const links = view.$(actionLinks).get();
+      expect(links.map((link) => link.textContent.trim())).to.deep.equal([
+        "Download",
+        "View dataset",
+      ]);
+      expect(links.map((link) => link.getAttribute("href"))).to.deep.equal([
+        downloadLink,
+        moreInfoLink,
+      ]);
+      expect(links.every((link) => link.target === "_blank")).to.be.true;
+      expect(view.$("[onmouseover]")).to.have.length(0);
+    });
+
+    it("skips invalid dataset links and keeps valid ones", () => {
+      const moreInfoLink = "https://example.org/info";
+      openPanel(
+        new MapAsset({ downloadLink: "javascript:void(0)", moreInfoLink }),
+      );
+      expect(view.$(actionLinks)).to.have.length(1);
+      expect(view.$(actionLinks).attr("href")).to.equal(moreInfoLink);
+
+      view.updateModel(
+        new MapAsset({ downloadLink: "https://", moreInfoLink: "/relative" }),
+      );
+      expect(view.$(actionLinks)).to.have.length(0);
+      expectControlsVisible(true);
     });
 
     for (const hasFilters of [false, true]) {
@@ -81,6 +222,7 @@ define([
         const asset = new MapAsset({
           status: "ready",
           description,
+          notification: { message: "Provisional data" },
           moreInfoLink,
           downloadLink,
           filters: hasFilters
@@ -93,9 +235,12 @@ define([
 
         function expectPanelState(controlsVisible) {
           expect(
-            view.$(`.${CLASS_NAMES.infoDescription}:visible`).text(),
+            view.$(`.${controlClasses.description}:visible`).text(),
           ).to.equal(description);
-          const links = view.$(`.${CLASS_NAMES.infoLinks} a:visible`).get();
+          expect(
+            view.$(`.${controlClasses.notification}:visible`).text(),
+          ).to.equal("Provisional data");
+          const links = view.$(`${actionLinks}:visible`).get();
           expect(links.map((link) => link.href)).to.have.members([
             moreInfoLink,
             downloadLink,
@@ -110,32 +255,51 @@ define([
 
         asset.setError("Layer unavailable");
         expectPanelState(false);
+        view.close();
+        view.open();
+        expectPanelState(false);
 
         asset.setReady();
         expectPanelState(true);
       });
     }
 
-    it("keeps the current layer's controls visible when the previous layer reports an error", () => {
-      const rivers = new MapAsset({ label: "Rivers", status: "ready" });
+    it("tracks only the current layer's status, filters and opacity after a switch", () => {
+      const rivers = new MapAsset({
+        label: "Rivers",
+        status: "ready",
+        filters: [{ property: "year", allValues: [2020, 2021] }],
+      });
       const lakes = new MapAsset({
         label: "Lakes",
         status: "ready",
+        opacity: 0.6,
         filters: new VectorFilters([
           { property: "depth", allValues: [10, 20], values: [10] },
         ]),
       });
       openPanel(rivers);
+      const oldSlider = view.$(opacitySlider);
+      const oldZoom = view.el.querySelector(zoomButton);
       view.updateModel(lakes);
-      expectControlsVisible(true);
+      expect(oldSlider.slider("instance")).to.be.undefined;
+      const values = view.$(`${filterValues} .ui.dropdown`).data("view");
 
       rivers.setError("Layer unavailable");
+      rivers.get("filters").at(0).set("values", [2021]);
+      rivers.set("opacity", 0.1);
 
-      expect(
-        view.el.querySelector(`.${view.classes.label}`).textContent,
-      ).to.equal("Lakes");
+      expect(oldZoom.hidden).to.be.false;
+      expect(view.$(`.${view.classes.label}`).text().trim()).to.equal("Lakes");
       expectControlsVisible(true);
       expect(view.$(filterValues).is(":visible")).to.be.true;
+      expect(values.model.get("selected")).to.deep.equal([10]);
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.6);
+
+      lakes.get("filters").at(0).set("values", [20]);
+      lakes.set("opacity", 0.8);
+      expect(values.model.get("selected")).to.deep.equal([20]);
+      expect(view.$(opacitySlider).slider("value")).to.equal(0.8);
     });
 
     it("stops rebuilding the previous layer's value menu after a switch", () => {
@@ -263,7 +427,7 @@ define([
         .false;
     });
 
-    it("omits the filter section when no filter offers a choice", () => {
+    it("omits the filter row when no filter offers a choice", () => {
       const asset = new MapAsset({
         status: "ready",
         filters: new VectorFilters([
@@ -274,7 +438,7 @@ define([
       openPanel(asset);
 
       expect(view.$(filterProperty).length).to.equal(0);
-      expect(view.el.textContent).not.to.include("Filter by Property");
+      expect(view.$(`.${controlClasses.filter}`)).to.have.length(0);
       expectControlsVisible(true);
     });
 
