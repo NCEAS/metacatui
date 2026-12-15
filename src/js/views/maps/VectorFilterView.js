@@ -135,12 +135,11 @@ define([
         const colors = this.filterModel.matchesPalette(palette)
           ? palette.get("colors")
           : null;
-        const options = this.filterModel.get("allValues").map((value) => {
-          const label = colors?.findWhere({ value })?.get("label");
-          return label
-            ? { value, label, allowLabelFormatting: true }
-            : { value, label: value };
-        });
+        const options = this.filterModel.get("allValues").map((value) => ({
+          value,
+          label: colors?.findWhere({ value })?.get("label"),
+          allowLabelFormatting: true,
+        }));
         this.valuesSelect = this.renderSelect(
           this.classes.valuesDropdownContainer,
           {
