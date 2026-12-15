@@ -18,6 +18,8 @@ define(["backbone"], (Backbone) => {
      * @property {string} image - The complete path to an image to use instead of an
      * icon. If both icon and image are provided, the icon will be used.
      * @property {string} label - The label to show for the option
+     * @property {boolean} allowLabelFormatting Allow inline HTML formatting
+     * in the menu label
      * @property {string} description - A description of the option, displayed as a
      * tooltip when the user hovers over the label
      * @property {string} value - If the value differs from the label, the value to
@@ -30,6 +32,7 @@ define(["backbone"], (Backbone) => {
         icon: "",
         image: "",
         label: "",
+        allowLabelFormatting: false,
         description: "",
         value: "",
         category: "",

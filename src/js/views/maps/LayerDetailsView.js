@@ -125,7 +125,7 @@ define([
           showTitle: true,
           hideIfError: true,
           renderIf: (model) =>
-            Boolean(model?.get("filters")?.getEditableFilters?.().length),
+            Boolean(model?.get("filters")?.getEditableFilters().length),
         },
         {
           label: "Opacity",

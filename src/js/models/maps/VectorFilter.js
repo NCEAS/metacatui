@@ -146,9 +146,8 @@ define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
        * @since 0.0.0
        */
       getChoiceCount() {
-        const choices = this.get("allValues");
-        return this.get("filterType") === CATEGORICAL && Array.isArray(choices)
-          ? choices.length
+        return this.get("filterType") === CATEGORICAL
+          ? this.get("allValues").length
           : 0;
       },
 

@@ -142,7 +142,7 @@ define([
           this.insertIcon();
         }
 
-        if (this.model.get("filters")?.getEditableFilters?.().length) {
+        if (this.model.get("filters")?.getEditableFilters().length) {
           this.insertFilterIcon();
         }
 

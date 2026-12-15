@@ -61,7 +61,7 @@ define([
       /** Start with the first filter the viewer can edit */
       initialize() {
         this.editableFilters =
-          this.model?.get("filters")?.getEditableFilters?.() ?? [];
+          this.model?.get("filters")?.getEditableFilters() ?? [];
         [this.filterModel] = this.editableFilters;
       },
 
@@ -135,10 +135,12 @@ define([
         const colors = this.filterModel.matchesPalette(palette)
           ? palette.get("colors")
           : null;
-        const options = this.filterModel.get("allValues").map((value) => ({
-          value,
-          label: colors?.findWhere({ value })?.get("label") || value,
-        }));
+        const options = this.filterModel.get("allValues").map((value) => {
+          const label = colors?.findWhere({ value })?.get("label");
+          return label
+            ? { value, label, allowLabelFormatting: true }
+            : { value, label: value };
+        });
         this.valuesSelect = this.renderSelect(
           this.classes.valuesDropdownContainer,
           {
