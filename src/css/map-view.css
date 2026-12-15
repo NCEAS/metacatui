@@ -1272,6 +1272,39 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   width: 2rem;
 }
 
+.layer-controls__notification {
+  white-space: pre-line;
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem;
+  background-color: var(
+    --portal-col-neutral-00,
+    var(--map-col-buttons__deprecate)
+  );
+  border-radius: var(--map-border-radius-small);
+  border: 1px solid var(--portal-col-primary-2);
+}
+
+.layer-controls__notification--blue {
+  background-color: var(--map-col-blue);
+  color: var(--map-col-text-on-blue);
+}
+
+.layer-controls__notification--green {
+  background-color: var(--map-col-green);
+  color: var(--map-col-text-on-green);
+}
+
+.layer-controls__notification--yellow {
+  background-color: var(--map-col-yellow);
+  color: var(--map-col-text-on-yellow, var(--map-col-bkg-lighter__deprecate));
+}
+
+.layer-controls__notification--contrast {
+  background-color: var(--portal-col-neutral-8, var(--map-col-text__deprecate));
+  color: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
+  opacity: var(--map-no-brightness-or-opacity-tweaks, 0.95);
+}
+
 /* The notification div holds a badge & message, if one is set */
 .layer-details__notification {
   margin: 0.5rem 0 1rem;
@@ -1313,6 +1346,42 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 0.5rem;
   grid-column: 1 / 3;
   padding: 1rem 1.5rem;
+}
+
+.layer-controls {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 1rem;
+}
+
+.layer-controls__filter,
+.layer-controls__opacity {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.layer-controls__label {
+  /* the important is needed to overwrite more specific styles set on portal title tags */
+  color: var(--portal-col-neutral-8, var(--map-col-text__deprecate)) !important;
+  margin: 0;
+  font-weight: 500;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.layer-controls__description {
+  font-size: 1rem;
+  line-height: 1.5;
+  max-height: 22rem;
+  overflow: auto;
+}
+
+.layer-controls__attribution {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--portal-col-neutral-5);
 }
 
 .layer-detail {

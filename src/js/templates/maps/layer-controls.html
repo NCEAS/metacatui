@@ -1,0 +1,13 @@
+<% if (notice?.message) { %>
+  <div class="<%= classNames.notification %> <%- notice.style ? classNames.notification + '--' + notice.style : '' %>"><%- notice.message %></div>
+<% } %>
+<div class="<%= classNames.settings %>">
+  <% if (hasEditableFilters) { %>
+    <div class="<%= classNames.filter %>">
+      <h5 class="<%= classNames.label %>">Filter by Property</h5>
+    </div>
+  <% } %>
+  <div class="<%= classNames.opacity %>">
+    <h5 class="<%= classNames.label %>">Opacity</h5>
+  </div>
+</div>
