@@ -189,7 +189,7 @@ define([
       const links = view.$(actionLinks).get();
       expect(links.map((link) => link.textContent.trim())).to.deep.equal([
         "Download",
-        "View dataset",
+        "More info",
       ]);
       expect(links.map((link) => link.getAttribute("href"))).to.deep.equal([
         downloadLink,
