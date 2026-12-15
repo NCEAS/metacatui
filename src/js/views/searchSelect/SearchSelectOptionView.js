@@ -11,6 +11,7 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
     iconOnRight: "icon-on-right",
   };
   const VALUE_ATTRIBUTE = "data-value";
+  const TEXT_ATTRIBUTE = "data-text";
 
   /**
    * @class
@@ -63,9 +64,11 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
        * @param {object} [opts] Options for the view
        * @param {SearchSelectOption} [opts.model] The option to display
        * @param {boolean} [opts.useListbox] Render a listbox option
+       * @param {boolean} [opts.useOptionId] Use the option ID as the dropdown value
        */
       initialize(opts = {}) {
         this.model = opts?.model || new OptionModel();
+        this.useOptionId = opts.useOptionId;
         if (opts.useListbox) {
           this.el.id = this.cid;
           this.el.setAttribute("role", "option");
@@ -81,7 +84,13 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
 
         const label = this.model.get("label");
         const value = this.model.get("value") ?? "";
-        this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? label : value);
+        if (this.useOptionId) {
+          this.el.setAttribute(VALUE_ATTRIBUTE, this.model.cid);
+          // Keep both the label and the original value searchable.
+          this.el.setAttribute(TEXT_ATTRIBUTE, `${label}\n${value}`);
+        } else {
+          this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? label : value);
+        }
 
         const decorEl = this.createIconEl() || this.createImageEl() || "";
         const labelEl = document.createTextNode(label);

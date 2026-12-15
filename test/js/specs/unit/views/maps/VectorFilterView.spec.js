@@ -63,20 +63,23 @@ define([
       view.remove();
     });
 
-    function option(select, value) {
-      return select.menuEl.querySelector(`[data-value="${value}"]`);
+    function option(select, label) {
+      const items = select.menuEl.querySelectorAll(selector.item);
+      return Array.from(items).find(
+        (item) => item.textContent.trim() === label,
+      );
     }
 
-    function expectSelection(values, total) {
+    function expectSelection(labels, total) {
       const select = view.valuesSelect;
       expect(select.placeholderEl.textContent).to.equal(
-        `${values.length} of ${total} selected`,
+        `${labels.length} of ${total} selected`,
       );
       const active = Array.from(
         select.menuEl.querySelectorAll(`${selector.item}.${className.active}`),
-        (item) => item.dataset.value,
+        (item) => item.textContent.trim(),
       );
-      expect(active).to.have.members(values.map(String));
+      expect(active).to.have.members(labels);
       expect(select.getLabels()).to.be.empty;
     }
 
@@ -92,17 +95,17 @@ define([
     it("keeps the menu open and the search field focused when toggling the last value", () => {
       const select = view.valuesSelect;
       const input = open(select);
-      const firstYear = option(select, 2018);
-      option(select, 2019).click();
-      expectSelection([2018], 3);
+      const firstYear = option(select, "Season 2018");
+      option(select, "Season 2019").click();
+      expectSelection(["Season 2018"], 3);
       firstYear.click();
       expectSelection([], 3);
       expect(asset.isVisible()).to.be.false;
       firstYear.click();
-      expectSelection([2018], 3);
+      expectSelection(["Season 2018"], 3);
       expect(years.get("values")).to.deep.equal([2018]);
       expect(asset.isVisible()).to.be.true;
-      expect(option(view.valuesSelect, 2018)).to.equal(firstYear);
+      expect(option(view.valuesSelect, "Season 2018")).to.equal(firstYear);
       expect(document.activeElement).to.equal(input);
       expect(select.$selectUI.dropdown("is visible")).to.be.true;
     });
@@ -118,16 +121,16 @@ define([
       }
       await searchYear();
       expect(select.$(`${selector.item}:visible`).length).to.equal(1);
-      expectSelection([2018, 2019], 3);
+      expectSelection(["Season 2018", "Season 2019"], 3);
       expect($(select.placeholderEl).is(":visible")).to.be.true;
       expect(getComputedStyle(select.placeholderEl).visibility).to.equal(
         "visible",
       );
       $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
-      expectSelection([2018, 2019, 2020], 3);
+      expectSelection(["Season 2018", "Season 2019", "Season 2020"], 3);
       await searchYear();
       $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
-      expectSelection([2018, 2019], 3);
+      expectSelection(["Season 2018", "Season 2019"], 3);
       expect(years.get("values")).to.deep.equal([2018, 2019]);
       expect(document.activeElement).to.equal(input);
       expect(select.$selectUI.dropdown("is visible")).to.be.true;
@@ -142,7 +145,7 @@ define([
       document.body.append(legend.el);
       legend.render();
       const select = view.valuesSelect;
-      const firstYear = option(select, 2018);
+      const firstYear = option(select, "Season 2018");
       const writes = sinon.spy(years, "set").withArgs("values");
       function swatch(year) {
         return Array.from(
@@ -153,21 +156,21 @@ define([
       }
 
       swatch(2019).click();
-      expectSelection([2018], 3);
+      expectSelection(["Season 2018"], 3);
       swatch(2020).click();
-      expectSelection([2018, 2020], 3);
+      expectSelection(["Season 2018", "Season 2020"], 3);
       expect(writes.callCount).to.equal(2);
-      expect(option(view.valuesSelect, 2018)).to.equal(firstYear);
+      expect(option(view.valuesSelect, "Season 2018")).to.equal(firstYear);
 
       open(select);
-      option(select, 2019).click();
+      option(select, "Season 2019").click();
       expect(swatch(2019).getAttribute("aria-pressed")).to.equal("true");
-      option(select, 2019).click();
+      option(select, "Season 2019").click();
       expect(swatch(2019).getAttribute("aria-pressed")).to.equal("false");
 
       select.inactivate();
       swatch(2018).click();
-      expectSelection([2020], 3);
+      expectSelection(["Season 2020"], 3);
       const previousWrites = writes.callCount;
       let visibleWhenCleared;
       years.once("change:values", () => {
@@ -185,12 +188,12 @@ define([
       layerItem.el.querySelector(".list-item__visibility-toggle").click();
       layerItem.remove();
       expect(asset.isVisible()).to.be.true;
-      expectSelection([2018, 2019, 2020], 3);
+      expectSelection(["Season 2018", "Season 2019", "Season 2020"], 3);
       expect(years.get("values")).to.deep.equal([2018, 2019, 2020]);
       expect(swatch(2020).getAttribute("aria-pressed")).to.equal("true");
 
       asset.resetVisibility();
-      expectSelection([2018, 2019], 3);
+      expectSelection(["Season 2018", "Season 2019"], 3);
       expect(swatch(2020).getAttribute("aria-pressed")).to.equal("false");
     });
 
@@ -211,22 +214,22 @@ define([
 
       open(property);
       option(property, "year").click();
-      expectSelection([2018, 2019], 3);
-      expect(option(view.valuesSelect, "north")).to.be.null;
+      expectSelection(["Season 2018", "Season 2019"], 3);
+      expect(option(view.valuesSelect, "north")).not.to.exist;
     });
 
     it("keeps zero as a number after clearing and reselecting it", () => {
       open(view.propertySelect);
       option(view.propertySelect, "DN").click();
-      expectSelection([0], 2);
+      expectSelection(["0"], 2);
       open(view.valuesSelect);
-      const zero = option(view.valuesSelect, 0);
+      const zero = option(view.valuesSelect, "0");
       expect(zero.textContent.trim()).to.equal("0");
       zero.click();
       expectSelection([], 2);
       expect(asset.isVisible()).to.be.false;
       zero.click();
-      expectSelection([0], 2);
+      expectSelection(["0"], 2);
       expect(view.filterModel.get("values")).to.deep.equal([0]);
       expect(asset.isVisible()).to.be.true;
     });

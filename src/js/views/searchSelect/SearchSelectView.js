@@ -67,6 +67,8 @@ define([
 
   // The delimiter used to separate values in the dropdown
   const DELIMITER = ";";
+  // Fomantic treats the delimiter as a shortcut. Keep semicolons searchable.
+  const OPTION_ID_DELIMITER = "\n";
   const CLEAR_LABEL = "Clear selected values";
   const CLEAR_ICON = "×";
 
@@ -210,7 +212,7 @@ define([
         this.showLoading();
         this.renderSelectUI();
         if (this.useListbox) this.setupListbox();
-        this.showSelected(true);
+        this.showSelected();
         this.listenToModel();
         this.listenToSelectUI();
         this.checkForInvalidSelections();
@@ -224,11 +226,13 @@ define([
       renderSelectUI() {
         const view = this;
         const { $selectUI } = this;
+        const options = this.model.get("options");
 
         $selectUI.dropdown({
-          delimiter: view.showSelectionCount ? null : DELIMITER,
+          delimiter: view.showSelectionCount ? OPTION_ID_DELIMITER : DELIMITER,
           apiSettings: this.model.get("apiSettings"),
-          fullTextSearch: true,
+          // Don't let a search match across the label and its stored value.
+          fullTextSearch: view.showSelectionCount ? "exact" : true,
           duration: 90,
           forceSelection: false,
           ignoreDiacritics: true,
@@ -238,12 +242,17 @@ define([
           allowReselection: true,
           useLabels: !view.showSelectionCount,
           onChange() {
-            if (view.enabled) {
-              // Update the model with the selected values
-              const selected = $selectUI.dropdown("get values");
-              view.model.setSelected(selected ?? []);
+            if (view.showSelectionCount) {
+              if (!view.enabled) return;
+              // IDs keep 0, "0" and "" distinct in the hidden input.
+              const ids = $selectUI.dropdown("get values") || [];
+              const values = ids.map((id) => options.get(id).get("value"));
+              view.model.set("selected", values);
+              return;
             }
-            if (view.showSelectionCount) return;
+            if (view.enabled) {
+              view.model.setSelected($selectUI.dropdown("get values") ?? []);
+            }
             // Fomantic adds the labels after the change event.
             requestAnimationFrame(() => {
               if (view.$selectUI !== $selectUI) return;
@@ -253,6 +262,13 @@ define([
             });
           },
         });
+        if (this.showSelectionCount) {
+          $selectUI.dropdown("setting", {
+            match: "text",
+            message: { count: selectionCountText("{count}", options.length) },
+            placeholder: selectionCountText(0, options.length),
+          });
+        }
         $selectUI.data("view", view);
       },
 
@@ -279,6 +295,8 @@ define([
         }
         if (this.showSelectionCount) {
           placeholderEl.setAttribute("role", "status");
+          // Fomantic would treat pasted search text as option IDs.
+          this.$search.on("paste", (event) => event.stopPropagation());
         }
         this.bindListboxEvents();
 
@@ -408,28 +426,23 @@ define([
       },
 
       /**
-       * Apply the model's selected values to the dropdown in order.
-       * @param {boolean} [silent] Skip the final dropdown selection update
+       * Show the model's selection without writing it back to the model.
        * @since 2.31.0
        */
-      showSelected(silent = false) {
-        const selected = this.model.get("selected");
+      showSelected() {
         const enabledBefore = this.enabled;
         this.enabled = false;
         try {
           if (this.showSelectionCount) {
-            const total = this.model.get("options").length;
-            this.$selectUI.dropdown("setting", {
-              message: { count: selectionCountText("{count}", total) },
-              placeholder: selectionCountText(0, total),
-            });
-            this.$selectUI.dropdown("set exactly", selected);
+            const ids = this.model
+              .getSelectedModels()
+              .map((option) => option.cid);
+            this.$selectUI.dropdown("set exactly", ids);
           } else {
             // Add one at a time so that labels appear in the correct order.
-            selected.forEach((value) => {
+            this.model.get("selected").forEach((value) => {
               this.$selectUI.dropdown("set selected", value);
             });
-            if (!silent) this.$selectUI.dropdown("set selected", selected);
           }
         } finally {
           this.enabled = enabledBefore;
@@ -505,14 +518,14 @@ define([
         const { $selectUI } = this;
         this.listenTo(this.model.get("options"), "add remove reset", () => {
           if (view.showSelectionCount) {
-            // Rebuild the hidden select along with the menu.
+            // Refresh the option IDs and total count.
             view.render();
             return;
           }
           // A previously invalid selection may now be available.
           requestAnimationFrame(() => {
             if (view.$selectUI !== $selectUI) return;
-            view.showSelected(true);
+            view.showSelected();
             view.checkForInvalidSelections();
             $selectUI.dropdown("save defaults");
             $selectUI.dropdown("refresh");
@@ -650,26 +663,12 @@ define([
 
       /**
        * Store the selected values in a hidden form field.
-       * @returns {HTMLInputElement|HTMLSelectElement} The field
+       * @returns {HTMLInputElement} The field
        * @since 2.31.0
        */
       createInput() {
-        const name = `${BASE_CLASS}-${this.cid}`;
-        if (this.showSelectionCount) {
-          // A multi-select keeps values separate. Otherwise Fomantic counts
-          // semicolons in values and HTML entities as separators.
-          const select = document.createElement("select");
-          select.name = name;
-          select.multiple = true;
-          select.hidden = true;
-          this.model.get("options").each((option) => {
-            select.add(new Option(option.get("label"), option.get("value")));
-          });
-          return select;
-        }
-
         const inputEl = document.createElement("input");
-        inputEl.name = name;
+        inputEl.name = `${BASE_CLASS}-${this.cid}`;
         inputEl.type = "hidden";
         return inputEl;
       },
@@ -731,6 +730,7 @@ define([
           tooltipOptions: this.tooltipSettings,
           mode: this.model.get("submenuStyle"),
           useListbox: this.useListbox,
+          useOptionId: this.showSelectionCount,
         });
         menu.render();
         return menu;
