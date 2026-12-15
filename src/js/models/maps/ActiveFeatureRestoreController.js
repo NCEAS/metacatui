@@ -305,42 +305,41 @@ define([
     },
 
     /**
-     * Remove any feature-restore entries associated with a hidden layer.
-     * @param {MapAsset} layer The layer whose visibility changed.
-     * @returns {boolean} True when matching restore entries were removed.
+     * Stop restoring features from a hidden layer.
+     * @param {MapAsset} layer The layer that was hidden
+     * @returns {boolean} Whether any requests were removed
      * @since 2.41.0
      */
     clearFeatureRestoreEntriesForLayer(layer) {
-      const layerId = layer?.get ? layer.get("layerId") : layer?.layerId;
-      const normalizedLayerId =
-        typeof layerId === "string" ? layerId.trim() : "";
-      const activeFeatures =
-        this.mapModel.get("restoreState")?.activeFeatures || [];
-
-      if (!normalizedLayerId.length || !Array.isArray(activeFeatures)) {
-        return false;
-      }
-
-      const relevantFeatures = activeFeatures.filter((featureState) => {
-        const featureLayerId =
-          typeof featureState?.layerId === "string"
-            ? featureState.layerId.trim()
-            : "";
-        return featureLayerId === normalizedLayerId;
-      });
-
-      if (!relevantFeatures.length) {
-        return false;
-      }
-
-      const remainingFeatures = activeFeatures.filter(
-        (featureState) =>
-          !relevantFeatures.some(
-            (candidate) =>
-              candidate.featureId === featureState.featureId &&
-              candidate.layerId === featureState.layerId,
-          ),
+      const layerId = normalizeId(
+        layer?.get ? layer.get("layerId") : layer?.layerId,
       );
+      if (!layerId) return false;
+      return this.removeRestoreEntries((entry) => entry.layerId === layerId);
+    },
+
+    /**
+     * Keep a pending URL restore from selecting features hidden by Reset.
+     * @param {Feature[]} features The features that are no longer visible
+     * @since 0.0.0
+     */
+    clearHiddenFeatures(features) {
+      const hidden = getFeatureStateFromSelections(features);
+      this.removeRestoreEntries((entry) => isFeatureResolved(entry, hidden));
+    },
+
+    /**
+     * Remove matching requests from the share URL and keep waiting for the rest.
+     * @param {Function} matches Returns true for each request to remove
+     * @returns {boolean} Whether any requests were removed
+     * @since 0.0.0
+     */
+    removeRestoreEntries(matches) {
+      const activeFeatures = this.getRestoreFeatures();
+      const remainingFeatures = activeFeatures.filter(
+        (entry) => !matches(entry),
+      );
+      if (remainingFeatures.length === activeFeatures.length) return false;
 
       const restoreState = this.mapModel.get("restoreState") || {};
       this.mapModel.set("restoreState", {

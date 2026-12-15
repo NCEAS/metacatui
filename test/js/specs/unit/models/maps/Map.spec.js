@@ -433,6 +433,86 @@ define([
         }
       });
 
+      it("keeps visible selections and pending features in the share URL", () => {
+        const map = new Map({
+          showShareUrl: true,
+          layers: [
+            {
+              layerId: "surveys",
+              filters: [
+                { property: "year", allValues: [2019, 2020], values: [2019] },
+              ],
+            },
+            { layerId: "roads", status: "loading" },
+          ],
+        });
+        const [layer, roads] = map.getAllLayers();
+        roads.getFeatureById = () => null;
+        layer.setFilterValues(layer.get("filters").at(0), [2019, 2020]);
+        map.selectFeatures(
+          [2019, 2020].map((year) => ({
+            featureID: String(year),
+            mapAsset: layer,
+            properties: { id: String(year), year },
+          })),
+        );
+        const pending = { featureId: "bridge", layerId: "roads" };
+        map.set("restoreState", {
+          activeFeatures: [...map.get("restoreState").activeFeatures, pending],
+        });
+        map.applyFeatureRestoreState();
+
+        try {
+          map.resetLayerVisibility();
+
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "2019",
+          ]);
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [{ featureId: "2019", layerId: "surveys" }, pending],
+          );
+        } finally {
+          map.clearFeatureRestoreSession();
+        }
+      });
+
+      it("redraws each changed layer once and skips unchanged layers", () => {
+        const map = new Map({
+          layers: [
+            {
+              type: "Cesium3DTileset",
+              cesiumModel: {},
+              opacity: 0.7,
+              filters: [
+                { property: "year", allValues: [2019, 2020], values: [2019] },
+                { property: "region", allValues: ["north", "south"] },
+              ],
+            },
+            { type: "Cesium3DTileset", cesiumModel: {}, opacity: 0.7 },
+          ],
+        });
+        const [layer, other] = map.getAllLayers();
+        const [year, region] = layer.get("filters").models;
+        year.set("values", [2020]);
+        region.set("values", ["north"]);
+        layer.set("opacity", 0.5);
+        map.selectFeatures([
+          { mapAsset: layer, properties: { year: 2020, region: "north" } },
+        ]);
+        const redraw = sinon.spy();
+        const otherRedraw = sinon.spy();
+        layer.on("appearanceChanged", redraw);
+        other.on("appearanceChanged", otherRedraw);
+
+        map.resetLayerVisibility();
+        expect(redraw.callCount).to.equal(1);
+        expect(otherRedraw.called).to.be.false;
+
+        map.resetLayerVisibility();
+        expect(redraw.callCount).to.equal(1);
+        expect(otherRedraw.called).to.be.false;
+      });
+
       it("restores each layer's configured visibility and opacity", () => {
         const map = new Map({
           layers: [

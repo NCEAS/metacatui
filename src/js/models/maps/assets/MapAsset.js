@@ -713,6 +713,16 @@ define([
       },
 
       /**
+       * Redraw the layer now or once at the end of Reset.
+       * @since 0.0.0
+       */
+      requestAppearanceUpdate() {
+        const layersToRedraw = this.get("mapModel")?.layersToRedraw;
+        if (layersToRedraw) layersToRedraw.add(this);
+        else this.updateAppearance();
+      },
+
+      /**
        * Update the appearance of features from this asset when they are
        * selected or deselected in the map widget.
        * @since 2.27.0
@@ -747,7 +757,13 @@ define([
 
         if (selectedFeatures) {
           this.stopListening(selectedFeatures, "update");
-          this.listenTo(selectedFeatures, "update", this.updateAppearance);
+          this.listenTo(selectedFeatures, "update", (_features, options) => {
+            const { added, removed } = options.changes;
+            const inLayer = (feature) => feature.get("mapAsset") === this;
+            if (added.some(inLayer) || removed.some(inLayer)) {
+              this.requestAppearanceUpdate();
+            }
+          });
         }
 
         // Reset the listeners if the selectedFeatures collection or the
