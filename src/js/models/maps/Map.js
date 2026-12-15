@@ -638,6 +638,30 @@ define([
       },
 
       /**
+       * Deselect features hidden by their layer or its filters.
+       * @since 0.0.0
+       */
+      deselectHiddenFeatures() {
+        const selected = this.getSelectedFeatures();
+        const hidden = selected.filter((feature) => {
+          const layer = feature.get("mapAsset");
+          if (!layer) return false;
+          return (
+            !layer.isVisible() ||
+            !layer.featureIsVisible(feature.get("properties"))
+          );
+        });
+        if (!hidden.length) return;
+
+        // Closing the feature panel can end a restore that's still in progress.
+        const restoring = this.featureRestoreSession;
+        selected.remove(hidden);
+        if (restoring) {
+          this.featureRestoreController.clearHiddenFeatures(hidden);
+        }
+      },
+
+      /**
        * Find a feature by id, optionally scoped to a single layer id.
        * @param {string} featureId Feature id to find.
        * @param {string} [layerId] Optional layer id to constrain search.
@@ -1049,9 +1073,18 @@ define([
         this.zoomTo(this.get("homePosition"));
       },
 
-      /** Restore each layer's initial filters, visibility and opacity */
+      /** Restore the initial layer settings and deselect features they hide */
       resetLayerVisibility() {
-        this.getAllLayers().forEach((layer) => layer.resetVisibility());
+        // Filters, opacity and selection can each trigger a full layer redraw.
+        const layersToRedraw = new Set();
+        this.layersToRedraw = layersToRedraw;
+        try {
+          this.getAllLayers().forEach((layer) => layer.resetVisibility());
+          this.deselectHiddenFeatures();
+        } finally {
+          this.layersToRedraw = null;
+        }
+        layersToRedraw.forEach((layer) => layer.updateAppearance());
       },
 
       /**
