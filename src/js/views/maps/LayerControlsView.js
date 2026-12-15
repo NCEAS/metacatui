@@ -40,6 +40,7 @@ define([
     /** @lends LayerControlsView.prototype */ {
       type: "LayerControlsView",
       className: CLASS_NAMES.base,
+      classes: CLASS_NAMES,
       template: _.template(Template),
 
       /** @inheritdoc */

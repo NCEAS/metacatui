@@ -120,6 +120,7 @@ define([
       try {
         row.render();
         details.render();
+        details.open();
         expect(row.el.querySelector("[onerror]")).to.equal(null);
         expect(details.el.querySelector("[onerror]")).to.equal(null);
         expect(row.el.querySelector("sub").textContent).to.equal("2");
@@ -128,7 +129,9 @@ define([
           details.el.querySelector(`.${details.classes.label} sub`).textContent,
         ).to.equal("2");
         expect(
-          details.el.querySelector(".layer-info__description sup").textContent,
+          details.el.querySelector(
+            `.${details.controls.classes.description} sup`,
+          ).textContent,
         ).to.equal("2");
 
         row.search("CO");
