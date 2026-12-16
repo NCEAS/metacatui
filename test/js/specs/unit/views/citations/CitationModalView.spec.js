@@ -69,16 +69,14 @@ define([
 
     it("labels each dialog and copies only its own citation on every opening", () => {
       other = new CitationModalView({
-        model: new CitationModel({ title: "Other observations" }),
-      });
-      other.title = "Cite <em>other</em>";
-      other.render();
+        title: "Cite <em>other</em>",
+        content: "<strong>Other observations</strong>",
+      }).render();
       other.$el.removeClass("fade");
-      other.show();
-      other.$(".close").click();
       // Leave a second citation earlier in the DOM to catch global selectors.
       document.body.append(other.el);
       expect(other.$(".modal-header").text()).to.include("Cite <em>other</em>");
+      expect(other.$("strong").text()).to.equal("Other observations");
 
       const copies = [];
       sandbox.stub(document, "execCommand").callsFake((command) => {
@@ -106,6 +104,10 @@ define([
       expect(copies[1]).to.deep.equal(copies[0]);
       close.click();
       expect(modal.el.isConnected).to.be.false;
+
+      other.show();
+      other.copyButton.click();
+      expect(copies[2]).to.deep.equal(["copy", "Other observations"]);
     });
 
     it("copies once after the dialog closes mid-fade and reopens", () => {

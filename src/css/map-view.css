@@ -1357,17 +1357,6 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   color: var(--portal-col-primary-6, var(--map-col-text__deprecate));
 }
 
-.layer-controls__attribution > :last-child {
-  margin-bottom: 0;
-}
-
-.layer-controls__attribution {
-  font-size: 0.75rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  color: var(--portal-col-neutral-5);
-}
-
 .layer-details__actions {
   display: flex;
   align-items: center;
@@ -1379,7 +1368,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   border: 1px solid var(--portal-col-primary-2);
   border-radius: var(--map-border-radius-small);
   font-size: 1rem;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0.55rem;
 }
 
 .layer-opacity {

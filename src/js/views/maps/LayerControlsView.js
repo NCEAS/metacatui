@@ -3,7 +3,6 @@
 define([
   "underscore",
   "backbone",
-  "showdownXssFilter",
   "views/uiElements/ExpandableTextView",
   "views/maps/VectorFilterView",
   "views/maps/LayerOpacityView",
@@ -11,7 +10,6 @@ define([
 ], (
   _,
   Backbone,
-  sanitizeHTML,
   ExpandableTextView,
   VectorFilterView,
   LayerOpacityView,
@@ -23,7 +21,6 @@ define([
     base: BASE_CLASS,
     notification: `${BASE_CLASS}__notification`,
     description: `${BASE_CLASS}__description`,
-    attribution: `${BASE_CLASS}__attribution`,
     settings: `${BASE_CLASS}__settings`,
     filter: `${BASE_CLASS}__filter`,
     filterIcon: "icon-filter",
@@ -54,7 +51,6 @@ define([
         this.onClose();
         const { model } = this;
         const description = model.get("description");
-        const attribution = model.get("attribution");
         const hasEditableFilters = model
           .get("filters")
           ?.getEditableFilters().length;
@@ -68,7 +64,6 @@ define([
         );
 
         const settings = this.el.querySelector(`.${CLASS_NAMES.settings}`);
-        // Parse each field separately so an unclosed link can't wrap the controls.
         if (description) {
           this.description = new ExpandableTextView({
             content: description,
@@ -77,12 +72,6 @@ define([
           this.description.el.classList.add(CLASS_NAMES.description);
           settings.before(this.description.el);
           this.description.render();
-        }
-        if (attribution) {
-          const block = document.createElement("div");
-          block.className = CLASS_NAMES.attribution;
-          block.innerHTML = sanitizeHTML(attribution);
-          settings.before(block);
         }
 
         if (hasEditableFilters) {
