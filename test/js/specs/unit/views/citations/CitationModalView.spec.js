@@ -119,6 +119,28 @@ define([
       expect(copy.calledOnce).to.be.true;
     });
 
+    it("updates the manual copy text when either citation changes", () => {
+      sandbox.stub(document, "execCommand").returns(false);
+      handler = new CanonicalDatasetHandlerView({
+        metadataView: { citationModal: modal },
+      });
+      handler.modifyCitationModal();
+      modal.show();
+      modal.copyButton.click();
+      const input = modal.el.querySelector("textarea");
+
+      modal.model.set("title", "Indexed observations");
+      expect(input.value).to.include("Indexed observations");
+      expect(input.selectionStart).to.equal(0);
+      expect(input.selectionEnd).to.equal(input.value.length);
+
+      modal.copyButton.focus();
+      handler.citationModel.set("title", "Original observations");
+      expect(input.value).to.include("Original observations");
+      expect(input.value).to.equal(modal.citationContainer.innerText);
+      expect(document.activeElement).to.equal(modal.copyButton);
+    });
+
     it("hides the manual copy field after a successful retry or close", () => {
       const copy = sandbox.stub(document, "execCommand").returns(false);
       modal.show();

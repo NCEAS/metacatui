@@ -103,6 +103,7 @@ define([
             className: CLASS_NAMES.citationModal,
           }).render();
         }
+        const credit = this.citationModal?.citationContainer;
         this.el.classList.add(this.classes.open);
         this.$el.html(
           this.template({
@@ -110,7 +111,7 @@ define([
             labels: LABELS,
             notice: model.get("notification"),
             hasAttribution: Boolean(
-              this.citationModal?.citationContainer.textContent.trim(),
+              credit?.textContent.trim() || credit?.querySelector("img[src]"),
             ),
           }),
         );

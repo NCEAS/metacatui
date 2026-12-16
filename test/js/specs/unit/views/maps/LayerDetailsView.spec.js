@@ -145,6 +145,7 @@ define([
       ).to.equal("<i>Sample</i>\nUpdated daily");
 
       view.el.querySelector(citeButton).click();
+      expect($(view.citationModal.copyFooter).is(":visible")).to.be.true;
       const { citationContainer } = view.citationModal;
       expect(citationContainer.textContent).to.equal(
         "Made with Natural Earth.",
@@ -160,6 +161,17 @@ define([
       expect(view.$(citeButton)).to.have.length(0);
       view.updateModel(new MapAsset({ attribution: "<p> &nbsp; </p>" }));
       expect(view.$(citeButton)).to.have.length(0);
+    });
+
+    it("hides the copy footer when the credit is just a linked logo", () => {
+      const attribution =
+        '<a href="https://example.org/"><img src="/src/js/themes/default/img/favicons/favicon-32x32.png" alt="Survey team"></a>';
+      openPanel(new MapAsset({ attribution }));
+
+      expect(view.$(citeButton)).to.have.length(1);
+      view.el.querySelector(citeButton).click();
+      expect(view.citationModal.$("a img").attr("alt")).to.equal("Survey team");
+      expect($(view.citationModal.copyFooter).is(":visible")).to.be.false;
     });
 
     it("lists Cite last and shows both manuscript and dataset citations", () => {
@@ -437,18 +449,19 @@ define([
       }
     });
 
-    it("keeps the filter menu inside Layer Details without scrolling the panel", async () => {
+    it("keeps the filter menu usable below a long title without scrolling the panel", async () => {
+      const label = "Arctic surface water observations ".repeat(7);
       const filters = [
         { property: "year", allValues: [2018, 2019, 2020, 2021, 2022, 2023] },
       ];
-      openPanel(new MapAsset({ status: "ready", filters }));
+      openPanel(new MapAsset({ label, status: "ready", filters }));
       const body = view.el.querySelector(`.${panelClasses.body}`);
       const { $selectUI, selectContainerEl, menuEl } =
         view.controls.filter.valuesSelect;
       $selectUI.dropdown("setting", "transition", "none");
 
       // Leave room to scroll the same field to either edge of a short panel.
-      body.style.height = "150px";
+      view.el.style.height = "var(--max-map-toolbar-link-height)";
       view.controls.el.style.paddingBlock = "150px";
       for (const edge of ["bottom", "top"]) {
         body.scrollTop +=
@@ -461,7 +474,9 @@ define([
         expect(body.scrollTop).to.equal(scrollTop);
         const menu = menuEl.getBoundingClientRect();
         const panel = body.getBoundingClientRect();
+        const option = menuEl.querySelector('[role="option"]');
         expect(menu.height).to.be.greaterThan(0);
+        expect(menu.height).to.be.at.least(option.offsetHeight);
         expect(menu.top).to.be.at.least(panel.top - 1);
         expect(menu.bottom).to.be.at.most(panel.bottom + 1);
         $selectUI.dropdown("hide");

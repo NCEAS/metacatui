@@ -1267,6 +1267,9 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   font-weight: 700;
   line-height: 1.25;
   padding: 0.75rem 1.5rem;
+  /* Leave room for the controls and filter menu on short maps. */
+  max-height: 6rem;
+  overflow: auto;
   text-transform: capitalize;
   text-wrap: balance;
   overflow-wrap: anywhere;

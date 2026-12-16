@@ -13,6 +13,7 @@ define([
     fade: "fade",
     titleIcon: "icon icon-on-left icon-quote-right",
     citationContainer: "citation-container",
+    copyFooter: "modal-footer",
     copyButton: "copy-citation",
     copyFallback: "copy-fallback",
     copyIcon: "icon icon-on-left icon-copy",
@@ -108,10 +109,12 @@ define([
         this.citationContainer = this.el.querySelector(
           `.${CLASS_NAMES.citationContainer}`,
         );
+        this.copyFooter = this.el.querySelector(`.${CLASS_NAMES.copyFooter}`);
         this.copyButton = this.el.querySelector(`.${CLASS_NAMES.copyButton}`);
         this.copyFallback = this.el.querySelector(
           `.${CLASS_NAMES.copyFallback}`,
         );
+        this.copyInput = this.copyFallback.querySelector("textarea");
 
         this.setCopied(false);
         this.renderCitations();
@@ -122,6 +125,7 @@ define([
       renderCitations() {
         if (this.content != null) {
           this.citationContainer.innerHTML = sanitizeHTML(this.content);
+          this.copyFooter.hidden = !this.citationContainer.textContent.trim();
           this.citationContainer
             .querySelectorAll('a[target="_blank"]')
             .forEach((link) => {
@@ -168,6 +172,7 @@ define([
         });
 
         this.citations.push(citationView);
+        this.listenTo(citationView.model, "change", this.updateCopyFallback);
 
         const citation = citationView.render().el;
         if (after) container.append(citation);
@@ -177,6 +182,7 @@ define([
 
       /** Set up the copy button and its fallback for copying by hand */
       listenForCopy() {
+        if (this.copyFooter.hidden) return;
         this.clipboard = new Clipboard(this.copyButton, {
           target: () => this.citationContainer,
         });
@@ -186,12 +192,17 @@ define([
         });
         this.clipboard.on("error", () => {
           this.setCopied(false);
-          const input = this.copyFallback.querySelector("textarea");
-          input.value = this.citationContainer.innerText;
           this.copyFallback.hidden = false;
-          input.focus();
-          input.select();
+          this.copyInput.focus();
+          this.updateCopyFallback();
         });
+      },
+
+      /** Update the manual copy text when a citation changes */
+      updateCopyFallback() {
+        if (this.copyFallback.hidden) return;
+        this.copyInput.value = this.citationContainer.innerText;
+        if (document.activeElement === this.copyInput) this.copyInput.select();
       },
 
       /**

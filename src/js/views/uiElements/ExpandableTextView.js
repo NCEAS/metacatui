@@ -59,7 +59,7 @@ define(["backbone", "showdownXssFilter"], (Backbone, sanitizeHTML) => {
         return this;
       },
 
-      /** Measure the preview and find links that start below the last line */
+      /** Measure the preview and find controls below the last visible line */
       measurePreview() {
         const { text } = this;
         // Clamp only to measure. The ellipsis can cover a link on the last line
@@ -69,9 +69,13 @@ define(["backbone", "showdownXssFilter"], (Backbone, sanitizeHTML) => {
         text.style.webkitLineClamp = "";
         const { height, top } = text.getBoundingClientRect();
         this.previewHeight = height > previewHeight ? `${previewHeight}px` : "";
-        this.links = Array.from(text.querySelectorAll("a[href]"), (link) => ({
-          link,
-          clipped: link.getBoundingClientRect().top >= top + previewHeight,
+        // Browsers add a focusable <summary> when <details> has none.
+        const controls = text.querySelectorAll(
+          "a[href], details, input, audio[controls], video[controls]",
+        );
+        this.controls = Array.from(controls, (element) => ({
+          element,
+          clipped: element.getBoundingClientRect().top >= top + previewHeight,
         }));
         this.updateDisplay();
       },
@@ -80,7 +84,9 @@ define(["backbone", "showdownXssFilter"], (Backbone, sanitizeHTML) => {
       toggleExpanded() {
         this.expanded = !this.expanded;
         this.updateDisplay();
-        if (!this.expanded) this.preview.scrollIntoView({ block: "nearest" });
+        // Let Tab reach the expanded content before the Read less button.
+        if (this.expanded) this.preview.focus({ preventScroll: true });
+        else this.preview.scrollIntoView({ block: "nearest" });
       },
 
       /** Show the full text or the preview and update the button */
@@ -96,15 +102,11 @@ define(["backbone", "showdownXssFilter"], (Backbone, sanitizeHTML) => {
         preview.style.maxHeight = this.expanded ? "" : previewHeight;
         button.setAttribute("aria-expanded", this.expanded);
         button.textContent = this.expanded ? LABELS.readLess : LABELS.readMore;
-        this.updateLinkFocus();
-      },
-
-      /** Keep links that start on the last visible line in the tab order */
-      updateLinkFocus() {
-        this.links.forEach(({ link, clipped }) => {
+        this.controls.forEach(({ element, clipped }) => {
           const hidden = clipped && !this.expanded;
-          if (hidden && link === document.activeElement) this.button.focus();
-          link.toggleAttribute("inert", hidden);
+          if (hidden && element.contains(document.activeElement))
+            button.focus();
+          element.toggleAttribute("inert", hidden);
         });
       },
 
