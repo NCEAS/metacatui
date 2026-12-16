@@ -33,8 +33,9 @@ define([
     citationModal: "modal hide citation-modal",
     badge: "map-view__badge",
     button: "map-view__button",
-    emphasis: "map-view__button--emphasis",
     closeIcon: "icon-remove",
+    downloadIcon: "icon-download-alt",
+    moreInfoIcon: "icon-info-sign",
     zoomIcon: "icon-fullscreen",
     citeIcon: "icon-quote-right",
     iconOnLeft: "icon-on-left",
@@ -136,20 +137,24 @@ define([
        * @since 0.0.0
        */
       renderActions() {
-        const { model } = this;
-        const zoom = this.el.querySelector(`button.${this.classes.zoom}`);
+        const { model, classes } = this;
+        const zoom = this.el.querySelector(`button.${classes.zoom}`);
         const links = [
-          [LABELS.download, model.get("downloadLink")],
-          [LABELS.moreInfo, model.get("moreInfoLink")],
+          [LABELS.download, model.get("downloadLink"), classes.downloadIcon],
+          [LABELS.moreInfo, model.get("moreInfoLink"), classes.moreInfoIcon],
         ];
-        links.forEach(([label, url]) => {
+        links.forEach(([label, url, iconClass]) => {
           // Browsers can treat "https:/example.org" as a path on this site.
           if (!HTTP_PREFIX.test(url) || !trustedContent.isHttpUrl(url)) return;
           const link = document.createElement("a");
+          link.className = classes.button;
           link.href = url;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
-          link.textContent = label;
+          const icon = document.createElement("i");
+          icon.classList.add(iconClass, classes.iconOnLeft);
+          icon.setAttribute("aria-hidden", "true");
+          link.append(icon, label);
           zoom.before(link);
         });
 
