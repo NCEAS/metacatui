@@ -1660,6 +1660,9 @@ svg.icon {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.PortalView .citation-modal a {
+  color: var(--portal-col-primary-7, #136682);
+}
 .sign-in-btns .notification,
 .login .notification {
   margin-top: 20px;
