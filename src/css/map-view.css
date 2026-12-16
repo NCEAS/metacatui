@@ -111,6 +111,20 @@
   display: none !important;
 }
 
+/* Keep these labels and announcements available to screen readers. */
+.layer-controls__filter .search-select > .search-select-label,
+.assets-editor__move-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---- TOOLTIP ---- */
 
 .map-tooltip {
@@ -1349,33 +1363,31 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 0.25rem 0.75rem;
 }
 
-.layer-controls__color-by > div,
+.layer-controls__palette,
 .layer-controls__filter > div {
   flex: 1 1 19rem;
   min-width: 0;
 }
 
-.layer-controls__color-by > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 3rem;
+.layer-controls__palette .ui.dropdown > .text,
+.layer-controls__palette .ui.dropdown .menu > .item {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 0.75rem;
 }
 
-.layer-controls__palette {
-  width: 100%;
-  height: 2rem;
-  margin: 0;
-  font-size: 0.9375rem;
-  color: inherit;
-  background-color: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
-  border: 1px solid var(--portal-col-neutral-4, currentColor);
+.layer-controls__preview {
+  flex: 0 0 3rem;
+  height: 0.75rem;
   border-radius: var(--map-border-radius-small);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
 }
 
-.layer-controls__preview {
-  height: 1rem;
-  border-radius: var(--map-border-radius-small);
+.layer-controls__palette .menu .layer-controls__preview {
+  /* Align the swatches with the one beside the dropdown arrow. */
+  margin-inline-end: 1.5rem;
 }
 
 .layer-controls__label {
@@ -1389,6 +1401,11 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   width: 4.75rem;
   font-size: 0.9375rem;
   line-height: 2rem;
+}
+
+.layer-controls__label > i {
+  flex: 0 0 0.875rem;
+  text-align: center;
 }
 
 .layer-controls__description {
@@ -2075,8 +2092,7 @@ other class: .ui-slider-range */
 }
 
 /*****************************************************************************************
- * VectorFilterView panel
- * Panel that shows the Filter By Property functionality (including the time-series visualization)
+ * Color by and Filter by dropdowns
  */
 
 .layer-controls__palette,
@@ -2091,17 +2107,14 @@ other class: .ui-slider-range */
   align-items: end;
 }
 
-.filter-by-attribute-controls__grid-container .search-select-label {
-  color: inherit;
-}
-
-.layer-controls__palette:focus-visible,
+.layer-controls__palette .ui.dropdown:focus-within,
 .filter-by-attribute-controls__grid-container .ui.dropdown:focus-within,
 .filter-by-attribute-controls__grid-container button:focus-visible {
   outline: 2px solid var(--filter-focus-color);
   outline-offset: -2px;
 }
 
+.layer-controls__palette .ui.dropdown .menu,
 .filter-by-attribute-controls__grid-container .ui.dropdown .menu {
   /* Ignore a resting pointer when the keyboard moves the highlight. */
   .item:hover:not(.selected) {
@@ -2124,7 +2137,9 @@ other class: .ui-slider-range */
   overflow-wrap: anywhere;
 }
 
+/* A single filter shows its property name in place of the property menu. */
 .filter-by-attribute__attributes-container > .search-select-label {
+  color: inherit;
   line-height: 2rem;
   margin: 0;
   font-size: inherit;
@@ -2135,6 +2150,7 @@ other class: .ui-slider-range */
   min-width: 0;
 }
 
+.layer-controls__palette .search,
 .filter-by-attribute__attributes-container .search,
 .filter-by-attribute__values-container .search {
   font-size: 12px;
@@ -3213,18 +3229,6 @@ button.categorical-swatch {
 
 .assets-editor__move-controls select {
   max-width: 100%;
-}
-
-.assets-editor__move-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
 }
 
 .assets-editor__list .assets-editor__add {
