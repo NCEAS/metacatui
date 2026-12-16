@@ -414,6 +414,30 @@ define([
       expect(view.$("[onmouseover]")).to.have.length(0);
     });
 
+    it("aligns four actions in two columns only when the panel is narrow", () => {
+      const asset = new MapAsset({
+        downloadLink: "https://example.org/data",
+        moreInfoLink: "https://example.org/info",
+        attribution: "Survey team",
+      });
+      openPanel(asset);
+      const actions = view.el.querySelector(`.${panelClasses.actions}`);
+      const [download, info, zoom, cite] = actions.children;
+      view.el.style.width = "21rem";
+      expect(download.offsetLeft).to.equal(zoom.offsetLeft);
+      expect(info.offsetLeft).to.equal(cite.offsetLeft);
+      expect(info.offsetLeft).to.be.greaterThan(download.offsetLeft);
+      expect(zoom.offsetTop).to.be.greaterThan(download.offsetTop);
+      expect(actions.scrollWidth).to.equal(actions.clientWidth);
+
+      view.el.style.width = "30rem";
+      expect(download.offsetTop).to.equal(cite.offsetTop);
+      view.el.style.width = "21rem";
+      asset.setError("Layer unavailable");
+      expect(zoom.hidden).to.be.true;
+      expect(download.offsetTop).to.equal(cite.offsetTop);
+    });
+
     it("skips invalid dataset links and keeps valid ones", () => {
       const moreInfoLink = "https://example.org/info";
       openPanel(
