@@ -7,14 +7,17 @@ define([
   "views/searchSelect/SearchSelectView",
 ], (_, Backbone, Template, SearchSelect) => {
   const CLASS_NAMES = {
+    panelBody: "layer-details__body",
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
     valuesDropdownContainer: "filter-by-attribute__values-container",
   };
+  const MENU_SETTINGS = { direction: "downward", transition: "fade" };
+  const MAX_MENU_HEIGHT = "8rem";
   const LABELS = {
-    property: "Select property",
+    property: "Property",
     propertyPlaceholder: "Property name",
-    values: "Select value(s)",
+    values: "Value(s)",
     valuesPlaceholder: "Values",
   };
 
@@ -176,7 +179,24 @@ define([
       renderSelect(containerClass, settings) {
         const select = new SearchSelect({ ...settings, useListbox: true });
         this.el.querySelector(`.${containerClass}`).append(select.el);
-        return select.render();
+        select.render();
+
+        const body = this.el.closest(`.${CLASS_NAMES.panelBody}`);
+        if (!body) return select;
+
+        // Fomantic checks the window for space. Keep the field and its menu
+        // together in the panel, even when the field starts near the bottom.
+        const { $selectUI, menuEl, selectContainerEl } = select;
+        $selectUI.dropdown("setting", MENU_SETTINGS);
+        this.listenTo(select, "open", () => {
+          const space = body.clientHeight - selectContainerEl.offsetHeight;
+          menuEl.style.maxHeight = `min(${MAX_MENU_HEIGHT}, ${space}px)`;
+          const overflow =
+            menuEl.getBoundingClientRect().bottom -
+            body.getBoundingClientRect().bottom;
+          if (overflow > 0) body.scrollTop += overflow;
+        });
+        return select;
       },
 
       /**
@@ -186,6 +206,7 @@ define([
        */
       removeSelect(select) {
         if (!select) return;
+        this.stopListening(select);
         this.stopListening(select.model);
         select.remove();
       },

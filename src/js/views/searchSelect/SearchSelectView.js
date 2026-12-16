@@ -336,6 +336,10 @@ define([
           this.menuEl.querySelector(`.${selected}:not(.${filtered})`) ||
           this.menuEl.querySelector(`.${active}:not(.${filtered})`);
         this.$search.attr("aria-activedescendant", highlighted?.id ?? null);
+        // Fomantic can leave the bottom half of the last option out of view.
+        if (changes.some(({ target }) => target === highlighted)) {
+          highlighted.scrollIntoView({ block: "nearest" });
+        }
       },
 
       /**
@@ -352,6 +356,7 @@ define([
             }
             $search.attr("aria-expanded", "true");
             this.updateListbox();
+            requestAnimationFrame(() => this.trigger("open"));
           },
           onHide() {
             $search

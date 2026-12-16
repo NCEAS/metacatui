@@ -26,9 +26,12 @@ define([
     attribution: `${BASE_CLASS}__attribution`,
     settings: `${BASE_CLASS}__settings`,
     filter: `${BASE_CLASS}__filter`,
+    filterIcon: "icon-filter",
     opacity: `${BASE_CLASS}__opacity`,
+    opacityIcon: "icon-adjust",
     label: `${BASE_CLASS}__label`,
   };
+  const LABELS = { filter: "Filter by", opacity: "Opacity" };
 
   /**
    * @class LayerControlsView
@@ -58,6 +61,7 @@ define([
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
+            labels: LABELS,
             notice: model.get("notification"),
             hasEditableFilters,
           }),
