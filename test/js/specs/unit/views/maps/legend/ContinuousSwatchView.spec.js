@@ -15,7 +15,11 @@ define([
     const state = cleanState(() => {
       const view = new ContinuousSwatchView({
         model: new AssetColorPalette({
-          colors: [{}, {}],
+          paletteType: "continuous",
+          colors: [
+            { value: 0, color: { blue: 1, alpha: 0.6 } },
+            { value: 1, color: "#ffffff" },
+          ],
         }),
       });
       const harness = new ContinuousSwatchViewHarness(view);
@@ -30,11 +34,12 @@ define([
     });
 
     describe("render", () => {
-      it("sets the background of the swatch", () => {
+      it("preserves the opacity of gradient stops", () => {
         state.view.render();
 
-        expect(state.harness.getSwatch().css("background-image")).to.not.be
-          .empty;
+        expect(state.harness.getSwatch().css("background-image"))
+          .to.include("rgba(0, 0, 255, 0.6)")
+          .and.include("rgb(255, 255, 255)");
       });
 
       it("rerenders when minVal/maxVal of the palette changes", () => {
