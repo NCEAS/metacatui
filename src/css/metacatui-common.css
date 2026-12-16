@@ -10028,6 +10028,34 @@ body > #extension-is-installed {
 }
 
 /******************************************
+** Expandable Text View **
+******************************************/
+
+.expandable-text__preview {
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.expandable-text__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+
+.expandable-text__text > :last-child {
+  margin-bottom: 0;
+}
+
+.expandable-text__toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/******************************************
 ** Toggle View **
 ******************************************/
 
