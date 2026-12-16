@@ -20,7 +20,8 @@ define([
   const { expect } = chai;
   const panelClasses = LayerDetailsView.prototype.classes;
   const controlClasses = LayerControlsView.prototype.classes;
-  const colorBy = `select.${controlClasses.palette}`;
+  const colorBy = `.${controlClasses.palette} .ui.dropdown`;
+  const preview = `.${controlClasses.preview}`;
   const zoomButton = `button.${panelClasses.zoom}`;
   const citeButton = `button.${panelClasses.cite}`;
   const actionLinks = `.${panelClasses.actions} a`;
@@ -98,22 +99,27 @@ define([
       expect(view.$(colorBy)).to.have.length(0);
     });
 
-    it("clears the Color by preview when the selected palette has no colours", () => {
+    it("selects a quoted property name and clears its empty palette preview", () => {
       const asset = new MapAsset({
         colorPalettes: [
           { property: "year", colors: [{ value: 2020, color: "#ffffff" }] },
-          { property: "depth", colors: [] },
+          { property: 'depth (")', colors: [] },
         ],
       });
       openPanel(asset);
-      const preview = view.el.querySelector(`.${controlClasses.preview}`);
-      expect(preview.style.backgroundImage).to.include("linear-gradient");
+      const select = view.controls.paletteSelect;
+      const options = select.menuEl.querySelectorAll('[role="option"]');
+      expect(select.placeholderEl.querySelector(preview)).to.exist;
+      expect(options[1].querySelector(preview)).to.be.null;
 
-      view.$(colorBy).val("depth").trigger("change");
-      expect(preview.style.backgroundImage).to.equal("");
+      select.$selectUI.dropdown("setting", "transition", "none");
+      select.$search[0].click();
+      options[1].click();
+      expect(asset.getColorFields()).to.deep.equal(['depth (")']);
+      expect(select.placeholderEl.querySelector(preview)).to.be.null;
     });
 
-    it("keeps focus and filter selections when the viewer changes Color by", () => {
+    it("keeps focus and filter selections when the viewer searches Color by", async () => {
       const asset = new MapAsset({
         colorPalettes: [
           {
@@ -136,43 +142,120 @@ define([
         filters: [{ property: "kind", values: ["a"] }],
       });
       openPanel(asset);
-      const select = view.el.querySelector(colorBy);
-      const preview = view.el.querySelector(`.${controlClasses.preview}`);
+      const select = view.controls.paletteSelect;
+      const input = select.$search[0];
       const values = view.controls.filter.valuesSelect;
-      expect(select.labels[0].textContent.trim()).to.equal("Color by");
-      expect(Array.from(select.options, (option) => option.text)).to.deep.equal(
+      expect(input.labels[0].textContent.trim()).to.equal("Color by");
+      expect(input.getAttribute("role")).to.equal("combobox");
+      const options = select.menuEl.querySelectorAll('[role="option"]');
+      expect(Array.from(options, (option) => option.textContent)).to.deep.equal(
         ["Percent coverage (%)", "kind"],
       );
-      expect(select.value).to.equal("percent_cover");
-      expect(preview.style.backgroundImage).to.include("rgb(0, 255, 0)");
+      expect(select.placeholderEl.textContent).to.equal("Percent coverage (%)");
+      const [cover, kind] = select.menuEl.querySelectorAll(preview);
+      expect(cover.style.backgroundImage).to.include("rgb(0, 255, 0)");
+      expect(kind.style.backgroundImage).to.include("rgb(255, 0, 0)");
+      expect(
+        select.placeholderEl.querySelector(preview).style.backgroundImage,
+      ).to.equal(cover.style.backgroundImage);
+      expect(cover.getAttribute("aria-hidden")).to.equal("true");
       expect(values.menuEl.textContent).to.include("Station");
-      select.focus();
-      $(select).val("kind").trigger("change");
-      expect(document.activeElement).to.equal(select);
+
+      select.$selectUI.dropdown("setting", {
+        transition: "none",
+        delay: { search: 0 },
+      });
+      input.focus();
+      input.value = "kin";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(input.getAttribute("aria-expanded")).to.equal("true");
+      expect($(options).filter(":visible").text()).to.equal("kind");
+      $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
+      expect(input.getAttribute("aria-expanded")).to.equal("false");
+      expect(document.activeElement).to.equal(input);
+      expect(select.placeholderEl.textContent).to.equal("kind");
       expect(asset.getColorFields()).to.deep.equal(["kind"]);
-      expect(preview.style.backgroundImage).to.include("rgb(255, 0, 0)");
+      const selected = select.placeholderEl.querySelector(preview);
+      expect(selected.style.backgroundImage).to.equal(
+        kind.style.backgroundImage,
+      );
+      expect(selected.getAttribute("aria-hidden")).to.equal("true");
       expect(view.controls.filter.valuesSelect).to.equal(values);
       expect(values.model.get("selected")).to.deep.equal(["a"]);
 
       asset.setError("Layer unavailable");
       expect(view.$(colorBy).is(":visible")).to.be.false;
       expect(document.activeElement).to.equal(
-        view.el.querySelector(`.${panelClasses.toggle}`),
+        view.el.querySelector(`button.${panelClasses.toggle}`),
       );
       asset.setReady();
-      view.close();
-      view.open();
-      const reopened = view.el.querySelector(colorBy);
-      expect(reopened.value).to.equal("kind");
+      expect(select.placeholderEl.textContent).to.equal("kind");
+    });
 
-      // Only the current menu should respond to palette changes.
+    it("uses matching palette labels for filters without changing their property names", () => {
+      const colorPalettes = [
+        { property: "sector", label: "Sector" },
+        {
+          property: "year",
+          label: "Survey year",
+          paletteType: "continuous",
+          colors: [
+            { value: 2010, color: "#000000" },
+            { value: 2030, color: "#ffffff" },
+          ],
+        },
+      ];
+      const year = { property: "year", allValues: [2020, 2021] };
+      const filters = [year, { property: "sector", allValues: ["A", "B"] }];
+      openPanel(new MapAsset({ colorPalettes, filters }));
+      const { propertySelect, valuesSelect } = view.controls.filter;
+      expect(view.$('[role="combobox"]').get()).to.deep.equal([
+        propertySelect.$search[0],
+        valuesSelect.$search[0],
+        view.controls.paletteSelect.$search[0],
+      ]);
+      for (const select of [propertySelect, valuesSelect]) {
+        expect(select.$search.attr("aria-labelledby")).to.equal(
+          select.labelEl.id,
+        );
+        expect(select.labelEl.offsetHeight).to.equal(1);
+      }
+      expect(propertySelect.placeholderEl.textContent).to.equal("Survey year");
+      expect(propertySelect.menuEl.textContent).to.include("Sector");
+      expect(propertySelect.model.get("selected")).to.deep.equal(["year"]);
+      expect(valuesSelect.labelEl.textContent).to.equal("Values");
+      expect(valuesSelect.model.get("selected")).to.deep.equal([2020, 2021]);
+
+      view.updateModel(new MapAsset({ colorPalettes, filters: [year] }));
+      const label = view.el.querySelector(`${filterProperty} label`);
+      expect(label.textContent).to.equal("Survey year");
+      expect(label.offsetHeight).to.be.greaterThan(1);
+    });
+
+    it("keeps only the open Color by menu in sync on reset and layer switches", () => {
+      const asset = new MapAsset({
+        colorPalettes: [{ property: "year" }, { property: "sector" }],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const sector = asset.get("colorPalettes")[1];
+      asset.set("colorPalette", sector);
+      expect(select.placeholderEl.textContent).to.equal("sector");
+      view.close();
+      expect(select.$selectUI).to.be.null;
+      view.open();
+      const reopened = view.controls.paletteSelect;
+      expect(reopened.placeholderEl.textContent).to.equal("sector");
+
       asset.resetVisibility();
-      expect(reopened.value).to.equal("percent_cover");
-      expect(select.value).to.equal("kind");
+      expect(reopened.placeholderEl.textContent).to.equal("year");
+      expect(select.placeholderEl.textContent).to.equal("sector");
 
       view.updateModel(new MapAsset());
-      asset.set("colorPalette", asset.get("colorPalettes")[1]);
-      expect(reopened.value).to.equal("percent_cover");
+      asset.set("colorPalette", sector);
+      expect(reopened.$selectUI).to.be.null;
+      expect(reopened.placeholderEl.textContent).to.equal("year");
       expect(view.$(colorBy)).to.have.length(0);
     });
 

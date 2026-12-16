@@ -4,6 +4,7 @@ define([
   "underscore",
   "backbone",
   "views/uiElements/ExpandableTextView",
+  "views/maps/LayerSelectView",
   "views/maps/VectorFilterView",
   "views/maps/LayerOpacityView",
   "text!templates/maps/layer-controls.html",
@@ -11,6 +12,7 @@ define([
   _,
   Backbone,
   ExpandableTextView,
+  LayerSelectView,
   VectorFilterView,
   LayerOpacityView,
   Template,
@@ -54,15 +56,14 @@ define([
       className: CLASS_NAMES.base,
       classes: CLASS_NAMES,
       template: _.template(Template),
-      events: {
-        [`change select.${CLASS_NAMES.palette}`]: "selectPalette",
-      },
 
       /** @inheritdoc */
       render() {
         this.onClose();
         const { model } = this;
         const description = model.get("description");
+        const hasPaletteChoices = model.get("colorPalettes")?.length > 1;
+        const paletteId = `${this.cid}-${PALETTE_ID_SUFFIX}`;
         const hasEditableFilters = model
           .get("filters")
           ?.getEditableFilters().length;
@@ -71,8 +72,8 @@ define([
             classNames: CLASS_NAMES,
             labels: LABELS,
             notice: model.get("notification"),
-            palettes: model.get("colorPalettes"),
-            paletteId: `${this.cid}-${PALETTE_ID_SUFFIX}`,
+            hasPaletteChoices,
+            paletteId,
             hasEditableFilters,
           }),
         );
@@ -88,21 +89,6 @@ define([
           this.description.render();
         }
 
-        const select = settings.querySelector(`.${CLASS_NAMES.palette}`);
-        if (select) {
-          const preview = settings.querySelector(`.${CLASS_NAMES.preview}`);
-          const updatePalette = () => {
-            const palette = model.get("colorPalette");
-            const stops = palette.getGradientStops();
-            select.value = palette.get("property");
-            preview.style.backgroundImage = stops
-              ? `linear-gradient(to right, ${stops})`
-              : "";
-          };
-          updatePalette();
-          this.listenTo(model, "change:colorPalette", updatePalette);
-        }
-
         if (hasEditableFilters) {
           this.filter = new VectorFilterView({ model });
           settings
@@ -110,6 +96,8 @@ define([
             .append(this.filter.el);
           this.filter.render();
         }
+        if (hasPaletteChoices) this.renderPaletteSelect(settings, paletteId);
+
         this.opacity = new LayerOpacityView({ model });
         settings
           .querySelector(`.${CLASS_NAMES.opacity}`)
@@ -121,18 +109,62 @@ define([
       },
 
       /**
-       * Apply the selected property's palette without rebuilding the controls.
-       * @param {Event} event The change event from the Color by menu
+       * Keep the selected property and its preview in sync with the layer.
+       * @param {HTMLElement} settings The layer's controls
+       * @param {string} paletteId The input ID referenced by the Color by label
        */
-      selectPalette({ currentTarget }) {
-        const palettes = this.model.get("colorPalettes");
-        this.model.set("colorPalette", palettes[currentTarget.selectedIndex]);
+      renderPaletteSelect(settings, paletteId) {
+        const { model } = this;
+        const palettes = model.get("colorPalettes");
+        // Fomantic encodes quotes in option values, so keep property names in labels.
+        const options = palettes.map((palette) => ({
+          value: palette.cid,
+          label: palette.get("label") || palette.get("property"),
+        }));
+        const select = new LayerSelectView({
+          options,
+          allowMulti: false,
+          clearable: false,
+          inputLabel: null,
+        });
+        this.paletteSelect = select;
+        settings.querySelector(`.${CLASS_NAMES.palette}`).append(select.el);
+        select.render();
+        select.$search[0].id = paletteId;
+        select.menuEl.setAttribute("aria-label", LABELS.colorBy);
+        select.$selectUI.dropdown("setting", "match", "text");
+
+        // Fomantic copies the selected option's contents into the closed field.
+        const items = select.menuEl.querySelectorAll('[role="option"]');
+        items.forEach((item, index) => {
+          const stops = palettes[index].getGradientStops();
+          if (!stops) return;
+          const preview = document.createElement("span");
+          preview.className = CLASS_NAMES.preview;
+          preview.setAttribute("aria-hidden", "true");
+          preview.style.backgroundImage = `linear-gradient(to right, ${stops})`;
+          item.append(preview);
+        });
+
+        this.listenTo(select.model, "change:selected", (_select, [id]) => {
+          const palette = palettes.find((item) => item.cid === id);
+          if (palette) model.set("colorPalette", palette);
+        });
+        const updatePalette = () => {
+          const { cid } = model.get("colorPalette");
+          if (select.model.get("selected")[0] === cid) return;
+          select.model.set("selected", [cid], { silent: true });
+          select.showSelected();
+        };
+        updatePalette();
+        this.listenTo(model, "change:colorPalette", updatePalette);
       },
 
       /** Remove the layer's description and controls */
       onClose() {
         this.stopListening();
         this.description?.remove();
+        this.paletteSelect?.remove();
         this.filter?.remove();
         this.opacity?.remove();
       },
