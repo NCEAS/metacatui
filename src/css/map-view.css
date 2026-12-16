@@ -1334,10 +1334,12 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   display: none;
 }
 
+.layer-controls__color-by,
 .layer-controls__filter {
   margin-bottom: 0.75rem;
 }
 
+.layer-controls__color-by,
 .layer-controls__filter,
 .layer-controls__opacity {
   display: flex;
@@ -1346,9 +1348,33 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 0.25rem 0.75rem;
 }
 
+.layer-controls__color-by > div,
 .layer-controls__filter > div {
   flex: 1 1 19rem;
   min-width: 0;
+}
+
+.layer-controls__color-by > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.layer-controls__palette {
+  width: 100%;
+  height: 2rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  color: inherit;
+  background-color: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
+  border: 1px solid var(--portal-col-neutral-4, currentColor);
+  border-radius: var(--map-border-radius-small);
+}
+
+.layer-controls__preview {
+  height: 1rem;
+  border-radius: var(--map-border-radius-small);
 }
 
 .layer-controls__label {
@@ -2039,8 +2065,12 @@ other class: .ui-slider-range */
  * Panel that shows the Filter By Property functionality (including the time-series visualization)
  */
 
+.layer-controls__palette,
 .filter-by-attribute-controls__grid-container {
   --filter-focus-color: var(--portal-col-primary-6, var(--map-col-blue));
+}
+
+.filter-by-attribute-controls__grid-container {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
@@ -2051,6 +2081,7 @@ other class: .ui-slider-range */
   color: inherit;
 }
 
+.layer-controls__palette:focus-visible,
 .filter-by-attribute-controls__grid-container .ui.dropdown:focus-within,
 .filter-by-attribute-controls__grid-container button:focus-visible {
   outline: 2px solid var(--filter-focus-color);

@@ -55,6 +55,56 @@ No configuration is required to render a Cesium map, but with no config options 
 }
 ```
 
+### Add a Color by menu to Layer Details
+
+Set `colorPalettes` on a layer in `layers` or `layerCategories[].layers`.
+Add one [colour palette]({{site.url}}/docs/MapConfig#ColorPaletteConfig) per feature `property`.
+The **Color by** menu lists the palettes in array order. Each option shows the palette's `label` or, if omitted, the property name.
+The map uses the first palette when it opens and when the viewer chooses **Reset**.
+If you supply just one palette, the map uses it without showing the menu.
+
+In this example, the tileset starts with a blue **Count** scale from 0 to 100.
+Choosing **Percent coverage (%)** switches the features and legend to a green scale from 0% to 10%.
+
+```json
+{
+  "label": "Thaw slumps",
+  "type": "Cesium3DTileset",
+  "cesiumOptions": { "url": "https://example.org/tileset.json" },
+  "colorPalettes": [
+    {
+      "property": "count",
+      "label": "Count",
+      "paletteType": "continuous",
+      "colors": [
+        { "value": 0, "color": "#deebf7" },
+        { "value": 25, "color": "#9ecae1" },
+        { "value": 100, "color": "#3182bd" }
+      ]
+    },
+    {
+      "property": "percent_cover",
+      "label": "Percent coverage (%)",
+      "paletteType": "continuous",
+      "colors": [
+        { "value": 0, "color": "#e5f5e0" },
+        { "value": 5, "color": "#a1d99b" },
+        { "value": 10, "color": "#31a354" }
+      ]
+    }
+  ]
+}
+```
+
+Palettes set the colours of vector features and 3D Tiles. For imagery, they affect only the legend.
+A categorical filter can use the choices and labels from its property's palette even when the viewer colours the layer by another property.
+
+Changing **Color by** leaves filters, visibility and opacity unchanged.
+The layer remembers the viewer's choice when they close and reopen Layer Details.
+Saving the map or portal keeps the original palettes and their order. It doesn't save the viewer's choice.
+
+`colorPalettes` takes precedence over `colorPalette`. If the list is empty or property names are missing or repeated, MetacatUI logs a warning and uses `colorPalette` or the layer's usual styling.
+
 ### Detailed example
 
 Below is an example of a detailed map configuration (descriptions have been shortened):
