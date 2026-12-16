@@ -4,6 +4,7 @@ define([
   "underscore",
   "backbone",
   "showdownXssFilter",
+  "views/uiElements/ExpandableTextView",
   "views/maps/VectorFilterView",
   "views/maps/LayerOpacityView",
   "text!templates/maps/layer-controls.html",
@@ -11,11 +12,13 @@ define([
   _,
   Backbone,
   sanitizeHTML,
+  ExpandableTextView,
   VectorFilterView,
   LayerOpacityView,
   Template,
 ) => {
   const BASE_CLASS = "layer-controls";
+  const PREVIEW_LINES = 3;
   const CLASS_NAMES = {
     base: BASE_CLASS,
     notification: `${BASE_CLASS}__notification`,
@@ -47,6 +50,8 @@ define([
       render() {
         this.onClose();
         const { model } = this;
+        const description = model.get("description");
+        const attribution = model.get("attribution");
         const hasEditableFilters = model
           .get("filters")
           ?.getEditableFilters().length;
@@ -60,14 +65,21 @@ define([
 
         const settings = this.el.querySelector(`.${CLASS_NAMES.settings}`);
         // Parse each field separately so an unclosed link can't wrap the controls.
-        ["description", "attribution"].forEach((field) => {
-          const value = model.get(field);
-          if (!value) return;
+        if (description) {
+          this.description = new ExpandableTextView({
+            content: description,
+            maxLines: PREVIEW_LINES,
+          });
+          this.description.el.classList.add(CLASS_NAMES.description);
+          settings.before(this.description.el);
+          this.description.render();
+        }
+        if (attribution) {
           const block = document.createElement("div");
-          block.className = CLASS_NAMES[field];
-          block.innerHTML = sanitizeHTML(value);
+          block.className = CLASS_NAMES.attribution;
+          block.innerHTML = sanitizeHTML(attribution);
           settings.before(block);
-        });
+        }
 
         if (hasEditableFilters) {
           this.filter = new VectorFilterView({ model });
@@ -86,9 +98,10 @@ define([
         return this;
       },
 
-      /** Remove the dropdowns and slider before replacing their elements. */
+      /** Remove the layer's description and controls */
       onClose() {
         this.stopListening();
+        this.description?.remove();
         this.filter?.remove();
         this.opacity?.remove();
       },

@@ -366,10 +366,10 @@
   position: absolute;
   left: 0;
   bottom: 0;
+  display: flex;
   /* Don't allow the panel to expand beyond the map view */
   max-width: 100%;
   max-height: 100%;
-  overflow: auto;
   border-radius: var(--map-border-radius-big) var(--map-border-radius-big) 0 0;
   box-shadow: var(--map-shadow-md);
   /* required to be placed above map widget in firefox: */
@@ -1226,6 +1226,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-details {
   width: var(--map-width-toolbar);
+  min-width: 0;
   border-radius: inherit;
   background-color: var(
     --portal-col-primary-1,
@@ -1247,7 +1248,8 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-details--open {
-  display: block;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .layer-details__header {
@@ -1266,6 +1268,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   line-height: 1.25;
   padding: 1rem 1.5rem;
   text-transform: capitalize;
+  overflow-wrap: anywhere;
 }
 
 .layer-details__toggle {
@@ -1279,7 +1282,6 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-controls__notification {
   white-space: pre-line;
-  margin: 0.5rem 0 1rem;
   padding: 0.75rem;
   background-color: var(
     --portal-col-neutral-00,
@@ -1311,6 +1313,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-details__body {
+  overflow: auto;
   background: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
   padding: 1rem 1.5rem;
 }
@@ -1341,13 +1344,20 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 .layer-controls__description {
   font-size: 1rem;
   line-height: 1.5;
-  max-height: 22rem;
-  overflow: auto;
+}
+
+.layer-controls__description .expandable-text__toggle {
+  color: var(--portal-col-primary-6, var(--map-col-text__deprecate));
+}
+
+.layer-controls__attribution > :last-child {
+  margin-bottom: 0;
 }
 
 .layer-controls__attribution {
   font-size: 0.75rem;
   line-height: 1.5;
+  overflow-wrap: anywhere;
   color: var(--portal-col-neutral-5);
 }
 
