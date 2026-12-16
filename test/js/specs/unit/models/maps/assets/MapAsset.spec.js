@@ -1,5 +1,6 @@
 define([
   "collections/maps/VectorFilters",
+  "models/maps/Map",
   "models/maps/assets/MapAsset",
   "models/maps/assets/CesiumImagery",
   "models/maps/assets/CesiumVectorData",
@@ -8,6 +9,7 @@ define([
   "cesium",
 ], (
   VectorFilters,
+  MapModel,
   MapAsset,
   CesiumImagery,
   CesiumVectorData,
@@ -152,6 +154,25 @@ define([
       expect(asset.getColorFields()).to.deep.equal(["count"]);
       expect(asset.getColor({ count: 50 }).blue).to.equal(0.5);
       expect(asset.toConfig()).to.deep.include(config);
+    });
+
+    it("fills in missing colour channels without changing the palette config", () => {
+      const color = { red: 1 };
+      const asset = new MapAsset({
+        colorPalettes: [
+          colorPalettes[0],
+          { property: "year", colors: [{ value: 2020, color }] },
+        ],
+      });
+
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+      expect(asset.getColor({ year: 2020 })).to.deep.equal({
+        red: 1,
+        green: 0,
+        blue: 0,
+        alpha: 1,
+      });
+      expect(color).to.deep.equal({ red: 1 });
     });
 
     it("falls back to the legacy palette for missing or duplicate property names", () => {
@@ -679,6 +700,61 @@ define([
       });
       expect(visible.show).to.be.true;
       expect(hidden.show).to.be.false;
+    });
+
+    it("keeps styling other features when a selected marker becomes transparent", () => {
+      const cesiumModel = new Cesium.CustomDataSource();
+      const marker = cesiumModel.entities.add({
+        properties: { count: 100, year: 2019 },
+        billboard: {},
+      });
+      const other = cesiumModel.entities.add({
+        properties: { count: 100, year: 2020 },
+        point: { pixelSize: 10 },
+      });
+      const year = {
+        property: "year",
+        colors: [
+          { value: 2019, color: "#ffffff00" },
+          { value: 2020, color: "#00ff00" },
+        ],
+      };
+      const map = new MapModel({
+        layers: [
+          {
+            type: "CustomDataSource",
+            cesiumModel,
+            colorPalettes: [colorPalettes[0], year],
+          },
+        ],
+      });
+      const [asset] = map.getAllLayers();
+      sinon.stub(asset, "runVisualizers");
+      map.selectFeatures([marker]);
+      const [countPalette, yearPalette] = asset.get("colorPalettes");
+      expect(other.point.color.getValue().blue).to.equal(1);
+
+      asset.set("colorPalette", yearPalette);
+      expect(marker.show).to.be.false;
+      expect(other.point.color.getValue().green).to.equal(1);
+
+      asset.set("colorPalette", countPalette);
+      expect(marker.show).to.be.true;
+      expect(asset.featureIsSelected(marker)).to.be.true;
+    });
+
+    it("waits for a data source before polling for visualizers", () => {
+      const asset = new CesiumVectorData({
+        type: "CustomDataSource",
+        visible: false,
+        colorPalettes,
+      });
+      const poll = sinon.stub(asset, "whenVisualizersReady");
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+      expect(poll.called).to.be.false;
+
+      asset.show();
+      expect(poll.called).to.be.true;
     });
 
     it("styles vector entities once when an opacity change shows the layer", () => {

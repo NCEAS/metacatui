@@ -470,8 +470,10 @@ define([
        */
       runVisualizers: function () {
         const dataSource = this.get("cesiumModel");
-        const visualizers = dataSource?._visualizers;
-        if (!visualizers || !visualizers.length) {
+        if (!dataSource) return;
+
+        const visualizers = dataSource._visualizers;
+        if (!visualizers?.length) {
           this.whenVisualizersReady(this.runVisualizers.bind(this));
           return;
         }
@@ -765,15 +767,18 @@ define([
        * Return the styles for a selected feature
        * @param {Cesium.Entity} entity A Cesium Entity
        * @param {object} [properties] The entity's properties, if already read
-       * @returns {Object} An object containing the styles for the feature
+       * @returns {object|null} The selected style, or null to hide the feature
        * @since 2.25.0
        */
       getSelectedStyles: function (entity, properties) {
         const highlightColor = this.colorToCesiumColor(
           this.get("highlightColor"),
         );
+        const color = highlightColor || this.colorForEntity(entity, properties);
+        if (!color) return null;
+
         return {
-          color: highlightColor || this.colorForEntity(entity, properties),
+          color,
           outlineColor: Cesium.Color.WHITE,
           outline: true,
           lineWidth: 7,
@@ -786,7 +791,7 @@ define([
        * Return the styles for a feature
        * @param {Cesium.Entity} entity A Cesium Entity
        * @param {object} [properties] The entity's properties, if already read
-       * @returns {Object} An object containing the styles for the feature
+       * @returns {object|null} The feature style, or null to hide the feature
        * @since 2.25.0
        */
       getStyles: function (entity, properties) {
