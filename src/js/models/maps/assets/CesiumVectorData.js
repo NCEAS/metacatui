@@ -240,7 +240,7 @@ define([
        */
       setListeners: function () {
         MapAsset.prototype.setListeners.call(this);
-        const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:outlineColor change:temporarilyHidden change:filters`;
+        const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:colorPalette change:outlineColor change:temporarilyHidden change:filters`;
         this.stopListening(this, appearanceEvents);
         this.listenTo(this, appearanceEvents, this.requestAppearanceUpdate);
         const filters = this.get("filters");

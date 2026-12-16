@@ -103,11 +103,12 @@ define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
        * Keep the first occurrence of each value in both lists.
        * @param {MapConfig#VectorFilterConfig} [config] The layer's filter config
        * @param {object} [options] Options from the filters collection
-       * @param {AssetColorPalette} [options.colorPalette] The layer's palette
+       * @param {MapAsset} [options.layer] Layer supplying category choices
        */
-      initialize(config, { colorPalette } = {}) {
+      initialize(config, { layer } = {}) {
         if (this.get("filterType") !== CATEGORICAL) return;
 
+        const palette = layer && this.getPalette(layer);
         let choices = ValueUtilities.dedupeArray(config?.allValues);
         let selection = ValueUtilities.dedupeArray(config?.values);
 
@@ -119,9 +120,9 @@ define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
             );
             selection = selection.filter((value) => choices.includes(value));
           }
-        } else if (this.matchesPalette(colorPalette)) {
+        } else if (palette) {
           // The default colour doesn't represent a specific category.
-          const categories = colorPalette
+          const categories = palette
             .get("colors")
             .pluck("value")
             .filter((value) => value != null);
@@ -158,6 +159,20 @@ define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
        */
       isEditable() {
         return this.getChoiceCount() > 1;
+      },
+
+      /**
+       * Find the palette for this filter's property, even when the layer
+       * uses another property for colour.
+       * @param {MapAsset} layer The filtered layer
+       * @returns {AssetColorPalette|undefined} The matching categorical palette
+       * @since 0.0.0
+       */
+      getPalette(layer) {
+        const palettes = layer.get("colorPalettes") || [
+          layer.get("colorPalette"),
+        ];
+        return palettes.find((palette) => this.matchesPalette(palette));
       },
 
       /**

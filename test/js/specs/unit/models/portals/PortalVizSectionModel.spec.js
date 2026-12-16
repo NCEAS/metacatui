@@ -344,6 +344,43 @@ define([
       expect(savedConfig.terrains).to.deep.equal([]);
     });
 
+    it("saves the original palette order and filters after a viewer changes Color by", () => {
+      const portal = createMixedPortal();
+      const section = portal.get("sections")[1];
+      const config = {
+        type: "Cesium3DTileset",
+        visible: false,
+        colorPalettes: [
+          {
+            property: "year",
+            colors: [{ value: 2019, color: "#0000ff" }],
+          },
+          {
+            property: "kind",
+            colors: [
+              { value: "tower", color: "#ff0000" },
+              { value: "station", color: "#00ff00" },
+            ],
+          },
+        ],
+        filters: [{ property: "kind", values: ["tower"] }],
+      };
+      section.initializeCesiumMap({ layers: [config] });
+      const map = section.get("mapModel");
+      const [layer] = map.getAllLayers();
+      const original = map.toConfig();
+      layer.set("colorPalette", layer.get("colorPalettes")[1]);
+      layer.get("filters").at(0).set("values", ["station"]);
+      expect(map.toConfig()).to.deep.equal(original);
+
+      const reopened = parsePortal(portal.serialize()).get("sections")[1];
+      const [saved] = reopened.get("mapModel").getAllLayers();
+      expect(saved.toConfig()).to.deep.include(config);
+      expect(saved.toConfig()).not.to.have.property("colorPalette");
+      expect(saved.getColorFields()).to.deep.equal(["year"]);
+      expect(saved.get("filters").at(0).get("values")).to.deep.equal(["tower"]);
+    });
+
     it("round-trips freeform and Cesium sections through serialization", () => {
       const portal = createMixedPortal();
       const sourceSection = portal.get("sections")[1];

@@ -136,10 +136,7 @@ define([
       /** Show the values for the selected property */
       renderValueSelect() {
         this.removeSelect(this.valuesSelect);
-        const palette = this.model.get("colorPalette");
-        const colors = this.filterModel.matchesPalette(palette)
-          ? palette.get("colors")
-          : null;
+        const colors = this.filterModel.getPalette(this.model)?.get("colors");
         const options = this.filterModel.get("allValues").map((value) => ({
           value,
           label: colors?.findWhere({ value })?.get("label"),
