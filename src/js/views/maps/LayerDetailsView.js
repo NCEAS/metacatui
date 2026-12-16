@@ -6,8 +6,17 @@ define([
   "showdownXssFilter",
   "common/TrustedContentUtilities",
   "views/maps/LayerControlsView",
+  "views/citations/CitationModalView",
   "text!templates/maps/layer-details.html",
-], (_, Backbone, sanitizeHTML, trustedContent, LayerControlsView, Template) => {
+], (
+  _,
+  Backbone,
+  sanitizeHTML,
+  trustedContent,
+  LayerControlsView,
+  CitationModalView,
+  Template,
+) => {
   const BASE_CLASS = "layer-details";
   const HTTP_PREFIX = /^https?:\/\//i;
   const CLASS_NAMES = {
@@ -19,11 +28,15 @@ define([
     body: `${BASE_CLASS}__body`,
     actions: `${BASE_CLASS}__actions`,
     zoom: `${BASE_CLASS}__zoom`,
+    cite: `${BASE_CLASS}__cite`,
+    // Skip the fade so switching layers can close the dialog immediately.
+    citationModal: "modal hide citation-modal",
     badge: "map-view__badge",
     button: "map-view__button",
     emphasis: "map-view__button--emphasis",
     closeIcon: "icon-remove",
     zoomIcon: "icon-fullscreen",
+    citeIcon: "icon-quote-right",
     iconOnLeft: "icon-on-left",
   };
   const LABELS = {
@@ -31,6 +44,8 @@ define([
     download: "Download",
     moreInfo: "More info",
     zoom: "Zoom to extent",
+    cite: "Cite",
+    citeLayer: "Cite this Data Layer",
   };
 
   /**
@@ -52,6 +67,7 @@ define([
       events: {
         [`click button.${CLASS_NAMES.toggle}`]: "close",
         [`click button.${CLASS_NAMES.zoom}`]: "zoomToExtent",
+        [`click button.${CLASS_NAMES.cite}`]: "openCitationModal",
       },
 
       /**
@@ -73,12 +89,28 @@ define([
         const { model } = this;
         if (!this.isOpen || !model) return this;
 
+        const attribution = model.get("attribution");
+        if (attribution) {
+          /**
+           * Citation dialog for the selected layer.
+           * @type {CitationModalView|null}
+           * @since 0.0.0
+           */
+          this.citationModal = new CitationModalView({
+            title: LABELS.citeLayer,
+            content: attribution,
+            className: CLASS_NAMES.citationModal,
+          }).render();
+        }
         this.el.classList.add(this.classes.open);
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
             labels: LABELS,
             notice: model.get("notification"),
+            hasAttribution: Boolean(
+              this.citationModal?.citationContainer.textContent.trim(),
+            ),
           }),
         );
         const heading = this.el.querySelector(`.${this.classes.label}`);
@@ -136,6 +168,19 @@ define([
       },
 
       /**
+       * Show the layer credits and return focus to Cite when the dialog closes.
+       * @param {Event} event The Cite button click
+       * @since 0.0.0
+       */
+      openCitationModal(event) {
+        const button = event.currentTarget;
+        this.citationModal.$el.one("hidden", () => {
+          if (button.isConnected) button.focus();
+        });
+        this.citationModal.show();
+      },
+
+      /**
        * Show the layer before zooming to its extent.
        * @since 0.0.0
        */
@@ -172,7 +217,7 @@ define([
       },
 
       /**
-       * Remove the current layer's controls and status listener.
+       * Remove the layer's controls, citation dialog and status listener.
        * @since 0.0.0
        */
       clearPanel() {
@@ -181,6 +226,8 @@ define([
         this.controls?.remove();
         this.controls = null;
         this.$el.empty();
+        this.citationModal?.onClose();
+        this.citationModal = null;
         this.el.classList.remove(this.classes.open);
       },
 

@@ -21,6 +21,7 @@ define([
   const panelClasses = LayerDetailsView.prototype.classes;
   const controlClasses = LayerControlsView.prototype.classes;
   const zoomButton = `button.${panelClasses.zoom}`;
+  const citeButton = `button.${panelClasses.cite}`;
   const actionLinks = `.${panelClasses.actions} a`;
   const opacityClasses = LayerOpacityView.prototype.classes;
   const opacitySlider = `.${opacityClasses.sliderContainer}`;
@@ -30,7 +31,11 @@ define([
   describe("LayerDetailsView Test Suite", () => {
     let view;
 
-    before(() => MetacatUI.appModel.addCSS(mapCSS, "layerDetailsTestStyles"));
+    before(() => {
+      // Firefox waits for the remote font import before applying the panel CSS.
+      const css = mapCSS.replace(/^@import .*;/, "");
+      MetacatUI.appModel.addCSS(css, "layerDetailsTestStyles");
+    });
     after(() => MetacatUI.appModel.removeCSS("layerDetailsTestStyles"));
 
     function openPanel(asset) {
@@ -119,11 +124,11 @@ define([
       expect(shown.calledBefore(zoomTo)).to.be.true;
     });
 
-    it("shows formatted credits and a plain text notice without a description", () => {
+    it("keeps the notice in the panel and the credit in the dialog", () => {
       openPanel(
         new MapAsset({
           attribution:
-            '<a href="https://example.org/" onclick="void(0)"><strong>Natural Earth</strong></a>',
+            'Made with <a href="https://www.naturalearthdata.com/" target="_blank" onclick="void(0)">Natural Earth</a>.',
           notification: {
             badge: "<b>QA</b>",
             message: "<i>Sample</i>\nUpdated daily",
@@ -131,16 +136,104 @@ define([
           },
         }),
       );
-      const credit = view.$(`.${controlClasses.attribution} a`);
-      expect(credit.attr("href")).to.equal("https://example.org/");
-      expect(credit.find("strong").text()).to.equal("Natural Earth");
-      expect(credit.attr("onclick")).to.be.undefined;
+      expect(view.el.textContent).not.to.include("Natural Earth");
       expect(view.$(`.${panelClasses.badge}--blue`).text()).to.equal(
         "<b>QA</b>",
       );
       expect(
         view.$(`.${controlClasses.notification}--blue`)[0].innerText,
       ).to.equal("<i>Sample</i>\nUpdated daily");
+
+      view.el.querySelector(citeButton).click();
+      const { citationContainer } = view.citationModal;
+      expect(citationContainer.textContent).to.equal(
+        "Made with Natural Earth.",
+      );
+      const credit = citationContainer.querySelector("a");
+      expect(credit.href).to.equal("https://www.naturalearthdata.com/");
+      expect(credit.rel).to.equal("noopener noreferrer");
+      expect(credit.hasAttribute("onclick")).to.be.false;
+    });
+
+    it("omits Cite when the layer has no attribution to display", () => {
+      openPanel(new MapAsset());
+      expect(view.$(citeButton)).to.have.length(0);
+      view.updateModel(new MapAsset({ attribution: "<p> &nbsp; </p>" }));
+      expect(view.$(citeButton)).to.have.length(0);
+    });
+
+    it("lists Cite last and shows both manuscript and dataset citations", () => {
+      openPanel(
+        new MapAsset({
+          downloadLink: "https://example.org/download",
+          moreInfoLink: "https://example.org/info",
+          attribution:
+            '<p><strong>Manuscript:</strong> <a href="https://doi.org/10.1038/s41597-025-05810-2">Scientific Data</a></p>' +
+            '<p><strong>Dataset:</strong> <a href="https://doi.org/10.18739/A22B8VD7C">DARTS v1.2</a></p>',
+        }),
+      );
+      const actions = view.$(`.${panelClasses.actions} > *`).get();
+      expect(actions.map((el) => el.textContent.trim())).to.deep.equal([
+        "Download",
+        "More info",
+        "Zoom to extent",
+        "Cite",
+      ]);
+
+      const cite = view.el.querySelector(citeButton);
+      expect(cite.getAttribute("aria-haspopup")).to.equal("dialog");
+      cite.click();
+      const dialog = view.citationModal;
+      expect(document.body.contains(dialog.el)).to.be.true;
+      expect(view.el.contains(dialog.el)).to.be.false;
+      expect(dialog.$(".modal-header").text()).to.include(
+        "Cite this Data Layer",
+      );
+      const labels = dialog.$("p strong").get();
+      expect(labels.map((label) => label.textContent)).to.deep.equal([
+        "Manuscript:",
+        "Dataset:",
+      ]);
+      const links = dialog.$("p a").get();
+      expect(links.map((link) => link.href)).to.deep.equal([
+        "https://doi.org/10.1038/s41597-025-05810-2",
+        "https://doi.org/10.18739/A22B8VD7C",
+      ]);
+    });
+
+    it("returns focus to Cite after Escape or Close", () => {
+      openPanel(new MapAsset({ attribution: "Survey team" }));
+      const cite = view.el.querySelector(citeButton);
+      cite.focus();
+      cite.click();
+      const dialog = view.citationModal;
+      expect(dialog.el.contains(document.activeElement)).to.be.true;
+      dialog.$el.trigger($.Event("keyup", { which: 27 }));
+      expect(dialog.el.isConnected).to.be.false;
+      expect(document.activeElement).to.equal(cite);
+
+      cite.click();
+      expect(dialog.citationContainer.textContent).to.equal("Survey team");
+      dialog.el.querySelector('button[data-dismiss="modal"]').click();
+      expect(dialog.el.isConnected).to.be.false;
+      expect(document.activeElement).to.equal(cite);
+    });
+
+    it("closes the dialog when the layer changes or the panel closes", () => {
+      const backdrops = $(".modal-backdrop").length;
+      openPanel(new MapAsset({ attribution: "River surveys" }));
+      view.el.querySelector(citeButton).click();
+      const rivers = view.citationModal;
+      view.updateModel(new MapAsset({ attribution: "Lake surveys" }));
+      expect(rivers.el.isConnected).to.be.false;
+      expect($(".modal-backdrop")).to.have.length(backdrops);
+
+      view.el.querySelector(citeButton).click();
+      const lakes = view.citationModal;
+      expect(lakes.citationContainer.textContent).to.equal("Lake surveys");
+      view.close();
+      expect(lakes.el.isConnected).to.be.false;
+      expect($(".modal-backdrop")).to.have.length(backdrops);
     });
 
     it("keeps unclosed tags from wrapping the close button and slider", () => {
@@ -182,8 +275,11 @@ define([
         view.el.querySelector(`button.${panelClasses.toggle}`),
       );
 
-      expect(view.$(`.${controlClasses.base} a:visible`)).to.have.length(2);
+      expect(view.$(`.${controlClasses.base} a:visible`)).to.have.length(1);
       expectControlsVisible(false);
+      expect(view.$(citeButton).is(":visible")).to.be.true;
+      view.el.querySelector(citeButton).click();
+      expect(view.citationModal.$("a:visible").text()).to.equal("Credit");
     });
 
     it("keeps focus on a description link when a layer error hides the settings", () => {
@@ -212,6 +308,8 @@ define([
         moreInfoLink,
       ]);
       expect(links.every((link) => link.target === "_blank")).to.be.true;
+      expect(links.every((link) => link.rel === "noopener noreferrer")).to.be
+        .true;
       expect(view.$("[onmouseover]")).to.have.length(0);
     });
 

@@ -2,10 +2,10 @@ define([
   "underscore",
   "backbone",
   "clipboard",
-  "models/CitationModel",
+  "showdownXssFilter",
   "views/CitationView",
   "text!templates/citations/citationModal.html",
-], (_, Backbone, Clipboard, Citation, CitationView, Template) => {
+], (_, Backbone, Clipboard, sanitizeHTML, CitationView, Template) => {
   "use strict";
 
   const CLASS_NAMES = {
@@ -58,9 +58,6 @@ define([
        */
       template: _.template(Template),
 
-      /** Default title for dataset citations */
-      title: MESSAGES.title,
-
       /**
        * The citation model that contains the citation data
        * @type {Backbone.Model|null}
@@ -86,13 +83,17 @@ define([
       },
 
       /**
-       * Set the citation source and style.
+       * Show a formatted citation from a model or use the supplied content.
        * @param {object} [options] View options
        * @param {Backbone.Model} [options.model] Citation or source metadata
-       * @param {string} [options.style] Citation style to use
+       * @param {string} [options.style] Citation style for the model
+       * @param {string} [options.content] Text or HTML to sanitize and display
+       * instead of formatting a model
+       * @param {string} [options.title] Dialog title
        */
       initialize(options = {}) {
-        this.model = this.model || new Citation();
+        this.title = options.title ?? MESSAGES.title;
+        this.content = options.content;
         this.style = options.style || this.style;
         this.citations = [];
       },
@@ -117,11 +118,20 @@ define([
         return this;
       },
 
-      /**
-       * Wait until the dialog first opens so the canonical handler can
-       * subscribe to `rendered` before we insert the dataset citation.
-       */
+      /** Show supplied content now or format the citation on first open */
       renderCitations() {
+        if (this.content != null) {
+          this.citationContainer.innerHTML = sanitizeHTML(this.content);
+          this.citationContainer
+            .querySelectorAll('a[target="_blank"]')
+            .forEach((link) => {
+              link.setAttribute("rel", "noopener noreferrer");
+            });
+          return;
+        }
+
+        // Let the canonical handler subscribe to `rendered` before we
+        // insert the dataset citation.
         this.$el.one("shown", () => {
           try {
             this.insertCitation();

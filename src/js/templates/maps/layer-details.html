@@ -13,5 +13,10 @@
     <button type="button" class="<%= classNames.zoom %> <%= classNames.button %> <%= classNames.emphasis %>">
       <i class="<%= classNames.zoomIcon %> <%= classNames.iconOnLeft %>" aria-hidden="true"></i> <%- labels.zoom %>
     </button>
+    <% if (hasAttribution) { %>
+      <button type="button" aria-haspopup="dialog" class="<%= classNames.cite %> <%= classNames.button %> <%= classNames.emphasis %>">
+        <i class="<%= classNames.citeIcon %> <%= classNames.iconOnLeft %>" aria-hidden="true"></i> <%- labels.cite %>
+      </button>
+    <% } %>
   </div>
 </div>
