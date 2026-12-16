@@ -1,26 +1,36 @@
 define([
-  "jquery",
   "underscore",
   "backbone",
   "clipboard",
   "models/CitationModel",
   "views/CitationView",
   "text!templates/citations/citationModal.html",
-], ($, _, Backbone, Clipboard, Citation, CitationView, Template) => {
+], (_, Backbone, Clipboard, Citation, CitationView, Template) => {
   "use strict";
 
   const CLASS_NAMES = {
-    icon: "icon",
-    iconOnLeft: "icon-on-left",
-    copyInput: "copy",
-    checkIcon: "icon-ok",
+    modal: "modal fade hide citation-modal",
+    fade: "fade",
+    titleIcon: "icon icon-on-left icon-quote-right",
+    citationContainer: "citation-container",
+    copyButton: "copy-citation",
+    copyFallback: "copy-fallback",
+    copyIcon: "icon icon-on-left icon-copy",
+    checkIcon: "icon icon-on-left icon-ok success",
     success: "success",
+    alert: "alert-info",
   };
-  const COPY_HINT = "Press ctrl+C or command+C to copy";
+  const MESSAGES = {
+    title: "Cite this Dataset",
+    copy: "Copy To Clipboard",
+    copied: "Copied!",
+    error: "Something went wrong displaying the citation.",
+  };
+  const TITLE_ID_PREFIX = "citation-title-";
 
   /**
    * @class CitationModalView
-   * @classdesc A dialog for reading and copying dataset citations.
+   * @classdesc A dialog for reading and copying citations.
    * @classcategory Views
    * @augments Backbone.View
    */
@@ -30,7 +40,17 @@ define([
        * Classes to add to the modal
        * @type {string}
        */
-      className: "modal fade hide",
+      className: CLASS_NAMES.modal,
+
+      /** @inheritdoc */
+      attributes() {
+        return {
+          role: "dialog",
+          tabindex: "-1",
+          "aria-modal": "true",
+          "aria-labelledby": `${TITLE_ID_PREFIX}${this.cid}`,
+        };
+      },
 
       /**
        * The underscore template for the main part of this view (modal)
@@ -38,16 +58,8 @@ define([
        */
       template: _.template(Template),
 
-      /**
-       * Render the copy button's icon and text.
-       * @param {object} options Button contents
-       * @param {string} options.icon Icon class names
-       * @param {string} options.text Button label
-       * @returns {string} The button's inner HTML
-       */
-      innerButtonTemplate({ icon, text }) {
-        return `<i class='${CLASS_NAMES.icon} ${icon ?? ""} ${CLASS_NAMES.iconOnLeft}'></i> ${text ?? ""}`;
-      },
+      /** Default title for dataset citations */
+      title: MESSAGES.title,
 
       /**
        * The citation model that contains the citation data
@@ -69,49 +81,8 @@ define([
        * @type {object}
        */
       events: {
-        hidden: "teardown",
-      },
-
-      /**
-       * The font awesome icons to use for this view
-       * @type {object}
-       * @property {string} title The icon to use in the modal title
-       * @property {string} button The icon to use in the copy citation button
-       * @property {string} buttonSuccess The icon to use in the copy citation
-       * button when the citation has been copied
-       */
-      icons: {
-        title: "icon-quote-right",
-        button: "icon-copy",
-        buttonSuccess: `${CLASS_NAMES.checkIcon} ${CLASS_NAMES.success}`,
-      },
-
-      /**
-       * The ids to use for this view
-       * @type {object}
-       * @property {string} citationContainer The id to use for the citation
-       * container
-       * @property {string} copyButton The id to use for the copy citation
-       * button
-       */
-      ids: {
-        citationContainer: "cmv_citation-container",
-        copyButton: "cmv_copy-button",
-      },
-
-      /**
-       * The text to use for this view
-       * @type {object}
-       * @property {string} title The title to use in the modal
-       * @property {string} copyButton The text to use in the copy citation
-       * button
-       * @property {string} copySuccess The text to use in the copy citation
-       * button when the citation has been copied
-       */
-      text: {
-        title: "Cite this Dataset",
-        copyButton: "Copy To Clipboard",
-        copySuccess: "Copied!",
+        shown: "listenForCopy",
+        hidden: "onHidden",
       },
 
       /**
@@ -121,68 +92,51 @@ define([
        * @param {string} [options.style] Citation style to use
        */
       initialize(options = {}) {
-        this.model = options?.model || new Citation();
-        this.style = options?.style || this.style;
+        this.model = this.model || new Citation();
+        this.style = options.style || this.style;
+        this.citations = [];
       },
 
       /** @inheritdoc */
       render() {
-        // Set listeners
-        this.$el.off("shown");
-        this.$el.on("shown", this.renderView.bind(this));
+        this.el.innerHTML = this.template({
+          classes: CLASS_NAMES,
+          titleId: this.el.getAttribute("aria-labelledby"),
+          title: this.title,
+        });
+        this.citationContainer = this.el.querySelector(
+          `.${CLASS_NAMES.citationContainer}`,
+        );
+        this.copyButton = this.el.querySelector(`.${CLASS_NAMES.copyButton}`);
+        this.copyFallback = this.el.querySelector(
+          `.${CLASS_NAMES.copyFallback}`,
+        );
+
+        this.setCopied(false);
+        this.renderCitations();
         return this;
       },
 
-      /** Fill the dialog and fire `rendered` once the citation is ready */
-      renderView() {
-        try {
-          const { ids } = this;
-
-          // Make the inner HTML for the copy button. This will be added in the
-          // template and after the button has been clicked and the citation has
-          // been copied
-          this.buttonInnerHTML = this.innerButtonTemplate({
-            icon: this.icons.button,
-            text: this.text.copyButton,
-          });
-
-          // Make the inner HTML for the copy button when the citation has been
-          // copied
-          this.buttonSuccessInnerHTML = this.innerButtonTemplate({
-            icon: this.icons.buttonSuccess,
-            text: this.text.copySuccess,
-          });
-
-          // Render the modal
-          this.el.innerHTML = this.template({
-            icons: this.icons,
-            ids,
-            text: this.text,
-            buttonInnerHTML: this.buttonInnerHTML,
-          });
-
-          // Find the citation container
-          this.citationContainer = this.el.querySelector(
-            `#${ids.citationContainer}`,
-          );
-
-          // Find the citation button
-          this.copyButton = this.el.querySelector(`#${ids.copyButton}`);
-
-          this.insertCitation();
-          this.listenForCopy();
-          this.trigger("rendered");
-        } catch {
-          MetacatUI.appView.showAlert({
-            message: `Something went wrong displaying the citation for this dataset.`,
-            classes: "alert-info",
-            container: this.$el,
-            replaceContents: true,
-            includeEmail: true,
-          });
-        } finally {
-          this.$el.modal({ show: false }); // don't show modal on instantiation
-        }
+      /**
+       * Wait until the dialog first opens so the canonical handler can
+       * subscribe to `rendered` before we insert the dataset citation.
+       */
+      renderCitations() {
+        this.$el.one("shown", () => {
+          try {
+            this.insertCitation();
+            this.trigger("rendered");
+          } catch {
+            this.copyButton.disabled = true;
+            MetacatUI.appView.showAlert({
+              message: MESSAGES.error,
+              classes: CLASS_NAMES.alert,
+              container: this.citationContainer,
+              replaceContents: true,
+              includeEmail: true,
+            });
+          }
+        });
       },
 
       /**
@@ -197,78 +151,56 @@ define([
         const container = this.citationContainer;
         if (!container) return null;
 
-        // Create a new CitationView
         const citationView = new CitationView({
           model: model || this.model,
           style: this.style,
           createTitleLink: false,
         });
 
-        // Render the CitationView
-        const citationEl = citationView.render().el;
+        this.citations.push(citationView);
 
-        // Insert the CitationView into the modal
-        if (after) {
-          container.appendChild(citationEl);
-        } else {
-          container.prepend(citationEl);
-        }
-
+        const citation = citationView.render().el;
+        if (after) container.append(citation);
+        else container.prepend(citation);
         return citationView;
       },
 
       /** Set up the copy button and its fallback for copying by hand */
       listenForCopy() {
-        const button = this.copyButton;
-        if (!button) return;
+        this.clipboard = new Clipboard(this.copyButton, {
+          target: () => this.citationContainer,
+        });
+        this.clipboard.on("success", () => {
+          this.copyFallback.hidden = true;
+          this.setCopied(true);
+        });
+        this.clipboard.on("error", () => {
+          this.setCopied(false);
+          const input = this.copyFallback.querySelector("textarea");
+          input.value = this.citationContainer.innerText;
+          this.copyFallback.hidden = false;
+          input.focus();
+          input.select();
+        });
+      },
 
-        // Create a copy citation button
-        const clipboard = new Clipboard(button);
-        clipboard.on("success", () => {
-          button.style.width = getComputedStyle(button).width;
-          button.innerHTML = this.buttonSuccessInnerHTML;
-          button.classList.add(CLASS_NAMES.success);
-          setTimeout(() => {
-            button.innerHTML = this.buttonInnerHTML;
-            button.classList.remove(CLASS_NAMES.success);
-            button.style.width = "auto";
-          }, 500);
-        });
-        clipboard.on("error", () => {
-          let input = button.previousElementSibling;
-          if (!input?.matches(`textarea.${CLASS_NAMES.copyInput}`)) {
-            input = document.createElement("textarea");
-            input.rows = 1;
-            input.className = CLASS_NAMES.copyInput;
-            input.setAttribute("aria-label", `Citation. ${COPY_HINT}`);
-            input.style.width = "0";
-            $(input).tooltip({
-              title: COPY_HINT,
-              placement: "top",
-            });
-            button.before(input);
-          }
-          input.value =
-            button.dataset.clipboardText ||
-            this.citationContainer?.innerText ||
-            "";
-          const $input = $(input);
-          $input.animate({ width: "100px" }, "slow", () => {
-            input.focus();
-            input.select();
-            $input.tooltip("show");
-          });
-          input.addEventListener(
-            "focusout",
-            () => {
-              $input.animate({ width: "0px" }, () => {
-                $input.remove();
-              });
-            },
-            { once: true },
-          );
-        });
-        this.$(".tooltip-this").tooltip();
+      /**
+       * Show “Copied!” briefly without resizing the button.
+       * @param {boolean} copied Whether the copy succeeded
+       */
+      setCopied(copied) {
+        clearTimeout(this.copyTimer);
+        const button = this.copyButton;
+        button.style.width = copied ? getComputedStyle(button).width : "";
+        button.classList.toggle(CLASS_NAMES.success, copied);
+        button.querySelector("i").className = copied
+          ? CLASS_NAMES.checkIcon
+          : CLASS_NAMES.copyIcon;
+        button.querySelector("span").textContent = copied
+          ? MESSAGES.copied
+          : MESSAGES.copy;
+        if (copied)
+          this.copyTimer = setTimeout(() => this.setCopied(false), 500);
       },
 
       /** Show the citation dialog */
@@ -276,16 +208,30 @@ define([
         this.$el.modal("show");
       },
 
-      /** Hide the dialog and remove it from the DOM */
-      teardown() {
-        this.$el.modal("hide");
-        this.$el.data("modal", null);
-        this.remove();
+      /**
+       * Remove the copy listener on `hidden`. If the dialog closes mid-fade,
+       * Bootstrap can still fire `shown` after `hide` and attach the listener.
+       */
+      onHidden() {
+        this.clipboard?.destroy();
+        this.clipboard = null;
+        this.setCopied(false);
+        this.copyFallback.hidden = true;
+        this.$el.detach();
       },
 
       /** Remove the citation dialog */
       onClose() {
-        this.teardown();
+        const modal = this.$el.data("modal");
+        if (modal?.isShown) {
+          this.$el.removeClass(CLASS_NAMES.fade).modal("hide");
+        } else if (modal?.$backdrop) {
+          // Removing the owner during fade-out cancels the pending hidden event.
+          modal.removeBackdrop();
+          this.onHidden();
+        }
+        this.citations.forEach((citation) => citation.remove());
+        this.remove();
       },
     },
   );

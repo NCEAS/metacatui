@@ -1652,6 +1652,14 @@ svg.icon {
 .modal .close {
   font-size: 2em;
 }
+.modal.citation-modal {
+  inset-inline: 0;
+  margin-inline: auto;
+  max-width: 90vw;
+  max-height: 85vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .sign-in-btns .notification,
 .login .notification {
   margin-top: 20px;

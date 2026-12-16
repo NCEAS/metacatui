@@ -1641,6 +1641,7 @@ define([
           pid: this.pid,
           notificationPid: this.getNotificationPid(),
           metadataModel: this.metadataSolrResult,
+          citationModel: this.citationModel,
           publishMethod: () => this.publish.call(this),
           hasWritePermission: this.canWrite === true,
           el: this.$("#metadata-controls-container"),

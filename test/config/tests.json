@@ -28,6 +28,7 @@
     "./js/specs/unit/models/portals/PortalOption.spec.js",
     "./js/specs/unit/models/portals/PortalVizSectionModel.spec.js",
     "./js/specs/unit/models/CitationModel.spec.js",
+    "./js/specs/unit/views/citations/CitationModalView.spec.js",
     "./js/specs/unit/models/notifications/ObjectNotification.spec.js",
     "./js/specs/unit/models/CrossRefModel.spec.js",
     "./js/specs/unit/collections/ProjectList.spec.js",

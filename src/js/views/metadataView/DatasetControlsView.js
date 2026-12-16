@@ -188,8 +188,7 @@ define([
       buttonEls: {},
 
       /**
-       * Subviews created by this view (MetricView, CitationModalView, etc.).
-       * These will be added during render().
+       * Subviews that render() recreates. The citation dialog stays separate.
        * @type {Backbone.View[]}
        */
       subviews: [],
@@ -251,6 +250,8 @@ define([
        * @param {string} [options.pid] Dataset page PID
        * @param {string|null} [options.notificationPid] PID to watch for changes
        * @param {SolrResults|EML211} [options.metadataModel] Dataset metadata
+       * @param {CitationModel} [options.citationModel] Citation shared with the
+       * dataset header so late index updates appear in the dialog
        * @param {boolean} [options.hasWritePermission] Whether the user can edit
        * the dataset
        * @param {Function} [options.publishMethod] Function that resolves when
@@ -290,6 +291,10 @@ define([
           hasWritePermission: options.hasWritePermission === true,
           metricsModel,
         });
+        // Keep the canonical citation and headings when the controls rerender.
+        this.citationModal = new CitationModalView({
+          model: options.citationModel || metadataModel,
+        }).render();
         this.notificationsSavedTimer = null;
       },
 
@@ -325,13 +330,8 @@ define([
         return this;
       },
 
-      /**
-       * Clear the view content and remove subviews and event listeners.
-       * @param {boolean} [destroyCitationModal] If true, also destroy the
-       * citation modal subview. We avoid this unless the entire view is being
-       * destroyed because the modal is modified externally (see renderCite()).
-       */
-      reset(destroyCitationModal = false) {
+      /** Clear the buttons, their subviews and event listeners */
+      reset() {
         this.clearNotificationsSavedIndicator();
 
         // Remove all the subviews
@@ -349,12 +349,6 @@ define([
           this.removeButton(name),
         );
 
-        // Remove and close all subviews
-        if (destroyCitationModal && this.citationModal) {
-          this.citationModal.onClose();
-          this.citationModal.remove();
-          this.citationModal = null;
-        }
         this.stopListening();
       },
 
@@ -547,23 +541,9 @@ define([
         button.appendChild(dropdownMenu);
       },
 
-      /**
-       * Show the citation modal with the ability to copy the citation text
-       */
+      /** Render the button that opens the citation dialog */
       renderCite() {
         this.renderButton("cite");
-        if (!this.citationModal) {
-          this.citationModal = new CitationModalView({
-            model: this.viewModel.get("metadataModel"),
-            createLink: true,
-          }).render();
-        }
-        // Don't re-create the citation modal on re-render, and don't add it to
-        // subviews to be destroyed during reset(), because the
-        // CanonicalDatasetHandlerView modifies it. Destroying it would lose
-        // changes. Eventually, the canonical citation should live in the
-        // metadata model so the CitationModalView can update itself
-        // automatically.
       },
 
       /**
@@ -778,7 +758,7 @@ define([
         }
       },
 
-      /** Open the citation modal, creating and rendering it if needed. */
+      /** Open the citation dialog */
       openCitationModal() {
         this.citationModal?.show();
       },
@@ -981,7 +961,9 @@ define([
 
       /** Methods to run when the view is closed and removed */
       onClose() {
-        this.reset(true);
+        this.reset();
+        this.citationModal?.onClose();
+        this.citationModal = null;
       },
 
       /** @inheritdoc */
