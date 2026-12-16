@@ -92,6 +92,33 @@ define([
       return search;
     }
 
+    it("shares one highlight between mouse movement and arrow keys", async () => {
+      const select = view.valuesSelect;
+      const input = open(select);
+      const second = option(select, "Season 2019");
+      const third = option(select, "Season 2020");
+      async function expectHighlight(item) {
+        // Wait for the menu observer to update aria-activedescendant.
+        await Promise.resolve();
+        expect(
+          select.$(`${selector.item}.${className.selected}`).get(),
+        ).to.deep.equal([item]);
+        expect(input.getAttribute("aria-activedescendant")).to.equal(item.id);
+      }
+
+      $(second).trigger("mousemove");
+      await expectHighlight(second);
+      $(input).trigger($.Event("keydown", { key: "ArrowDown", which: 40 }));
+      await expectHighlight(third);
+      $(second).trigger("mousemove");
+      await expectHighlight(second);
+      expectSelection(["Season 2018", "Season 2019"], 3);
+
+      $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
+      expectSelection(["Season 2018"], 3);
+      expect(document.activeElement).to.equal(input);
+    });
+
     it("keeps the menu open and the search field focused when toggling the last value", () => {
       const select = view.valuesSelect;
       const input = open(select);

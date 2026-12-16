@@ -437,6 +437,37 @@ define([
       }
     });
 
+    it("keeps the filter menu inside Layer Details without scrolling the panel", async () => {
+      const filters = [
+        { property: "year", allValues: [2018, 2019, 2020, 2021, 2022, 2023] },
+      ];
+      openPanel(new MapAsset({ status: "ready", filters }));
+      const body = view.el.querySelector(`.${panelClasses.body}`);
+      const { $selectUI, selectContainerEl, menuEl } =
+        view.controls.filter.valuesSelect;
+      $selectUI.dropdown("setting", "transition", "none");
+
+      // Leave room to scroll the same field to either edge of a short panel.
+      body.style.height = "150px";
+      view.controls.el.style.paddingBlock = "150px";
+      for (const edge of ["bottom", "top"]) {
+        body.scrollTop +=
+          selectContainerEl.getBoundingClientRect()[edge] -
+          body.getBoundingClientRect()[edge];
+        const scrollTop = body.scrollTop;
+        $selectUI.dropdown("show");
+        await new Promise(requestAnimationFrame);
+
+        expect(body.scrollTop).to.equal(scrollTop);
+        const menu = menuEl.getBoundingClientRect();
+        const panel = body.getBoundingClientRect();
+        expect(menu.height).to.be.greaterThan(0);
+        expect(menu.top).to.be.at.least(panel.top - 1);
+        expect(menu.bottom).to.be.at.most(panel.bottom + 1);
+        $selectUI.dropdown("hide");
+      }
+    });
+
     it("shows the saved selection when switching filter properties", () => {
       const filters = new VectorFilters([
         {
