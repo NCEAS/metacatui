@@ -16,19 +16,28 @@ define([
   Template,
 ) => {
   const BASE_CLASS = "layer-controls";
+  const PALETTE_ID_SUFFIX = "palette";
   const PREVIEW_LINES = 3;
   const CLASS_NAMES = {
     base: BASE_CLASS,
     notification: `${BASE_CLASS}__notification`,
     description: `${BASE_CLASS}__description`,
     settings: `${BASE_CLASS}__settings`,
+    colorBy: `${BASE_CLASS}__color-by`,
+    colorIcon: "icon-tint",
+    palette: `${BASE_CLASS}__palette`,
+    preview: `${BASE_CLASS}__preview`,
     filter: `${BASE_CLASS}__filter`,
     filterIcon: "icon-filter",
     opacity: `${BASE_CLASS}__opacity`,
     opacityIcon: "icon-adjust",
     label: `${BASE_CLASS}__label`,
   };
-  const LABELS = { filter: "Filter by", opacity: "Opacity" };
+  const LABELS = {
+    colorBy: "Color by",
+    filter: "Filter by",
+    opacity: "Opacity",
+  };
 
   /**
    * @class LayerControlsView
@@ -45,6 +54,9 @@ define([
       className: CLASS_NAMES.base,
       classes: CLASS_NAMES,
       template: _.template(Template),
+      events: {
+        [`change select.${CLASS_NAMES.palette}`]: "selectPalette",
+      },
 
       /** @inheritdoc */
       render() {
@@ -59,6 +71,8 @@ define([
             classNames: CLASS_NAMES,
             labels: LABELS,
             notice: model.get("notification"),
+            palettes: model.get("colorPalettes"),
+            paletteId: `${this.cid}-${PALETTE_ID_SUFFIX}`,
             hasEditableFilters,
           }),
         );
@@ -72,6 +86,21 @@ define([
           this.description.el.classList.add(CLASS_NAMES.description);
           settings.before(this.description.el);
           this.description.render();
+        }
+
+        const select = settings.querySelector(`.${CLASS_NAMES.palette}`);
+        if (select) {
+          const preview = settings.querySelector(`.${CLASS_NAMES.preview}`);
+          const updatePalette = () => {
+            const palette = model.get("colorPalette");
+            const stops = palette.getGradientStops();
+            select.value = palette.get("property");
+            preview.style.backgroundImage = stops
+              ? `linear-gradient(to right, ${stops})`
+              : "";
+          };
+          updatePalette();
+          this.listenTo(model, "change:colorPalette", updatePalette);
         }
 
         if (hasEditableFilters) {
@@ -89,6 +118,15 @@ define([
 
         this.settingsEl = settings;
         return this;
+      },
+
+      /**
+       * Apply the selected property's palette without rebuilding the controls.
+       * @param {Event} event The change event from the Color by menu
+       */
+      selectPalette({ currentTarget }) {
+        const palettes = this.model.get("colorPalettes");
+        this.model.set("colorPalette", palettes[currentTarget.selectedIndex]);
       },
 
       /** Remove the layer's description and controls */

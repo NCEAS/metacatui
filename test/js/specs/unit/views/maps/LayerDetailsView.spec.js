@@ -20,6 +20,7 @@ define([
   const { expect } = chai;
   const panelClasses = LayerDetailsView.prototype.classes;
   const controlClasses = LayerControlsView.prototype.classes;
+  const colorBy = `select.${controlClasses.palette}`;
   const zoomButton = `button.${panelClasses.zoom}`;
   const citeButton = `button.${panelClasses.cite}`;
   const actionLinks = `.${panelClasses.actions} a`;
@@ -85,6 +86,94 @@ define([
       expect(asset.get("selected")).to.be.true;
       expect(view.$(opacitySlider).slider("value")).to.equal(0.4);
       expect(view.$(filterValues).text()).to.include("1 of 2 selected");
+    });
+
+    it("omits Color by for a single choice, a legacy palette or no palette", () => {
+      const palette = { property: "year", colors: [{ color: "#ffffff" }] };
+      openPanel(new MapAsset({ colorPalettes: [palette] }));
+      expect(view.$(colorBy)).to.have.length(0);
+      view.updateModel(new MapAsset({ colorPalette: palette }));
+      expect(view.$(colorBy)).to.have.length(0);
+      view.updateModel(new MapAsset());
+      expect(view.$(colorBy)).to.have.length(0);
+    });
+
+    it("clears the Color by preview when the selected palette has no colours", () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          { property: "year", colors: [{ value: 2020, color: "#ffffff" }] },
+          { property: "depth", colors: [] },
+        ],
+      });
+      openPanel(asset);
+      const preview = view.el.querySelector(`.${controlClasses.preview}`);
+      expect(preview.style.backgroundImage).to.include("linear-gradient");
+
+      view.$(colorBy).val("depth").trigger("change");
+      expect(preview.style.backgroundImage).to.equal("");
+    });
+
+    it("keeps focus and filter selections when the viewer changes Color by", () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "percent_cover",
+            label: "Percent coverage (%)",
+            paletteType: "continuous",
+            colors: [
+              { value: 0, color: "#ffffff" },
+              { value: 10, color: "#00ff00" },
+            ],
+          },
+          {
+            property: "kind",
+            colors: [
+              { value: "a", label: "Tower", color: "#ff0000" },
+              { value: "b", label: "Station", color: "#0000ff" },
+            ],
+          },
+        ],
+        filters: [{ property: "kind", values: ["a"] }],
+      });
+      openPanel(asset);
+      const select = view.el.querySelector(colorBy);
+      const preview = view.el.querySelector(`.${controlClasses.preview}`);
+      const values = view.controls.filter.valuesSelect;
+      expect(select.labels[0].textContent.trim()).to.equal("Color by");
+      expect(Array.from(select.options, (option) => option.text)).to.deep.equal(
+        ["Percent coverage (%)", "kind"],
+      );
+      expect(select.value).to.equal("percent_cover");
+      expect(preview.style.backgroundImage).to.include("rgb(0, 255, 0)");
+      expect(values.menuEl.textContent).to.include("Station");
+      select.focus();
+      $(select).val("kind").trigger("change");
+      expect(document.activeElement).to.equal(select);
+      expect(asset.getColorFields()).to.deep.equal(["kind"]);
+      expect(preview.style.backgroundImage).to.include("rgb(255, 0, 0)");
+      expect(view.controls.filter.valuesSelect).to.equal(values);
+      expect(values.model.get("selected")).to.deep.equal(["a"]);
+
+      asset.setError("Layer unavailable");
+      expect(view.$(colorBy).is(":visible")).to.be.false;
+      expect(document.activeElement).to.equal(
+        view.el.querySelector(`.${panelClasses.toggle}`),
+      );
+      asset.setReady();
+      view.close();
+      view.open();
+      const reopened = view.el.querySelector(colorBy);
+      expect(reopened.value).to.equal("kind");
+
+      // Only the current menu should respond to palette changes.
+      asset.resetVisibility();
+      expect(reopened.value).to.equal("percent_cover");
+      expect(select.value).to.equal("kind");
+
+      view.updateModel(new MapAsset());
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+      expect(reopened.value).to.equal("percent_cover");
+      expect(view.$(colorBy)).to.have.length(0);
     });
 
     it("restores 50% opacity when zooming to a transparent layer", () => {

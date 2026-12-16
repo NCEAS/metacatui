@@ -2,6 +2,21 @@
   <div class="<%= classNames.notification %> <%- notice.style ? classNames.notification + '--' + notice.style : '' %>"><%- notice.message %></div>
 <% } %>
 <div class="<%= classNames.settings %>">
+  <% if (palettes?.length > 1) { %>
+    <div class="<%= classNames.colorBy %>">
+      <label for="<%- paletteId %>" class="<%= classNames.label %>">
+        <i class="<%= classNames.colorIcon %>" aria-hidden="true"></i> <%- labels.colorBy %>
+      </label>
+      <div>
+        <select id="<%- paletteId %>" class="<%= classNames.palette %>">
+          <% palettes.forEach((palette) => { %>
+            <option value="<%- palette.get('property') %>"><%- palette.get('label') || palette.get('property') %></option>
+          <% }); %>
+        </select>
+        <span class="<%= classNames.preview %>" aria-hidden="true"></span>
+      </div>
+    </div>
+  <% } %>
   <% if (hasEditableFilters) { %>
     <div class="<%= classNames.filter %>">
       <h5 class="<%= classNames.label %>">
