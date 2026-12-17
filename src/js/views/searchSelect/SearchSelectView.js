@@ -241,7 +241,7 @@ define([
           hideAdditions: false,
           allowReselection: true,
           useLabels: !view.showSelectionCount,
-          onChange() {
+          onChange(value) {
             if (view.showSelectionCount) {
               if (!view.enabled) return;
               // IDs keep 0, "0" and "" distinct in the hidden input.
@@ -251,7 +251,12 @@ define([
               return;
             }
             if (view.enabled) {
-              view.model.setSelected($selectUI.dropdown("get values") ?? []);
+              // Fomantic escapes quotes in the hidden input. For single
+              // selections, onChange gets the original value.
+              const selected = view.model.get("allowMulti")
+                ? $selectUI.dropdown("get values")
+                : value;
+              view.model.setSelected(selected ?? []);
             }
             // Fomantic adds the labels after the change event.
             requestAnimationFrame(() => {

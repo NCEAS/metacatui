@@ -195,6 +195,27 @@ define([
       expect(asset.isVisible()).to.be.false;
     });
 
+    it("updates only the filter with a property name that contains a quote", () => {
+      const asset = new MapAsset({
+        filters: [
+          { property: "year", allValues: [2020, 2021] },
+          { property: 'depth (")', allValues: [10, 20] },
+        ],
+      });
+      openPanel(asset);
+      const select = view.$(`${filterProperty} .ui.dropdown`).data("view");
+      select.$selectUI.dropdown("setting", "transition", "none");
+      select.$search[0].click();
+      select.menuEl.querySelectorAll('[role="option"]')[1].click();
+      const values = view.$(`${filterValues} .ui.dropdown`).data("view");
+      values.$search[0].click();
+      values.menuEl.querySelector('[role="option"]').click();
+
+      const [years, depths] = asset.get("filters").models;
+      expect(years.get("values")).to.deep.equal([2020, 2021]);
+      expect(depths.get("values")).to.deep.equal([20]);
+    });
+
     it("starts on an editable property and keeps the numeric filter in effect", () => {
       const asset = new MapAsset({
         status: "ready",
