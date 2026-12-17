@@ -136,7 +136,7 @@ Set `cesiumOptions.rectangle` to `[west, south, east, north]` in degrees to give
 
 For vectors and 3D Tiles, the rectangle guides navigation without clipping the data. For imagery, it also limits the provider's geographic extent.
 
-Without a rectangle, Zoom can use the imagery provider's bounds or the 3D Tiles manifest. For GeoJSON and CZML layers outside their range, Zoom stays disabled until the layer has loaded points, lines or polygons.
+Without a rectangle, Zoom can use the imagery provider's bounds or the 3D Tiles manifest. For GeoJSON and CZML layers outside their range, Zoom stays disabled until the layer has loaded points, lines or polygons. For CZML, Zoom uses only geometry available at the time the map opened.
 
 ### Detailed example
 
