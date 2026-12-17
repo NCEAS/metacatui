@@ -982,17 +982,18 @@ define([
             return;
           }
 
-          // If the target is a Cesium Entity, then get the bounding sphere for
-          // the entity and call this function again.
           const entity = target instanceof Cesium.Entity ? target : target.id;
 
           if (entity instanceof Cesium.Entity) {
+            const layer = entity.entityCollection?.owner?.mapAssetModel;
             view.dataSourceDisplay._ready = true;
-            view
-              .getBoundingSphereFromEntity(entity)
-              .then((entityBoundingSphere) => {
-                view.flyTo(entityBoundingSphere, options);
-              });
+            view.getBoundingSphereFromEntity(entity).then((bounds) => {
+              if (layer?.hasZoomRange()) {
+                view.flyToLayerBounds(layer, bounds, options);
+              } else {
+                view.flyTo(bounds, options);
+              }
+            });
             return;
           }
 
@@ -1103,14 +1104,29 @@ define([
         const bounds = rectangle
           ? Cesium.Rectangle.fromDegrees(...rectangle)
           : layer.getZoomBounds(this.clock.currentTime);
-        if (!bounds) return;
+        if (bounds) this.flyToLayerBounds(layer, bounds, options);
+      },
+
+      /**
+       * Fit a layer or one of its features within the layer's zoom range.
+       * @param {MapAsset} layer Layer with camera height limits
+       * @param {Cesium.Rectangle|Cesium.BoundingSphere} bounds Area to show
+       * @param {object} options Cesium camera flight options
+       * @since 0.0.0
+       */
+      flyToLayerBounds(layer, bounds, options) {
         const position = this.getLayerCameraPosition(bounds);
+        const height = layer.getZoomHeight(position.height);
         const destination = Cesium.Cartesian3.fromRadians(
           position.longitude,
           position.latitude,
-          layer.getZoomHeight(position.height),
+          height,
         );
-        this.camera.flyTo({ ...options, destination });
+        // Flying above the layer's maximum height clears the selection.
+        const maximumHeight = layer.has("maxCameraHeight")
+          ? Math.max(this.camera.positionCartographic.height, height)
+          : undefined;
+        this.camera.flyTo({ maximumHeight, ...options, destination });
       },
 
       /**
