@@ -143,12 +143,14 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
       },
 
       /**
-       * @returns {string} A string in the format of a css color value.
+       * Format the colour for CSS using its own opacity unless overridden.
+       * @param {number} [opacity] Opacity from 0 to 1
+       * @returns {string} A CSS rgba() value
        * @since 2.30.0
        */
-      getCss() {
+      getCss(opacity) {
         const { red, green, blue, alpha } = this.get("color");
-        return `rgba(${red * 255}, ${green * 255}, ${blue * 255}, ${alpha})`;
+        return `rgba(${red * 255}, ${green * 255}, ${blue * 255}, ${opacity ?? alpha})`;
       },
     },
   );

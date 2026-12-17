@@ -17,8 +17,9 @@ define([
         model: new AssetColorPalette({
           paletteType: "continuous",
           colors: [
-            { value: 0, color: { blue: 1, alpha: 0.6 } },
-            { value: 1, color: "#ffffff" },
+            { value: 0, color: "#ff000033" },
+            { value: 25, color: { blue: 1, alpha: 0.6 } },
+            { value: 100, color: "#ffffff" },
           ],
         }),
       });
@@ -34,12 +35,17 @@ define([
     });
 
     describe("render", () => {
-      it("preserves the opacity of gradient stops", () => {
+      it("places colour and opacity stops at the same percentages", () => {
         state.view.render();
 
-        expect(state.harness.getSwatch().css("background-image"))
-          .to.include("rgba(0, 0, 255, 0.6)")
+        const swatch = state.harness.getSwatch()[0];
+        expect(swatch.style.backgroundImage)
+          .to.include("rgb(255, 0, 0)")
+          .and.include("rgb(0, 0, 255) 25%")
           .and.include("rgb(255, 255, 255)");
+        expect(swatch.style.maskImage)
+          .to.include("0.2)")
+          .and.include("0.6) 25%");
       });
 
       it("rerenders when minVal/maxVal of the palette changes", () => {

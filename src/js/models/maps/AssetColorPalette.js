@@ -218,31 +218,50 @@ define([
       },
 
       /**
-       * Position continuous colours by value and give each category an equal band.
-       * @returns {string} CSS gradient stops for the legend and Color by preview
+       * Build the gradient for the legend or Color by preview. Space continuous
+       * stops by value and give each category an equal band.
+       * @param {string} [direction] CSS gradient direction
+       * @returns {object|null} CSS properties or null for an empty palette
        * @since 0.0.0
        */
-      getGradientStops() {
+      getGradientStyle(direction = "to bottom") {
         const colors = this.get("colors");
-        if (this.get("paletteType") === CATEGORICAL) {
+        if (!colors.length) return null;
+
+        const categorical = this.get("paletteType") === CATEGORICAL;
+        let positions;
+        if (categorical) {
           const width = 100 / colors.length;
-          return colors
-            .map(
-              (color, index) =>
-                `${color.getCss()} ${index * width}% ${(index + 1) * width}%`,
-            )
-            .join(", ");
+          positions = colors.map(
+            (_color, index) => ` ${index * width}% ${(index + 1) * width}%`,
+          );
+        } else {
+          const values = this.getContinuousValues();
+          const min = values[0];
+          const range = values.at(-1) - min;
+          positions = values.map((value, index) => {
+            if (!range || index === 0 || index === values.length - 1) return "";
+            return ` ${((value - min) / range) * 100}%`;
+          });
         }
 
-        const values = this.getContinuousValues();
-        const min = values[0];
-        const range = values.at(-1) - min;
-        const stops = colors.map((color, index) => {
-          const css = color.getCss();
-          if (!range || index === 0 || index === values.length - 1) return css;
-          return `${css} ${((values[index] - min) / range) * 100}%`;
-        });
-        return stops.join(", ");
+        const gradient = (opacity) => {
+          const stops = colors.map(
+            (color, index) => `${color.getCss(opacity)}${positions[index]}`,
+          );
+          return `linear-gradient(${direction}, ${stops.join(", ")})`;
+        };
+
+        // CSS gives more weight to opaque colours. Use a mask to blend opacity
+        // separately from RGB, just as interpolate() does for map features.
+        const firstAlpha = colors.first().get("color").alpha;
+        if (
+          !categorical &&
+          colors.some((color) => color.get("color").alpha !== firstAlpha)
+        ) {
+          return { backgroundImage: gradient(1), maskImage: gradient() };
+        }
+        return { backgroundImage: gradient() };
       },
 
       /**

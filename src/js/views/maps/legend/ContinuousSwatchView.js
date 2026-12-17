@@ -59,10 +59,7 @@ define([
           }),
         );
 
-        this.$(`.${CLASS_NAMES.swatch}`).css(
-          "background-image",
-          `linear-gradient(${this.model.getGradientStops()})`,
-        );
+        this.$(`.${CLASS_NAMES.swatch}`).css(this.model.getGradientStyle());
       },
     },
   );
