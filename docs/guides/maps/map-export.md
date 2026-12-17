@@ -30,6 +30,9 @@ Complete documentation for the option is in the [API docs `MapConfig` section]({
 
 An **Export Map** link appears in the map toolbar, below **Download Partial Data**. Selecting it opens an export panel and draws a dashed frame over the map. Only what is inside the frame is saved. The camera is locked to a top-down view, and users can pan, zoom and rotate the map. **Save PNG** downloads a file named `map-export-YYYYMMDD-HHMMSS.png`, rendered at up to twice the on-screen resolution. The panel then stays open with the file name and a **Download it again** link, in case the browser blocked the download. Pressing Escape or selecting the panel's close (X) button leaves export mode.
 
+## Scale bar and North arrow
+The scale bar is measured near its own position and the north arrow follows the camera heading, so both may only be accurate for part of the export frame. In wide or polar views, scale and north vary across the image (with a pole in view, north points toward it from every side). If the map is zoomed out far enough to show outer space, the scale bar is hidden. 
+
 ## Data citations
 
 The band below the map lists the sources of the visible layers. Each citation comes from the layer's `attribution` in the map config. If a layer has no `attribution`, the imagery provider's own credit is used. Layers with identical text are grouped together.
