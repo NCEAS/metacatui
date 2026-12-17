@@ -19,6 +19,8 @@ define([
 ) => {
   const BASE_CLASS = "layer-controls";
   const PALETTE_ID_SUFFIX = "palette";
+  const PALETTE_INDEX_ATTRIBUTE = "data-palette-index";
+  const PREVIEW_DIRECTION = "to right";
   const PREVIEW_LINES = 3;
   const CLASS_NAMES = {
     base: BASE_CLASS,
@@ -133,16 +135,25 @@ define([
         select.menuEl.setAttribute("aria-label", LABELS.colorBy);
         select.$selectUI.dropdown("setting", "match", "text");
 
-        // Fomantic copies the selected option's contents into the closed field.
+        // Fomantic copies the selected preview into the closed field.
+        // The palette index lets us update both copies without changing focus.
         const items = select.menuEl.querySelectorAll('[role="option"]');
         items.forEach((item, index) => {
-          const style = palettes[index].getGradientStyle("to right");
-          if (!style) return;
+          const palette = palettes[index];
+          if (!palette.get("colors").length) return;
           const preview = document.createElement("span");
           preview.className = CLASS_NAMES.preview;
+          preview.setAttribute(PALETTE_INDEX_ATTRIBUTE, index);
           preview.setAttribute("aria-hidden", "true");
-          Object.assign(preview.style, style);
           item.append(preview);
+
+          const updatePreview = () => {
+            select
+              .$(`[${PALETTE_INDEX_ATTRIBUTE}="${index}"]`)
+              .css(palette.getGradientStyle(PREVIEW_DIRECTION));
+          };
+          updatePreview();
+          this.listenTo(palette, "change:minVal change:maxVal", updatePreview);
         });
 
         this.listenTo(
