@@ -116,6 +116,78 @@ define([
         };
       };
 
+      it("skips the overview when the home position is below its minimum height", () => {
+        const { view } = state;
+        const layers = new MapAssets([
+          { type: "GeoJsonDataSource", minCameraHeight: 1000000 },
+        ]);
+        const load = sinon.stub(layers.at(0), "createCesiumModel");
+        view.model.set({
+          layers,
+          homePosition: { longitude: -123, latitude: 48, height: 500 },
+        });
+        view.render();
+        try {
+          expect(load.called).to.be.false;
+          expect(layers.at(0).get("zoomRangeStatus")).to.equal("tooLow");
+        } finally {
+          view.onClose();
+        }
+      });
+
+      it("adds imagery only once when the camera moves in and out of range", () => {
+        const { view } = state;
+        const layers = new MapAssets([
+          {
+            ...createImageryLayer("OpenStreetMapImageryProvider"),
+            maxCameraHeight: 1000,
+            opacity: 0.4,
+          },
+        ]);
+        const layer = layers.at(0);
+        view.model.set("layers", layers);
+        const add = sinon.spy(view, "addImagery");
+        view.render();
+        try {
+          expect(layer.get("zoomRangeStatus")).to.equal("tooHigh");
+          expect(layer.has("cesiumModel")).to.be.false;
+          const camera = sinon.stub(view, "getCameraPosition");
+          camera.returns({ height: 999 });
+          view.camera.changed.raiseEvent();
+          const imagery = layer.get("cesiumModel");
+          expect(imagery.show).to.be.true;
+          expect(view.scene.imageryLayers.contains(imagery)).to.be.true;
+          camera.returns({ height: 1000 });
+          view.camera.moveEnd.raiseEvent();
+          expect(imagery.show).to.be.false;
+          expect(layer.get("visible")).to.be.true;
+          camera.returns({ height: 999 });
+          view.camera.moveEnd.raiseEvent();
+          expect(imagery.show).to.be.true;
+          expect(imagery.alpha).to.equal(0.4);
+          expect(add.calledOnce).to.be.true;
+        } finally {
+          view.onClose();
+        }
+      });
+
+      it("waits to draw a loaded layer until the camera returns to range", () => {
+        const { view } = state;
+        const layer = new MapAsset({
+          type: "GeoJsonDataSource",
+          minCameraHeight: 100,
+          status: "loading",
+        });
+        view.addVectorData = sinon.spy();
+        layer.updateCameraHeight(100);
+        view.addAsset(layer);
+        layer.updateCameraHeight(50);
+        layer.set({ cesiumModel: {}, status: "ready" });
+        expect(view.addVectorData.called).to.be.false;
+        layer.updateCameraHeight(100);
+        expect(view.addVectorData.calledOnce).to.be.true;
+      });
+
       it("sorts imagery by the order of layers in map", () => {
         const layer1 = createImageryLayer("OpenStreetMapImageryProvider");
         const layer2 = createImageryLayer("WebMapServiceImageryProvider");
@@ -248,6 +320,21 @@ define([
     });
 
     describe("cleanup", () => {
+      it("stops waiting for a layer to come into range when the view closes", () => {
+        const { view } = state;
+        const layer = new MapAsset({
+          type: "NaturalEarthII",
+          maxCameraHeight: 100,
+          status: "ready",
+          cesiumModel: {},
+        });
+        view.addImagery = sinon.spy();
+        view.addAsset(layer);
+        view.onClose();
+        layer.updateCameraHeight(50);
+        expect(view.addImagery.called).to.be.false;
+      });
+
       it("destroys the Cesium widget on close", () => {
         state.view.render();
         const widget = state.view.widget;

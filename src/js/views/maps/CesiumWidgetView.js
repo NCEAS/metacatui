@@ -23,6 +23,8 @@ define([
   Utilities,
   Template,
 ) => {
+  const READY_STATUS = "ready";
+
   /**
    * @class CesiumWidgetView
    * @classdesc An interactive 2D and/or 3D map/globe rendered using CesiumJS.
@@ -210,6 +212,7 @@ define([
             // Go to the home position, if one is set.
             view.flyHome(0);
           }
+          view.updateCameraPosition();
 
           // Set the map up so that selected features may be highlighted
           view.setUpSilhouettes();
@@ -681,7 +684,8 @@ define([
 
           // Functions to run for each Cesium camera event
           const cameraEvents = {
-            moveEnd: [],
+            // Small zooms can finish without firing Cesium's changed event.
+            moveEnd: ["updateCameraPosition"],
             moveStart: [],
             changed: [
               "updateCameraPosition",
@@ -1102,12 +1106,17 @@ define([
       },
 
       /**
-       * Navigate to the homePosition that's set on the Map.
-       * @param {number} duration The duration of the flight in seconds.
+       * Move the camera to the map's home position.
+       * @param {number} duration Flight time in seconds
        */
       flyHome(duration) {
-        const home = this.model.get("homePosition");
-        this.flyTo(home, { duration });
+        // Start at the home height so Cesium's default view doesn't trigger
+        // a download for a layer that's out of range.
+        const home = this.positionToFlightTarget(
+          this.model.get("homePosition"),
+          duration,
+        );
+        if (home) this.camera.flyTo(home);
       },
 
       /**
@@ -1621,39 +1630,27 @@ define([
             return;
           }
 
-          // The asset should be visible and the cesium model should be ready
-          // before starting to render the asset
-          const checkAndRenderAsset = (mapAsset, listenModel) => {
+          const events = "change:visible change:zoomRangeStatus change:status";
+          let rendered = false;
+          const renderWhenReady = () => {
             const cesiumModel = mapAsset.get("cesiumModel");
-            const ready = mapAsset.get("status") === "ready";
-            const visible = mapAsset.get("visible");
-            const shouldRender = ready && visible && cesiumModel;
-            if (!shouldRender) return false;
-
-            renderFunction.call(view, cesiumModel);
-            view.logDebugLayerEvent("Rendered layer", mapAsset);
-            if (listenModel) {
-              listenModel.stopListening(mapAsset);
-              listenModel.destroy();
+            // Loading can fire change:status while change:visible is running.
+            if (
+              rendered ||
+              !cesiumModel ||
+              mapAsset.get("status") !== READY_STATUS ||
+              !mapAsset.isEnabledAtCurrentHeight()
+            ) {
+              return;
             }
 
-            return true;
+            rendered = true;
+            view.stopListening(mapAsset, events, renderWhenReady);
+            renderFunction.call(view, cesiumModel);
+            view.logDebugLayerEvent("Rendered layer", mapAsset);
           };
-
-          const done = checkAndRenderAsset(mapAsset);
-          if (!done) {
-            // Make a model just to listen for when mapAsset is ready to render.
-            // This way we can stop listening once it's rendered, without
-            // stopping any other view listeners on the mapAsset.
-            const listenModel = new Backbone.Model();
-            listenModel.listenTo(
-              mapAsset,
-              "change:visible change:status",
-              () => {
-                checkAndRenderAsset(mapAsset, listenModel);
-              },
-            );
-          }
+          view.listenTo(mapAsset, events, renderWhenReady);
+          renderWhenReady();
         } catch (e) {
           console.error("Error rendering an asset", e, mapAsset);
           mapAsset.set(
@@ -1671,6 +1668,7 @@ define([
        */
       removeAsset(mapAsset) {
         if (!mapAsset) return;
+        this.stopListening(mapAsset);
         // Get the cesium model from the asset
         const cesiumModel = mapAsset.get("cesiumModel");
         if (!cesiumModel) return;

@@ -502,9 +502,6 @@ define([
             });
           }
 
-          // Backward compatibility: keep legacy allLayers attribute populated.
-          this.refreshAllLayers();
-
           if (Array.isArray(config.terrains)) {
             this.set("terrains", new MapAssets(config.terrains));
           }
@@ -576,7 +573,17 @@ define([
         if (previousLayers instanceof MapAssets) {
           previousLayers.reset([], { silent: true });
         }
-        const allLayers = new MapAssets(this.getAllLayers());
+        const layers = this.getAllLayers();
+        /**
+         * Layers to check when the camera moves.
+         * @type {MapAsset[]}
+         * @since 0.0.0
+         */
+        this.heightLimitedLayers = layers.filter((layer) =>
+          layer.hasZoomRange(),
+        );
+        this.updateLayerZoomRanges();
+        const allLayers = new MapAssets(layers);
         this.set("allLayers", allLayers);
         return allLayers;
       },
@@ -587,11 +594,33 @@ define([
        * @since 2.27.0
        */
       setUpInteractions() {
+        this.stopListening(
+          this.get("interactions"),
+          "change:cameraPosition",
+          this.updateLayerZoomRanges,
+        );
         const interactions = new Interactions({
           mapModel: this,
         });
+        this.listenTo(
+          interactions,
+          "change:cameraPosition",
+          this.updateLayerZoomRanges,
+        );
         this.set("interactions", interactions);
         return interactions;
+      },
+
+      /**
+       * Update layer visibility when the camera moves or layers change.
+       * @since 0.0.0
+       */
+      updateLayerZoomRanges() {
+        const height = this.get("interactions")?.get("cameraPosition")?.height;
+        if (!Number.isFinite(height)) return;
+        this.heightLimitedLayers.forEach((layer) =>
+          layer.updateCameraHeight(height),
+        );
       },
 
       /**
@@ -639,12 +668,16 @@ define([
 
       /**
        * Deselect features hidden by their layer or its filters.
+       * Reset checks all layers and their filters.
+       * @param {MapAsset} [hiddenLayer] Check only this layer when it leaves
+       * its zoom range
        * @since 0.0.0
        */
-      deselectHiddenFeatures() {
+      deselectHiddenFeatures(hiddenLayer) {
         const selected = this.getSelectedFeatures();
         const hidden = selected.filter((feature) => {
           const layer = feature.get("mapAsset");
+          if (hiddenLayer) return layer === hiddenLayer;
           if (!layer) return false;
           return (
             !layer.isVisible() ||
@@ -758,6 +791,11 @@ define([
             );
             this.stopListening(
               layers,
+              "change:zoomRangeStatus",
+              this.handleLayerZoomRangeChange,
+            );
+            this.stopListening(
+              layers,
               "update reset",
               this.handleLayerGroupMutation,
             );
@@ -781,6 +819,11 @@ define([
             layers,
             "change:visible",
             this.handleLayerVisibilityChange,
+          );
+          this.listenTo(
+            layers,
+            "change:zoomRangeStatus",
+            this.handleLayerZoomRangeChange,
           );
           this.listenTo(layers, "update reset", this.handleLayerGroupMutation);
         });
@@ -809,6 +852,22 @@ define([
           this.applyFeatureRestoreState();
         }
         LayerLoadingCoordinator.updateLayerLoadingState(this);
+      },
+
+      /**
+       * Clear hovered and selected features when their layer leaves its
+       * zoom range. The camera may still be moving to a shared location.
+       * @param {MapAsset} layer The layer that crossed a height limit
+       * @since 0.0.0
+       */
+      handleLayerZoomRangeChange(layer) {
+        if (layer.has("zoomRangeStatus")) {
+          // A click after scrolling uses the last hover until the mouse moves.
+          const hovered = this.get("interactions").get("hoveredFeatures");
+          hovered.remove(hovered.where({ mapAsset: layer }));
+          this.deselectHiddenFeatures(layer);
+        }
+        this.handleLayerLoadingStateChange();
       },
 
       /**

@@ -19,6 +19,7 @@ define([
   IconUtilities,
   { getIdFromProperties, propertyMatchesId },
 ) {
+  const READY_STATUS = "ready";
   // Source: https://fontawesome.com/v6/icons/location-dot?f=classic&s=solid
   const PIN_SVG_STRING =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--!Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M215.7 499.2C267 435 384 279.4 384 192C384 86 298 0 192 0S0 86 0 192c0 87.4 117 243 168.3 307.2c12.3 15.3 35.1 15.3 47.4 0zM192 128a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></svg>';
@@ -815,6 +816,53 @@ define([
           markerSize: 24,
           pointSize: 13,
         };
+      },
+
+      /**
+       * Check for a rectangle or geometry that Zoom can use even when the
+       * layer is hidden.
+       * @returns {boolean} Whether Zoom can find a destination at this height
+       * @since 0.0.0
+       */
+      canZoomToExtent() {
+        if (this.get("status") !== READY_STATUS || !this.hasZoomRange()) {
+          return MapAsset.prototype.canZoomToExtent.call(this);
+        }
+        return (
+          !!this.getZoomRectangle() ||
+          this.getEntities().some(
+            (entity) =>
+              entity.position ||
+              entity.polyline?.positions ||
+              entity.polygon?.hierarchy,
+          )
+        );
+      },
+
+      /**
+       * Read bounds from the loaded geometry when Zoom needs them. Cesium's
+       * visualizers can't report bounds for hidden features.
+       * @param {Cesium.JulianDate} time The map's current time
+       * @returns {Cesium.BoundingSphere|undefined} Bounds of the loaded
+       * features, or undefined if they have no geometry
+       * @since 0.0.0
+       */
+      getDataBoundingSphere(time) {
+        const points = [];
+        this.getEntities().forEach((entity) => {
+          const vertices =
+            entity.polygon?.hierarchy?.getValue(time)?.positions ??
+            entity.polyline?.positions?.getValue(time);
+          if (vertices) {
+            vertices.forEach((vertex) => points.push(vertex));
+          } else {
+            const position = entity.position?.getValue(time);
+            if (position) points.push(position);
+          }
+        });
+        return points.length
+          ? Cesium.BoundingSphere.fromPoints(points)
+          : undefined;
       },
 
       /**
