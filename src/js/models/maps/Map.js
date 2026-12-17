@@ -735,12 +735,31 @@ define([
       },
 
       /**
-       * Returns true when the map should sync URL state.
-       * @returns {boolean} Whether URL sync is enabled.
+       * Ignore late layer and camera updates while the map is closed.
+       * @type {boolean}
+       * @since 0.0.0
+       */
+      urlSyncPaused: false,
+
+      /**
+       * Pause or resume URL updates without changing the map's share setting.
+       * @param {boolean} paused Whether to pause URL updates
+       * @since 0.0.0
+       */
+      setUrlSyncPaused(paused) {
+        if (this.urlSyncPaused === paused) return;
+        this.urlSyncPaused = paused;
+        if (paused) this.clearFeatureRestoreSession();
+        this.setUpUrlStateListeners();
+      },
+
+      /**
+       * Check whether the map can read or update the URL.
+       * @returns {boolean} Whether URL sync is enabled
        * @since 2.38.0
        */
       shouldSyncUrlState() {
-        return this.get("showShareUrl") === true;
+        return !this.urlSyncPaused && this.get("showShareUrl") === true;
       },
 
       /**
