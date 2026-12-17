@@ -233,6 +233,63 @@ define([
       expect(select.placeholderEl.textContent).to.equal("kind");
     });
 
+    it("shows formatted labels and plain property names in Color by and Filter by", () => {
+      const depthProperty = "depth <i>m</i>";
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "area",
+            label: 'Area (km<sup title="unit">2</sup>)',
+            colors: [{ color: "#0000ff" }],
+          },
+          { property: depthProperty },
+        ],
+        filters: [
+          { property: "area", allValues: [1, 2] },
+          { property: depthProperty, allValues: [3, 4] },
+        ],
+      });
+      openPanel(asset);
+
+      function expectAreaLabel(label) {
+        // Keep the superscript in km² and strip the title attribute.
+        expect(label.textContent).to.equal("Area (km2)");
+        expect(label.querySelector("sup")?.textContent).to.equal("2");
+        expect(label.querySelector("[title]")).to.be.null;
+      }
+
+      const colorBySelect = view.controls.paletteSelect;
+      const filterBySelect = view.controls.filter.propertySelect;
+      for (const select of [colorBySelect, filterBySelect]) {
+        const [areaOption, depthOption] =
+          select.menuEl.querySelectorAll('[role="option"]');
+        expectAreaLabel(areaOption);
+        expectAreaLabel(select.placeholderEl);
+        expect(select.model.get("selected")).to.deep.equal(["area"]);
+
+        // Depth has no label, so the <i> tags should appear as plain text.
+        expect(depthOption.textContent).to.equal(depthProperty);
+      }
+      expect(colorBySelect.placeholderEl.querySelector(preview)).to.exist;
+    });
+
+    it("shows the formatted CO₂ label in place of the Filter by dropdown when there's only one filter", () => {
+      const asset = new MapAsset({
+        colorPalette: { property: "co2", label: "CO<sub>2</sub>" },
+        filters: [{ property: "co2", allValues: [400, 410] }],
+      });
+      openPanel(asset);
+
+      const label = view.el.querySelector(`${filterProperty} label`);
+      const valuesInput = view.controls.filter.valuesSelect.$search;
+      expect(label.textContent).to.equal("CO2");
+      expect(label.querySelector("sub")?.textContent).to.equal("2");
+
+      // After the panel moves the label, aria-labelledby lets screen readers
+      // use CO₂ as the name of the values input.
+      expect(valuesInput.attr("aria-labelledby")).to.equal(label.id);
+    });
+
     it("uses matching palette labels for filters without changing their property names", () => {
       const colorPalettes = [
         { property: "sector", label: "Sector" },
