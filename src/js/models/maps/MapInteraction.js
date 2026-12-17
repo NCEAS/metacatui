@@ -119,7 +119,7 @@ define([
         this.listenTo(this, "change:previousAction", this.handleClick);
         this.listenTo(
           this,
-          "moveStart change:zoomTarget",
+          "viewerInput moveStart change:zoomTarget",
           this.cancelPendingZoom,
         );
       },
