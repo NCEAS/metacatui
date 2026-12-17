@@ -115,6 +115,7 @@ define([
       select.$selectUI.dropdown("setting", "transition", "none");
       select.$search[0].click();
       options[1].click();
+      expect(select.model.get("selected")).to.deep.equal(['depth (")']);
       expect(asset.getColorFields()).to.deep.equal(['depth (")']);
       expect(select.placeholderEl.querySelector(preview)).to.be.null;
     });

@@ -116,9 +116,8 @@ define([
       renderPaletteSelect(settings, paletteId) {
         const { model } = this;
         const palettes = model.get("colorPalettes");
-        // Fomantic encodes quotes in option values, so keep property names in labels.
         const options = palettes.map((palette) => ({
-          value: palette.cid,
+          value: palette.get("property"),
           label: palette.get("label") || palette.get("property"),
         }));
         const select = new LayerSelectView({
@@ -146,14 +145,20 @@ define([
           item.append(preview);
         });
 
-        this.listenTo(select.model, "change:selected", (_select, [id]) => {
-          const palette = palettes.find((item) => item.cid === id);
-          if (palette) model.set("colorPalette", palette);
-        });
+        this.listenTo(
+          select.model,
+          "change:selected",
+          (_select, [property]) => {
+            const palette = palettes.find(
+              (item) => item.get("property") === property,
+            );
+            if (palette) model.set("colorPalette", palette);
+          },
+        );
         const updatePalette = () => {
-          const { cid } = model.get("colorPalette");
-          if (select.model.get("selected")[0] === cid) return;
-          select.model.set("selected", [cid], { silent: true });
+          const property = model.get("colorPalette").get("property");
+          if (select.model.get("selected")[0] === property) return;
+          select.model.set("selected", [property], { silent: true });
           select.showSelected();
         };
         updatePalette();
