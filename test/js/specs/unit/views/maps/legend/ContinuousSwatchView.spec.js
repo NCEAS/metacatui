@@ -28,6 +28,8 @@ define([
       return { view, harness };
     }, beforeEach);
 
+    afterEach(() => state.view.remove());
+
     describe("Initialization", () => {
       it("creates an ContinuousSwatchView instance", () => {
         expect(state.view).to.be.instanceof(ContinuousSwatchView);
@@ -69,6 +71,25 @@ define([
         expect(state.harness.getSwatch()[0].style.backgroundImage).to.include(
           "rgb(0, 255, 0) 50%",
         );
+      });
+
+      it("hides the scale for empty search results and shows the new range when results return", () => {
+        const { view } = state;
+        const palette = view.model;
+        palette.get("colors").last().set("value", "max");
+        document.body.append(view.el);
+
+        palette.set("maxVal", 100);
+        expect(view.$el.is(":visible")).to.be.true;
+        expect(view.$el.text()).to.include("100");
+
+        // The geohash layer clears the maximum when a search has no results.
+        palette.set("maxVal", null);
+        expect(view.$el.is(":visible")).to.be.false;
+
+        palette.set("maxVal", 500);
+        expect(view.$el.is(":visible")).to.be.true;
+        expect(view.$el.text()).to.include("500");
       });
 
       it("rerenders when minVal/maxVal of the palette changes", () => {

@@ -48,6 +48,10 @@ define([
         const values = this.model.getContinuousValues();
         const min = values[0];
         const max = values.at(-1);
+        const hasRange = min != null && max != null;
+        this.el.style.display = hasRange ? "" : "none";
+        if (!hasRange) return;
+
         const mid = (min + max) / 2;
         const range = max - min;
         this.$el.html(
