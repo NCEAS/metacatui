@@ -39,6 +39,7 @@ define([
    * @fires MapInteraction#moved
    * @fires MapInteraction#moveEnd
    * @fires MapInteraction#moveStart
+   * @fires MapInteraction#viewerInput
    */
   const CesiumWidgetView = Backbone.View.extend(
     /** @lends CesiumWidgetView.prototype */ {
@@ -750,6 +751,9 @@ define([
               const position = event.position || event.endPosition;
               view.setMousePosition(position);
               view.setHoveredFeatures(position);
+            } else {
+              // Repeated wheel events don't change previousAction.
+              view.interactions.trigger("viewerInput");
             }
           }, value);
         });
@@ -883,6 +887,10 @@ define([
        */
       flyTo(target, options) {
         this.interactions.cancelLayerZoom();
+        // Cesium can't cancel a flight that's still queued for the next frame.
+        if (typeof this.zoomTarget?.cancel === "function") {
+          this.zoomTarget.cancel();
+        }
         this.zoomTarget = target;
         this.zoomOptions = options;
         this.requestRender();
@@ -1143,52 +1151,54 @@ define([
       },
 
       /**
-       * Navigate to the homePosition that's set on the Map.
-       * @param {Object} position The position to navigate to. Must have
-       * longitude, latitude, and may have a height (elevation) in meters,
-       * heading, pitch, and roll in degrees.
-       * @param {number} duration The duration of the flight in seconds.
+       * Convert a geographic position to Cesium flight options.
+       * @param {object} position Longitude and latitude in degrees, with
+       * optional height in metres, heading, pitch and roll in degrees,
+       * and callbacks for completion and cancellation
+       * @param {number} [duration] Flight time in seconds
+       * @returns {object|null} Flight options or null for an invalid position
        */
       positionToFlightTarget(position, duration) {
         try {
-          if (!position) {
+          if (
+            !Cesium.defined(position?.longitude) ||
+            !Cesium.defined(position?.latitude)
+          ) {
             return null;
           }
 
-          if (
-            position &&
-            Cesium.defined(position.longitude) &&
-            Cesium.defined(position.latitude)
-          ) {
-            // Set a default height (elevation) if there isn't one set
-            if (!Cesium.defined(position.height)) {
-              position.height = 1000000;
-            }
-
-            const target = {};
-            target.destination = Cesium.Cartesian3.fromDegrees(
+          const target = {
+            destination: Cesium.Cartesian3.fromDegrees(
               position.longitude,
               position.latitude,
-              position.height,
-            );
+              position.height ?? 1000000,
+            ),
+          };
 
-            if (
-              Cesium.defined(position.heading) &&
-              Cesium.defined(position.pitch) &&
-              Cesium.defined(position.roll)
-            ) {
-              target.orientation = {
-                heading: Cesium.Math.toRadians(position.heading),
-                pitch: Cesium.Math.toRadians(position.pitch),
-                roll: Cesium.Math.toRadians(position.roll),
-              };
-            }
-            if (Cesium.defined(duration)) {
-              target.duration = duration;
-            }
-
-            return target;
+          if (
+            Cesium.defined(position.heading) &&
+            Cesium.defined(position.pitch) &&
+            Cesium.defined(position.roll)
+          ) {
+            target.orientation = {
+              heading: Cesium.Math.toRadians(position.heading),
+              pitch: Cesium.Math.toRadians(position.pitch),
+              roll: Cesium.Math.toRadians(position.roll),
+            };
           }
+          if (Cesium.defined(duration)) {
+            target.duration = duration;
+          }
+
+          if (typeof position.complete === "function") {
+            target.complete = () => {
+              // The final camera change event may not have fired yet.
+              this.updateCameraPosition();
+              position.complete();
+            };
+            target.cancel = position.cancel;
+          }
+          return target;
         } catch (e) {
           console.log("Failed to convert a position to a flight target.", e);
           return null;
@@ -1949,6 +1959,7 @@ define([
       /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
         this.isClosed = true;
+        this.model.clearFeatureRestoreSession();
         this.interactions.cancelLayerZoom();
         this.destroy3DTilesInspector();
         this.removeMouseListeners();

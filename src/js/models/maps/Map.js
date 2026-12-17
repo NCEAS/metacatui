@@ -395,8 +395,9 @@ define([
        * debugging aids and overlays for development.
        * @property {boolean} [show3DTilesInspector=false] - Whether or not to
        * show Cesium's built-in 3D Tiles inspector widget.
-       * @property {number} [featureRestoreTimeoutMs=15000] - Maximum time to
-       * keep asynchronous feature-restore waiters active before canceling.
+       * @property {number} [featureRestoreTimeoutMs=15000] How long to wait
+       * for all requested features to load, in milliseconds. The clock starts
+       * when the lookup begins and retries share the same deadline.
        * @property {ZoomPresets} [zoomPresets] - @deprecated use ViewfinderCards instead.
        * @property {ViewfinderCards} [viewfinderCards=null] - A
        * Backbone.Collection of a predefined list of locations with an enabled
@@ -651,19 +652,10 @@ define([
       clearSelectedFeaturesForLayer(layer) {
         if (!layer) return false;
 
-        const selectedFeatures = this.getSelectedFeatures();
-        const currentFeatures = selectedFeatures?.models || [];
-        if (!currentFeatures.length) return false;
-
-        const remainingFeatures = currentFeatures.filter(
-          (feature) => feature?.get("mapAsset") !== layer,
-        );
-        if (remainingFeatures.length === currentFeatures.length) {
-          return false;
-        }
-
-        this.selectFeatures(remainingFeatures);
-        return true;
+        const selected = this.getSelectedFeatures();
+        const hidden = selected.where({ mapAsset: layer });
+        selected.remove(hidden);
+        return hidden.length > 0;
       },
 
       /**
@@ -900,21 +892,18 @@ define([
       },
 
       /**
-       * Apply the restored URL destination as a navigation target.
+       * Move to the shared location before looking up its features.
        * @since 2.38.0
        */
       applyRestoreState() {
-        const restoreState = this.get("restoreState") || {};
-        if (
-          !this.shouldSyncUrlState() ||
-          !isCompletePosition(restoreState.destination)
-        ) {
-          this.applyFeatureRestoreState();
-          return;
+        if (!this.shouldSyncUrlState()) return;
+        const { destination, activeFeatures } = this.get("restoreState");
+        const target = isCompletePosition(destination) ? destination : null;
+        if (isNonEmptyArray(activeFeatures)) {
+          this.featureRestoreController.restoreAtDestination(target);
+        } else if (target) {
+          this.zoomTo(target);
         }
-
-        this.zoomTo(restoreState.destination);
-        this.applyFeatureRestoreState();
       },
 
       /**
@@ -1101,11 +1090,7 @@ define([
       },
 
       /**
-       * Open the feature info panel for any feature ids stored in restoreState.
-       * Called after other state is restored so the feature panel appears last.
-       * Searches all map layers for a matching feature and selects it directly
-       * without simulating a user click. If entities are not yet loaded,
-       * waits for each layer's status to become 'ready' before retrying.
+       * Retry shared feature lookups as layer data becomes available.
        * @since 2.40.0
        */
       applyFeatureRestoreState() {

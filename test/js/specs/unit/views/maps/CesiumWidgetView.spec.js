@@ -238,7 +238,29 @@ define([
         expect(view.add3DTileset.calledOnce).to.be.true;
       });
 
-      it("cancels Zoom if the layer is removed before the next frame", () => {
+      it("updates the camera height before Viewfinder looks up the feature", () => {
+        const { view } = state;
+        const complete = sinon.spy(
+          () => view.interactions.get("cameraPosition")?.height,
+        );
+        view.completeFlight(
+          { longitude: -123, latitude: 48, height: 50, complete },
+          { duration: 0 },
+        );
+        view.postRender();
+        expect(complete.calledOnce).to.be.true;
+        expect(complete.firstCall.returnValue).to.be.closeTo(50, 0.01);
+      });
+
+      it("cancels the queued Viewfinder selection when a new flight replaces it", () => {
+        const { view } = state;
+        const cancel = sinon.spy();
+        view.flyTo({ longitude: -123, latitude: 48, height: 50, cancel });
+        view.flyTo({ longitude: -100, latitude: 60, height: 100 });
+        expect(cancel.calledOnce).to.be.true;
+      });
+
+      it("cancels Zoom to Layer if the layer is removed before the next frame", () => {
         const { view } = state;
         const layer = new MapAsset({
           maxCameraHeight: 1000,
