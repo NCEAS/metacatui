@@ -494,6 +494,191 @@ define([
           interactions.get("hoveredFeatures").pluck("featureID"),
         ).to.deep.equal(["1"]);
       });
+
+      describe("shared features on arrival", () => {
+        const bridge = { layerId: "roads", featureId: "bridge" };
+        let clock, map, interactions, roads, parks;
+
+        beforeEach(() => {
+          clock = sinon.useFakeTimers();
+        });
+
+        afterEach(() => {
+          map.set("showShareUrl", false);
+          clock.restore();
+        });
+
+        function openLink(height, activeFeatures = [bridge]) {
+          SearchParams.updateStateInUrl({
+            activeFeatures,
+            destination:
+              height == null ? {} : { latitude: 45, longitude: -82, height },
+          });
+          map = new Map({
+            showShareUrl: true,
+            layers: [
+              { layerId: "roads", maxCameraHeight: 100, status: "loading" },
+              { layerId: "parks", status: "ready" },
+            ],
+          });
+          interactions = map.get("interactions");
+          [roads, parks] = map.getAllLayers();
+          parks.getFeatureById = () => null;
+          roads.getFeatureById = sinon.stub().returns(null);
+          roads.getFeatureAttributes = () => ({
+            mapAsset: roads,
+            properties: { id: "bridge" },
+            featureID: "bridge",
+          });
+          const flight = interactions.get("zoomTarget");
+          interactions.set("zoomTarget", null);
+          return flight;
+        }
+
+        it("starts the full loading timeout when the camera arrives", () => {
+          const flight = openLink(50);
+          interactions.trigger("moveStart");
+          interactions.setCameraPosition({ height: 150 });
+          interactions.setCameraPosition({ height: 50 });
+          clock.tick(20000);
+          expect(roads.getFeatureById.called).to.be.false;
+
+          flight.complete();
+          clock.tick(14999);
+          roads.getFeatureById.returns({});
+          roads.setReady();
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+        });
+
+        it("drops a feature outside the destination range even if the flight passes through it", () => {
+          const flight = openLink(150);
+          roads.getFeatureById.returns({});
+          roads.setReady();
+          interactions.setCameraPosition({ height: 50 });
+          expect(roads.getFeatureById.called).to.be.false;
+          interactions.setCameraPosition({ height: 150 });
+          flight.complete();
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [],
+          );
+
+          interactions.setCameraPosition({
+            height: 150,
+            latitude: 45,
+            longitude: -79,
+          });
+          clock.tick(300000);
+          interactions.setCameraPosition({
+            height: 50,
+            latitude: 45,
+            longitude: -79,
+          });
+          expect(roads.getFeatureById.called).to.be.false;
+          expect(map.getSelectedFeatures()).to.have.length(0);
+        });
+
+        it("uses the first camera height for links without coordinates", () => {
+          openLink();
+          roads.getFeatureById.returns({});
+          roads.setReady();
+          interactions.setCameraPosition({ height: 50 });
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+        });
+
+        it("keeps the features that loaded when another times out", () => {
+          const park = { layerId: "parks", featureId: "grove" };
+          const flight = openLink(50, [park, bridge]);
+          parks.getFeatureById = () => ({});
+          parks.getFeatureAttributes = () => ({
+            mapAsset: parks,
+            properties: { id: "grove" },
+            featureID: "grove",
+          });
+          interactions.setCameraPosition({ height: 50 });
+          flight.complete();
+          clock.tick(15000);
+          roads.getFeatureById.returns({});
+          roads.setReady();
+
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "grove",
+          ]);
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [park],
+          );
+        });
+
+        it("ignores a cancelled flight even if the camera later reaches its destination", () => {
+          const flight = openLink(50);
+          flight.cancel();
+          interactions.setCameraPosition({ height: 50 });
+          roads.getFeatureById.returns({});
+          roads.setReady();
+          flight.complete();
+          expect(map.getSelectedFeatures()).to.have.length(0);
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [],
+          );
+        });
+
+        for (const [reason, interrupt] of [
+          [
+            "the viewer interacts with the map",
+            () => interactions.trigger("viewerInput"),
+          ],
+          [
+            "a new flight starts",
+            () => map.zoomTo({ latitude: 48, longitude: -83, height: 70 }),
+          ],
+          [
+            "the timeout expires after an unrelated layer is hidden",
+            () => {
+              clock.tick(14000);
+              parks.setVisibility(false);
+              clock.tick(1000);
+            },
+          ],
+        ]) {
+          it(`stops waiting for a shared feature when ${reason}`, () => {
+            const flight = openLink(50);
+            interactions.setCameraPosition({ height: 50 });
+            flight.complete();
+            interrupt();
+            roads.getFeatureById.returns({});
+            roads.setReady();
+            expect(map.getSelectedFeatures()).to.have.length(0);
+            expect(
+              SearchParams.parseStateFromUrl().activeFeatures,
+            ).to.deep.equal([]);
+          });
+        }
+      });
+
+      it("cancels a pending feature lookup when its layer goes out of range", () => {
+        const map = new Map({
+          showShareUrl: true,
+          layers: [{ layerId: "roads", maxCameraHeight: 100, status: "ready" }],
+        });
+        const [detail] = map.getAllLayers();
+        const interactions = map.get("interactions");
+        interactions.setCameraPosition({ height: 50 });
+        const cancel = sinon.spy();
+        detail.getFeatureById = () => null;
+        detail.waitForFeatureById = () => cancel;
+        map.set("restoreState", {
+          activeFeatures: [{ layerId: "roads", featureId: "bridge" }],
+        });
+        map.applyFeatureRestoreState();
+
+        interactions.setCameraPosition({ height: 150 });
+        expect(cancel.calledOnce).to.be.true;
+        expect(map.getSelectedFeatures().length).to.equal(0);
+        map.set("showShareUrl", false);
+      });
     });
 
     describe("resetLayerVisibility", () => {
