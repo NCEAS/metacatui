@@ -100,7 +100,7 @@ define([
       },
 
       /**
-       * Add the layer's HTTP(S) links and hide Zoom if the layer has an error.
+       * Add the layer's HTTP(S) links and hide unavailable controls on error.
        * @since 0.0.0
        */
       renderActions() {
@@ -121,11 +121,18 @@ define([
           zoom.before(link);
         });
 
-        const updateZoom = () => {
-          zoom.hidden = model.get("status") === "error";
+        const { settingsEl } = this.controls;
+        const updateStatus = () => {
+          const hasError = model.get("status") === "error";
+          const focused = document.activeElement;
+          if (hasError && (focused === zoom || settingsEl.contains(focused))) {
+            this.el.querySelector(`button.${CLASS_NAMES.toggle}`).focus();
+          }
+          settingsEl.hidden = hasError;
+          zoom.hidden = hasError;
         };
-        updateZoom();
-        this.listenTo(model, "change:status", updateZoom);
+        updateStatus();
+        this.listenTo(model, "change:status", updateStatus);
       },
 
       /**

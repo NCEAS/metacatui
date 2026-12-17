@@ -82,11 +82,7 @@ define([
           .append(this.opacity.el);
         this.opacity.render();
 
-        const updateStatus = () => {
-          settings.hidden = model.get("status") === "error";
-        };
-        updateStatus();
-        this.listenTo(model, "change:status", updateStatus);
+        this.settingsEl = settings;
         return this;
       },
 
