@@ -490,6 +490,20 @@ define([
   });
 
   describe("MapAsset visibility", () => {
+    it("fits the camera inside narrow ranges and leaves omitted limits open", () => {
+      const layer = new MapAsset({
+        minCameraHeight: 100,
+        maxCameraHeight: 101,
+      });
+      expect(layer.getZoomHeight(50)).to.equal(100.5);
+      expect(layer.getZoomHeight(200)).to.equal(100.5);
+      const overview = new MapAsset({ minCameraHeight: 100 });
+      expect(overview.getZoomHeight(500)).to.equal(500);
+      const detail = new MapAsset({ maxCameraHeight: 100 });
+      expect(detail.getZoomHeight(0.5)).to.equal(0.5);
+      expect(detail.getZoomHeight(100)).to.be.below(100);
+    });
+
     it("saves and reloads a vector layer's rectangle without loading its data", () => {
       const rectangle = [170, -5, -170, 5];
       const layer = new CesiumVectorData({

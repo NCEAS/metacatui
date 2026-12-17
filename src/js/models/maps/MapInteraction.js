@@ -17,6 +17,9 @@ define([
   GeoScale,
   MapAssets,
 ) {
+  const READY_STATUS = "ready";
+  const LOADING_STATUS = "loading";
+
   /**
    * @class MapInteraction
    * @classdesc The Map Interaction stores information about user interaction
@@ -114,6 +117,58 @@ define([
         this.listenForFirstInteraction();
         this.listenForMoveStartAndChange();
         this.listenTo(this, "change:previousAction", this.handleClick);
+        this.listenTo(
+          this,
+          "moveStart change:zoomTarget",
+          this.cancelLayerZoom,
+        );
+      },
+
+      /**
+       * Check whether Zoom can run now or needs to wait. A configured rectangle
+       * takes precedence, so a large dataset can stay unloaded until arrival.
+       * @param {MapAsset} layer Layer the viewer wants to see
+       * @param {Function} retry Queue the flight when the layer is ready
+       * @returns {boolean} Whether the widget can fit the layer now
+       * @since 0.0.0
+       */
+      prepareLayerZoom(layer, retry) {
+        this.cancelLayerZoom();
+        if (!layer.get("visible") || !layer.canZoomToExtent()) return false;
+        if (layer.getZoomRectangle()) return true;
+        if (!layer.get("status")) layer.loadZoomExtent?.();
+        if (layer.get("status") === READY_STATUS) return true;
+        if (layer.get("status") !== LOADING_STATUS) return false;
+
+        const onChange = () => {
+          this.cancelLayerZoom();
+          if (layer.get("visible") && layer.get("status") === READY_STATUS) {
+            retry();
+          }
+        };
+        /**
+         * The layer and listener to release if the viewer moves away.
+         * @type {{layer: MapAsset, onChange: Function}|null}
+         * @since 0.0.0
+         */
+        this.pendingLayerZoom = { layer, onChange };
+        this.listenTo(layer, "change:status change:visible", onChange);
+        this.listenTo(layer, "remove", this.cancelLayerZoom);
+        layer.set("loadingZoomExtent", true);
+        return false;
+      },
+
+      /**
+       * Stop waiting for layer bounds when the map moves or the target changes.
+       * @since 0.0.0
+       */
+      cancelLayerZoom() {
+        if (!this.pendingLayerZoom) return;
+        const { layer, onChange } = this.pendingLayerZoom;
+        this.pendingLayerZoom = null;
+        this.stopListening(layer, null, onChange);
+        this.stopListening(layer, "remove", this.cancelLayerZoom);
+        layer.set("loadingZoomExtent", false);
       },
 
       /**

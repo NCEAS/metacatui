@@ -19,6 +19,8 @@ define([
 ) => {
   const BASE_CLASS = "layer-details";
   const HTTP_PREFIX = /^https?:\/\//i;
+  const ACTION_EVENTS =
+    "change:status change:zoomRangeStatus change:loadingZoomExtent";
   const CLASS_NAMES = {
     base: BASE_CLASS,
     open: `${BASE_CLASS}--open`,
@@ -36,6 +38,8 @@ define([
     closeIcon: "icon-remove",
     downloadIcon: "icon-download-alt",
     moreInfoIcon: "icon-info-sign",
+    spinner: "icon-spinner",
+    spinning: "icon-spin",
     zoomIcon: "icon-fullscreen",
     citeIcon: "icon-quote-right",
     iconOnLeft: "icon-on-left",
@@ -44,6 +48,7 @@ define([
     close: "Close layer details",
     download: "Download",
     moreInfo: "More info",
+    zoomToLayer: "Zoom to layer",
     zoom: "Zoom to extent",
     cite: "Cite",
     citeLayer: "Cite this Data Layer",
@@ -108,7 +113,9 @@ define([
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
-            labels: LABELS,
+            labels: model.hasZoomRange()
+              ? { ...LABELS, zoom: LABELS.zoomToLayer }
+              : LABELS,
             notice: model.get("notification"),
             hasAttribution: Boolean(
               credit?.textContent.trim() || credit?.querySelector("img[src]"),
@@ -140,6 +147,7 @@ define([
       renderActions() {
         const { model, classes } = this;
         const zoom = this.el.querySelector(`button.${classes.zoom}`);
+        const zoomIcon = zoom.querySelector("i");
         const links = [
           [LABELS.download, model.get("downloadLink"), classes.downloadIcon],
           [LABELS.moreInfo, model.get("moreInfoLink"), classes.moreInfoIcon],
@@ -168,9 +176,17 @@ define([
           }
           settingsEl.hidden = hasError;
           zoom.hidden = hasError;
+          const loading = model.get("loadingZoomExtent") === true;
+          // Keep focus on Zoom while the layer's bounds load.
+          zoom.disabled = !model.canZoomToExtent();
+          zoom.setAttribute("aria-disabled", zoom.disabled || loading);
+          zoom.setAttribute("aria-busy", loading);
+          zoomIcon.classList.toggle(classes.zoomIcon, !loading);
+          zoomIcon.classList.toggle(classes.spinner, loading);
+          zoomIcon.classList.toggle(classes.spinning, loading);
         };
         updateStatus();
-        this.listenTo(model, "change:status", updateStatus);
+        this.listenTo(model, ACTION_EVENTS, updateStatus);
       },
 
       /**
@@ -191,6 +207,12 @@ define([
        * @since 0.0.0
        */
       zoomToExtent() {
+        if (
+          this.model.get("loadingZoomExtent") ||
+          !this.model.canZoomToExtent()
+        ) {
+          return;
+        }
         this.model.show();
         this.model.zoomTo(this.model);
       },
@@ -228,7 +250,7 @@ define([
        */
       clearPanel() {
         // Keep listening for layer selections while the panel is closed.
-        this.stopListening(null, "change:status");
+        this.stopListening(null, ACTION_EVENTS);
         this.controls?.remove();
         this.controls = null;
         this.$el.empty();

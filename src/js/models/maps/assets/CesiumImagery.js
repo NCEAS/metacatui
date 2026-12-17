@@ -395,6 +395,23 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
       },
 
       /**
+       * Load the imagery provider so Zoom can use its rectangle.
+       * @since 0.0.0
+       */
+      loadZoomExtent() {
+        this.createCesiumModel();
+      },
+
+      /**
+       * Use the provider's bounds before the imagery is on the map.
+       * @returns {Cesium.Rectangle} The imagery extent
+       * @since 0.0.0
+       */
+      getZoomBounds() {
+        return this.get("cesiumModel").imageryProvider.rectangle;
+      },
+
+      /**
        * Get the sphere the map can zoom to for the full imagery extent.
        * @returns {Promise<Cesium.BoundingSphere>} The imagery bounds when ready
        */

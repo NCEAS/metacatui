@@ -21,6 +21,52 @@ define([
       });
     });
 
+    describe("layer zoom requests", () => {
+      let interactions, layers, layer, retry;
+
+      beforeEach(() => {
+        interactions = new MapInteraction();
+        layers = new MapAssets([
+          { type: "Cesium3DTileset", maxCameraHeight: 100 },
+        ]);
+        layer = layers.at(0);
+        layer.updateCameraHeight(150);
+        layer.resetStatus();
+        retry = sinon.spy();
+        expect(interactions.prepareLayerZoom(layer, retry)).to.be.false;
+        expect(layer.get("loadingZoomExtent")).to.be.true;
+      });
+
+      it("retries once when the extent loads, even outside the layer's range", () => {
+        layer.setReady();
+        expect(retry.calledOnce).to.be.true;
+        expect(layer.get("loadingZoomExtent")).to.be.false;
+        layer.setVisibility(false);
+        expect(retry.calledOnce).to.be.true;
+      });
+
+      it("cancels the zoom when the viewer chooses another destination", () => {
+        interactions.set("zoomTarget", { longitude: 1, latitude: 2 });
+        expect(layer.get("loadingZoomExtent")).to.be.false;
+        layer.setReady();
+        expect(retry.called).to.be.false;
+      });
+
+      it("cancels the zoom when the viewer turns the layer off", () => {
+        layer.setVisibility(false);
+        expect(layer.get("loadingZoomExtent")).to.be.false;
+        layer.setReady();
+        expect(retry.called).to.be.false;
+      });
+
+      it("cancels the zoom when the layer is removed", () => {
+        layers.remove(layer);
+        expect(layer.get("loadingZoomExtent")).to.be.false;
+        layer.setReady();
+        expect(retry.called).to.be.false;
+      });
+    });
+
     describe("setting user interactions", function () {
       it("should set the mouse position", function () {
         const model = new MapInteraction();
