@@ -9,7 +9,7 @@ define(["backbone"], (Backbone) => {
         <i class="icon-camera ${BLOCK}__icon"></i>
         <h3 class="${BLOCK}__title">Export map</h3>
       </div>
-      <button class="map-view__button ${BLOCK}__close-button" type="button" data-action="cancel" aria-label="Cancel export" title="Cancel export">
+      <button class="map-view__button ${BLOCK}__close-button" type="button" data-action="close" aria-label="Close export" title="Close export">
         <i class="icon-remove"></i>
       </button>
     </div>
@@ -21,8 +21,8 @@ define(["backbone"], (Backbone) => {
     <p class="${BLOCK}__details" data-role="details"></p>
     <ul class="${BLOCK}__notices" data-role="notices" hidden></ul>
     <p class="${BLOCK}__status" data-role="status" role="status" aria-live="polite"></p>
+    <p class="${BLOCK}__download" data-role="download" aria-live="polite" hidden></p>
     <div class="${BLOCK}__actions">
-      <button class="map-view__button ${BLOCK}__button" type="button" data-action="cancel">Cancel</button>
       <button class="map-view__button map-view__button--active ${BLOCK}__button ${BLOCK}__save" type="button" data-action="save">Save PNG</button>
     </div>`;
 
@@ -31,7 +31,9 @@ define(["backbone"], (Backbone) => {
    * @classdesc The panel that is docked at the bottom of the map toolbar while the
    * map is being exported. It explains how to position the map, reports the size
    * of the image and anything that will be left out or reduced, and has the Save
-   * and Cancel buttons. It does not change the map; the
+   * button and a close (X) button. After a save it offers a link to download
+   * the image again, in case the browser blocked the automatic download. It
+   * does not change the map; the
    * {@link MapExportController} listens to its events.
    * @classcategory Views/Maps/Export
    * @name ExportPanelView
@@ -40,7 +42,7 @@ define(["backbone"], (Backbone) => {
    * @since 0.0.0
    * @constructs
    * @fires ExportPanelView#save
-   * @fires ExportPanelView#cancel
+   * @fires ExportPanelView#close
    */
   const ExportPanelView = Backbone.View.extend(
     /** @lends ExportPanelView.prototype */ {
@@ -59,7 +61,7 @@ define(["backbone"], (Backbone) => {
       /** @inheritdoc */
       events: {
         "click [data-action='save']": "handleSave",
-        "click [data-action='cancel']": "handleCancel",
+        "click [data-action='close']": "handleClose",
       },
 
       /**
@@ -96,10 +98,10 @@ define(["backbone"], (Backbone) => {
       },
 
       /**
-       * @returns {HTMLButtonElement|null} The Cancel button.
+       * @returns {HTMLButtonElement|null} The close (X) button.
        */
-      getCancelButton() {
-        return this.el.querySelector("[data-action='cancel']");
+      getCloseButton() {
+        return this.el.querySelector(`.${BLOCK}__close-button`);
       },
 
       /**
@@ -148,6 +150,33 @@ define(["backbone"], (Backbone) => {
       },
 
       /**
+       * Show or hide the link that downloads the saved image again. The browser
+       * gives no sign of whether the automatic download worked, so the link is
+       * there for when it was blocked. Clicking it is a direct user action,
+       * which browsers allow.
+       * @param {{url: string, fileName: string}|null} download The object URL
+       * and file name of the image, or null to hide the link.
+       * @since 0.0.0
+       */
+      setDownload(download) {
+        const row = this.getPart("download");
+        if (!row) return;
+        row.hidden = !download;
+        if (!download) {
+          row.replaceChildren();
+          return;
+        }
+        const link = document.createElement("a");
+        link.className = `${BLOCK}__download-link`;
+        link.dataset.role = "download-link";
+        link.href = download.url;
+        link.download = download.fileName;
+        link.textContent = "Download it again";
+        // Filled in after the row is shown, so screen readers announce it.
+        row.replaceChildren("Didn\u2019t get the file? ", link);
+      },
+
+      /**
        * Enable or disable the Save button.
        * @param {boolean} enabled Whether the button is enabled.
        */
@@ -169,15 +198,15 @@ define(["backbone"], (Backbone) => {
       },
 
       /**
-       * Called when the Cancel button or the close button is clicked.
+       * Called when the close (X) button is clicked.
        * @param {Event} event The click event.
        */
-      handleCancel(event) {
+      handleClose(event) {
         event.preventDefault();
         /**
-         * @event ExportPanelView#cancel
+         * @event ExportPanelView#close
          */
-        this.trigger("cancel");
+        this.trigger("close");
       },
     },
   );

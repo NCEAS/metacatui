@@ -178,19 +178,26 @@ define([
         panel.render();
       });
 
-      it("triggers save and cancel", () => {
+      it("triggers save and close", () => {
         const save = sinon.spy();
-        const cancel = sinon.spy();
+        const close = sinon.spy();
         panel.on("save", save);
-        panel.on("cancel", cancel);
-        panel.el.querySelector("[data-action='save']").click();
+        panel.on("close", close);
+        panel.getSaveButton().click();
         expect(save.callCount).to.equal(1);
-        panel.el
-          .querySelectorAll("[data-action='cancel']")
-          .forEach((button) => {
-            button.click();
-          });
-        expect(cancel.callCount).to.equal(2);
+        panel.getCloseButton().click();
+        expect(close.callCount).to.equal(1);
+      });
+
+      it("has no Cancel button, and a close button labeled Close export", () => {
+        const buttons = [...panel.el.querySelectorAll("button")];
+        expect(buttons).to.have.lengthOf(2);
+        expect(buttons.map((b) => b.textContent.trim())).to.not.include(
+          "Cancel",
+        );
+        const close = panel.getCloseButton();
+        expect(close.getAttribute("aria-label")).to.equal("Close export");
+        expect(close.title).to.equal("Close export");
       });
 
       it("shows the image size", () => {
@@ -218,6 +225,22 @@ define([
           .true;
       });
 
+      it("shows and hides the link to download the image again", () => {
+        const row = panel.getPart("download");
+        expect(row.hidden).to.be.true;
+        expect(row.getAttribute("aria-live")).to.equal("polite");
+        panel.setDownload({ url: "blob:example", fileName: "map.png" });
+        expect(row.hidden).to.be.false;
+        expect(row.textContent).to.contain("get the file?");
+        const link = panel.getPart("download-link");
+        expect(link.textContent).to.equal("Download it again");
+        expect(link.getAttribute("href")).to.equal("blob:example");
+        expect(link.download).to.equal("map.png");
+        panel.setDownload(null);
+        expect(row.hidden).to.be.true;
+        expect(panel.getPart("download-link")).to.equal(null);
+      });
+
       it("enables and disables the Save button", () => {
         panel.setSaveEnabled(false);
         expect(panel.getSaveButton().disabled).to.be.true;
@@ -240,7 +263,7 @@ define([
           surface,
           rootEl,
           exporter,
-          downloadBlob: download,
+          downloadUrl: download,
           ...options,
         });
         return controller;
@@ -388,12 +411,9 @@ define([
         expect(toolbar.getSectionByKey("export").pinned).to.be.false;
       });
 
-      it("leaves export mode when the panel's Cancel button is clicked", () => {
+      it("leaves export mode when the panel's close button is clicked", () => {
         toolbar.pinSection("export");
-        toolbar
-          .getSectionByKey("export")
-          .sectionView.el.querySelector("[data-action='cancel']")
-          .click();
+        toolbar.getSectionByKey("export").sectionView.getCloseButton().click();
         expect(controller.state).to.equal("idle");
         expect(toolbar.getSectionByKey("export").pinned).to.be.false;
       });
@@ -419,7 +439,7 @@ define([
         expect(controller.state).to.equal("active");
       });
 
-      it("downloads the image and leaves export mode after a successful save", async () => {
+      it("downloads the image, offers it again and stays in export mode after a successful save", async () => {
         toolbar.pinSection("export");
         await controller.save();
         expect(exporter.exportMap.callCount).to.equal(1);
@@ -430,10 +450,87 @@ define([
         expect(args.entries).to.be.an("array");
         expect(args.citations).to.be.an("array");
         expect(download.callCount).to.equal(1);
-        expect(download.firstCall.args[0]).to.be.instanceof(Blob);
-        expect(download.firstCall.args[1]).to.match(/^map-export-.*\.png$/);
-        expect(controller.state).to.equal("idle");
-        expect(toolbar.getSectionByKey("export").pinned).to.be.false;
+        const [url, fileName] = download.firstCall.args;
+        expect(url).to.match(/^blob:/);
+        expect(fileName).to.match(/^map-export-.*\.png$/);
+        expect(controller.state).to.equal("active");
+        expect(toolbar.getSectionByKey("export").pinned).to.be.true;
+
+        const panel = toolbar.getSectionByKey("export").sectionView;
+        const status = panel.getPart("status");
+        expect(status.textContent).to.equal(`Created ${fileName}.`);
+        expect(status.classList.contains("export-panel__status--error")).to.be
+          .false;
+        const link = panel.getPart("download-link");
+        expect(panel.getPart("download").hidden).to.be.false;
+        expect(link.getAttribute("href")).to.equal(url);
+        expect(link.download).to.equal(fileName);
+      });
+
+      it("keeps offering the image when the frame changes after a save", async () => {
+        toolbar.pinSection("export");
+        await controller.save();
+        const url = download.firstCall.args[0];
+        surface.getViewportRect = () => ({
+          left: 0,
+          top: 0,
+          right: 900,
+          bottom: 600,
+          width: 900,
+          height: 600,
+        });
+        controller.updateFrame();
+        const panel = toolbar.getSectionByKey("export").sectionView;
+        expect(panel.getPart("download-link").getAttribute("href")).to.equal(
+          url,
+        );
+        expect(panel.getPart("status").textContent).to.contain("Created");
+      });
+
+      it("leaves export mode with the close button, and stops offering the image", async () => {
+        toolbar.pinSection("export");
+        await controller.save();
+        const url = download.firstCall.args[0];
+        const clock = sinon.useFakeTimers({ toFake: ["setTimeout"] });
+        const revoke = sinon.spy(URL, "revokeObjectURL");
+        try {
+          const panel = toolbar.getSectionByKey("export").sectionView;
+          panel.getCloseButton().click();
+          expect(controller.state).to.equal("idle");
+          expect(toolbar.getSectionByKey("export").pinned).to.be.false;
+          expect(panel.getPart("download").hidden).to.be.true;
+          expect(controller.imageUrl).to.equal(null);
+          // Revoked later, so a download that has just started can finish.
+          expect(revoke.calledWith(url)).to.be.false;
+          clock.tick(10000);
+          expect(revoke.calledWith(url)).to.be.true;
+        } finally {
+          revoke.restore();
+          clock.restore();
+        }
+      });
+
+      it("replaces the offered image when the user saves again", async () => {
+        toolbar.pinSection("export");
+        await controller.save();
+        const firstUrl = download.firstCall.args[0];
+        let finish;
+        exporter.exportMap.returns(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        );
+        const panel = toolbar.getSectionByKey("export").sectionView;
+        const saving = controller.save();
+        // While capturing, the old image is no longer offered.
+        expect(panel.getPart("download").hidden).to.be.true;
+        finish({ blob: new Blob(["png"]), settled: true });
+        await saving;
+        const secondUrl = download.secondCall.args[0];
+        expect(secondUrl).to.not.equal(firstUrl);
+        expect(panel.getPart("download-link").getAttribute("href")).to.equal(
+          secondUrl,
+        );
       });
 
       it("locks the map and the toolbar while the image is created", async () => {
@@ -462,7 +559,7 @@ define([
         expect(toolbar.linksContainer.hasAttribute("inert")).to.be.false;
       });
 
-      it("cancels only the capture when Cancel is clicked during the capture", async () => {
+      it("cancels only the capture when Escape is pressed during the capture", async () => {
         exporter.exportMap.callsFake(
           ({ signal }) =>
             new Promise((resolve, reject) => {
@@ -473,16 +570,34 @@ define([
         );
         toolbar.pinSection("export");
         const saving = controller.save();
-        toolbar
-          .getSectionByKey("export")
-          .sectionView.el.querySelector("[data-action='cancel']")
-          .click();
+        pressEscape();
         await saving;
         expect(controller.state).to.equal("active");
         expect(download.callCount).to.equal(0);
         expect(toolbar.linksContainer.hasAttribute("inert")).to.be.false;
         expect(surface.el.querySelector(".map-export-overlay__mask").hidden).to
           .be.true;
+        expect(surface.setCameraInputsEnabled.calledWith(true)).to.be.true;
+      });
+
+      it("leaves export mode when the panel's close button is clicked during the capture", async () => {
+        exporter.exportMap.callsFake(
+          ({ signal }) =>
+            new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new DOMException("Aborted", "AbortError"));
+              });
+            }),
+        );
+        toolbar.pinSection("export");
+        const saving = controller.save();
+        toolbar.getSectionByKey("export").sectionView.getCloseButton().click();
+        await saving;
+        expect(controller.state).to.equal("idle");
+        expect(download.callCount).to.equal(0);
+        expect(toolbar.getSectionByKey("export").pinned).to.be.false;
+        expect(toolbar.linksContainer.hasAttribute("inert")).to.be.false;
+        expect(surface.el.querySelector(".map-export-overlay")).to.equal(null);
         expect(surface.setCameraInputsEnabled.calledWith(true)).to.be.true;
       });
 
@@ -506,7 +621,7 @@ define([
         expect(controller.state).to.equal("idle");
       });
 
-      it("returns focus to Cancel when Save stays disabled after a cancellation", async () => {
+      it("returns focus to the close button when Save stays disabled after a cancellation", async () => {
         exporter.exportMap.callsFake(
           ({ signal }) =>
             new Promise((resolve, reject) => {
@@ -525,7 +640,7 @@ define([
         });
         controller.cancel();
         await saving;
-        expect(document.activeElement).to.equal(panel.getCancelButton());
+        expect(document.activeElement).to.equal(panel.getCloseButton());
       });
 
       it("shows a canceled message when the export resolves after being canceled", async () => {
@@ -671,6 +786,7 @@ define([
         expect(download.callCount).to.equal(1);
         expect(controller.state).to.equal("active");
         const panel = toolbar.getSectionByKey("export").sectionView;
+        expect(panel.getPart("download").hidden).to.be.false;
         const status = panel.getPart("status");
         expect(status.textContent).to.contain("still loading");
         expect(status.classList.contains("export-panel__status--error")).to.be

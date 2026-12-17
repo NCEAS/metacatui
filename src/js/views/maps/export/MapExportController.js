@@ -45,6 +45,14 @@ define([
     loadingDetail: "Loading higher resolution data\u2026",
     rendering: "Creating the image\u2026",
     canceled: "Export canceled.",
+    /**
+     * Builds the message shown after a complete image is saved. The browser
+     * does not report whether the download worked, so it does not claim it.
+     * @param {string} fileName The name of the file.
+     * @returns {string} The message.
+     * @since 0.0.0
+     */
+    saved: (fileName) => `Created ${fileName}.`,
     resized:
       "The map was resized while the image was being created, so the export was canceled. Try again.",
     incomplete:
@@ -69,20 +77,25 @@ define([
   }
 
   /**
-   * Downloads a blob as a file.
-   * @param {Blob} blob The blob.
+   * How long to keep an image's object URL after it is no longer offered, so
+   * that a download that has just started can finish reading it.
+   */
+  const REVOKE_DELAY_MS = 10000;
+
+  /**
+   * Starts downloading a URL as a file. The browser does not report whether
+   * the download started or was blocked.
+   * @param {string} url The URL, usually an object URL.
    * @param {string} fileName The file name.
    * @since 0.0.0
    */
-  function downloadBlob(blob, fileName) {
-    const url = URL.createObjectURL(blob);
+  function downloadUrl(url, fileName) {
     const link = document.createElement("a");
     link.href = url;
     link.download = fileName;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   /**
@@ -115,12 +128,15 @@ define([
    * pinned, it puts the map in export mode: the camera is locked to a top-down
    * view, a dashed frame and a preview of the legend, scale bar and north arrow
    * are shown over the map, and the other toolbar panels are replaced by the
-   * export panel. It then creates the PNG when the user clicks Save. Export mode
-   * ends on Escape, Cancel, the close button or a successful save.
+   * export panel. It then creates the PNG when the user clicks Save, starts the
+   * download, and keeps the image available from a "Download again" link in
+   * the panel, in case the browser blocked the download. Export mode ends on
+   * Escape or the panel's close (X) button.
    *
    * States: "idle" (not exporting), "active" (the user is positioning the map)
    * and "capturing" (the image is being created; the map and the toolbar are
-   * locked, and Cancel or Escape aborts).
+   * locked; the mask's Cancel button or Escape aborts the capture, and the
+   * panel's close button leaves export mode).
    * @classcategory Views/Maps/Export
    * @name MapExportController
    * @since 0.0.0
@@ -146,8 +162,9 @@ define([
      * @param {string} [options.repository.portalTerm] The plural term used in
      * portal URLs, e.g. "portals".
      * @param {object} [options.exporter] Replaces `MapExporter`, for testing.
-     * @param {function(Blob, string): void} [options.downloadBlob] Replaces
-     * the function that downloads the image, for testing.
+     * @param {function(string, string): void} [options.downloadUrl] Replaces
+     * the function that starts the download from the image's object URL and
+     * file name, for testing.
      */
     constructor(options) {
       this.model = options.model;
@@ -157,12 +174,13 @@ define([
       this.portalModel = options.portalModel;
       this.repository = options.repository || {};
       this.exporter = options.exporter || MapExporter;
-      this.downloadBlob = options.downloadBlob || downloadBlob;
+      this.downloadUrl = options.downloadUrl || downloadUrl;
       this.state = "idle";
       this.overlay = null;
       this.frame = null;
       this.abortController = null;
       this.removeHeadingDrag = null;
+      this.imageUrl = null;
 
       this.panel = this.toolbar.getSectionByKey(SECTION_KEY)?.sectionView;
 
@@ -179,7 +197,7 @@ define([
       });
       if (this.panel) {
         this.listenTo(this.panel, "save", this.save);
-        this.listenTo(this.panel, "cancel", this.cancel);
+        this.listenTo(this.panel, "close", this.exit);
       }
     }
 
@@ -283,13 +301,43 @@ define([
       this.interactions?.set("layerDetailsDisabled", false);
       this.interactions = null;
       this.panel?.setStatus("");
+      this.releaseImage();
       this.toolbar.releaseSection(SECTION_KEY);
       this.surface.requestRender();
     }
 
     /**
-     * Escape, Cancel or the close button. Aborts the image if one is being
-     * created, and otherwise leaves export mode.
+     * Offer a saved image: keep its object URL, and show the "Download it
+     * again" link in the panel.
+     * @param {Blob} blob The image.
+     * @param {string} fileName The file name.
+     * @returns {string} The object URL.
+     * @since 0.0.0
+     */
+    offerImage(blob, fileName) {
+      this.releaseImage();
+      const url = URL.createObjectURL(blob);
+      this.imageUrl = url;
+      this.panel?.setDownload({ url, fileName });
+      return url;
+    }
+
+    /**
+     * Stop offering the saved image, if there is one: hide the link and
+     * revoke the object URL after a delay.
+     * @since 0.0.0
+     */
+    releaseImage() {
+      this.panel?.setDownload(null);
+      const url = this.imageUrl;
+      if (!url) return;
+      this.imageUrl = null;
+      setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+    }
+
+    /**
+     * Escape, or the Cancel button on the mask. Aborts the image if one is
+     * being created, and otherwise leaves export mode.
      */
     cancel() {
       if (this.state === "capturing") {
@@ -383,7 +431,8 @@ define([
     }
 
     /**
-     * Create the image and download it. On success, leaves export mode.
+     * Create the image and download it. Export mode stays on afterwards, with
+     * the image offered again from the panel (see {@link MapExportController#offerImage}).
      * @returns {Promise<void>} Resolves when the export has finished or has
      * been canceled. Never rejects; errors are shown in the export panel.
      */
@@ -402,6 +451,7 @@ define([
       // Read before Save is disabled, which can drop focus from the button.
       const focusBefore = document.activeElement;
       overlay.stop();
+      this.releaseImage();
       panel?.setSaveEnabled(false);
       panel?.setStatus(MESSAGES.loadingPreview);
       overlay.showMask(MESSAGES.loadingPreview, { returnFocusTo: focusBefore });
@@ -462,20 +512,22 @@ define([
       overlay.start();
       // The frame may have changed while the image was being created.
       this.updateFrame();
-      // Save can still be disabled after the update, so fall back to Cancel.
-      overlay.restoreFocus(panel?.getCancelButton());
+      // Save can still be disabled after the update, so fall back to the
+      // close button.
+      overlay.restoreFocus(panel?.getCloseButton());
 
       if (!result) return;
-      this.downloadBlob(result.blob, makeFileName());
-      if (!result.settled) {
-        // Stay in export mode so the user can retry once the map has loaded.
+      const fileName = makeFileName();
+      this.downloadUrl(this.offerImage(result.blob, fileName), fileName);
+      if (result.settled) {
+        panel?.setStatus(MESSAGES.saved(fileName));
+      } else {
+        // The user can retry once the map has loaded.
         panel?.setStatus(
           result.failedLayers ? MESSAGES.layersFailed : MESSAGES.incomplete,
           { isError: true },
         );
-        return;
       }
-      this.exit();
     }
 
     /**
