@@ -210,8 +210,13 @@ define([
           if (initialTarget) {
             view.flyTo(initialTarget);
           } else {
-            // Go to the home position, if one is set.
             view.flyHome(0);
+            // Cesium can skip the camera's changed event at home. Wait for
+            // the first frame so the extent uses the rendered canvas size.
+            const remover = view.scene.postRender.addEventListener(() => {
+              remover();
+              view.updateViewExtent();
+            });
           }
           view.updateCameraPosition();
 
