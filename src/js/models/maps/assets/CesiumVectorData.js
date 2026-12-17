@@ -32,6 +32,23 @@ define([
   );
 
   /**
+   * Read the positions Zoom can use. An available CZML feature can still
+   * have gaps in its position data.
+   * @param {Cesium.Entity} entity The feature to check
+   * @param {Cesium.JulianDate} time The map's current time
+   * @returns {Cesium.Cartesian3[]} Positions to include in the layer's bounds
+   */
+  function getZoomPositions(entity, time) {
+    if (!entity.isAvailable(time)) return [];
+    const vertices =
+      entity.polygon?.hierarchy?.getValue(time)?.positions ??
+      entity.polyline?.positions?.getValue(time);
+    if (vertices) return vertices;
+    const position = entity.position?.getValue(time);
+    return position ? [position] : [];
+  }
+
+  /**
    * @classdesc A CesiumVectorData Model is a vector layer (excluding
    * Cesium3DTilesets) that can be used in Cesium maps. This model corresponds
    * to "DataSource" models in Cesium. For example, this could represent vectors
@@ -828,14 +845,12 @@ define([
         if (this.get("status") !== READY_STATUS || !this.hasZoomRange()) {
           return MapAsset.prototype.canZoomToExtent.call(this);
         }
-        return (
-          !!this.getZoomRectangle() ||
-          this.getEntities().some(
-            (entity) =>
-              entity.position ||
-              entity.polyline?.positions ||
-              entity.polygon?.hierarchy,
-          )
+        if (this.getZoomRectangle()) return true;
+        const time =
+          this.get("mapModel")?.get("interactions")?.get("currentTime") ??
+          Cesium.JulianDate.now();
+        return this.getEntities().some(
+          (entity) => getZoomPositions(entity, time).length > 0,
         );
       },
 
@@ -848,18 +863,9 @@ define([
        * @since 0.0.0
        */
       getZoomBounds(time) {
-        const points = [];
-        this.getEntities().forEach((entity) => {
-          const vertices =
-            entity.polygon?.hierarchy?.getValue(time)?.positions ??
-            entity.polyline?.positions?.getValue(time);
-          if (vertices) {
-            vertices.forEach((vertex) => points.push(vertex));
-          } else {
-            const position = entity.position?.getValue(time);
-            if (position) points.push(position);
-          }
-        });
+        const points = this.getEntities().flatMap((entity) =>
+          getZoomPositions(entity, time),
+        );
         return points.length
           ? Cesium.BoundingSphere.fromPoints(points)
           : undefined;

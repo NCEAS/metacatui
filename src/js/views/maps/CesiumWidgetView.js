@@ -263,8 +263,9 @@ define([
        */
       renderWidget() {
         const view = this;
-        // Clock for timeline component & updating data sources
+        // Check for CZML positions at the same fixed time used for the flight.
         view.clock = new Cesium.Clock({ shouldAnimate: false });
+        view.interactions.set("currentTime", view.clock.currentTime);
 
         // Create the Cesium Widget and save a reference to it to the view
         view.widget = new Cesium.CesiumWidget(view.el, {
