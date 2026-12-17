@@ -69,6 +69,12 @@ define([
        */
       template: _.template(Template),
 
+      /** @inheritdoc */
+      events: {
+        "pointerdown canvas": "handleViewerInput",
+        "wheel canvas": "handleViewerInput",
+      },
+
       /**
        * An array of objects the match a Map Asset's type property to the
        * function in this view that adds and renders that asset on the map,
@@ -724,6 +730,19 @@ define([
       },
 
       /**
+       * Cancel a pending zoom when a gesture starts, even with a modifier key.
+       * A click can request a new zoom when the viewer releases the button.
+       * @since 0.0.0
+       */
+      handleViewerInput() {
+        if (this.zoomTarget) {
+          this.zoomTarget.cancel?.();
+          this.resetZoomTarget();
+        }
+        this.interactions.trigger("viewerInput");
+      },
+
+      /**
        * Remove any previously set mouse listeners.
        * @since 2.27.0
        */
@@ -756,9 +775,6 @@ define([
               const position = event.position || event.endPosition;
               view.setMousePosition(position);
               view.setHoveredFeatures(position);
-            } else {
-              // Repeated wheel events don't change previousAction.
-              view.interactions.trigger("viewerInput");
             }
           }, value);
         });
@@ -1999,6 +2015,7 @@ define([
       /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
         this.isClosed = true;
+        this.undelegateEvents();
         this.model.clearFeatureRestoreSession();
         this.interactions.cancelPendingZoom();
         this.destroy3DTilesInspector();
