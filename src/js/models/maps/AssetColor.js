@@ -113,7 +113,7 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           );
         }
         // Set missing RGB values to 0, and alpha to 1
-        const color = this.get("color");
+        const color = { ...this.get("color") };
         color.red = color.red || 0;
         color.green = color.green || 0;
         color.blue = color.blue || 0;
@@ -143,12 +143,14 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
       },
 
       /**
-       * @returns {string} A string in the format of a css color value.
+       * Format the colour for CSS using its own opacity unless overridden.
+       * @param {number} [opacity] Opacity from 0 to 1
+       * @returns {string} A CSS rgba() value
        * @since 2.30.0
        */
-      getCss() {
-        const color = this.get("color");
-        return `rgba(${color.red * 255}, ${color.green * 255}, ${color.blue * 255}, ${color.alpha * 255})`;
+      getCss(opacity) {
+        const { red, green, blue, alpha } = this.get("color");
+        return `rgba(${red * 255}, ${green * 255}, ${blue * 255}, ${opacity ?? alpha})`;
       },
     },
   );

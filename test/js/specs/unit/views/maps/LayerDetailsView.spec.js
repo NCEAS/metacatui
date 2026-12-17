@@ -20,6 +20,8 @@ define([
   const { expect } = chai;
   const panelClasses = LayerDetailsView.prototype.classes;
   const controlClasses = LayerControlsView.prototype.classes;
+  const colorBy = `.${controlClasses.palette} .ui.dropdown`;
+  const preview = `.${controlClasses.preview}`;
   const zoomButton = `button.${panelClasses.zoom}`;
   const citeButton = `button.${panelClasses.cite}`;
   const actionLinks = `.${panelClasses.actions} a`;
@@ -85,6 +87,273 @@ define([
       expect(asset.get("selected")).to.be.true;
       expect(view.$(opacitySlider).slider("value")).to.equal(0.4);
       expect(view.$(filterValues).text()).to.include("1 of 2 selected");
+    });
+
+    it("omits Color by for a single choice, a legacy palette or no palette", () => {
+      const palette = { property: "year", colors: [{ color: "#ffffff" }] };
+      openPanel(new MapAsset({ colorPalettes: [palette] }));
+      expect(view.$(colorBy)).to.have.length(0);
+      view.updateModel(new MapAsset({ colorPalette: palette }));
+      expect(view.$(colorBy)).to.have.length(0);
+      view.updateModel(new MapAsset());
+      expect(view.$(colorBy)).to.have.length(0);
+    });
+
+    it("selects a quoted property name and clears its empty palette preview", () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          { property: "year", colors: [{ value: 2020, color: "#ffffff" }] },
+          { property: 'depth (")', colors: [] },
+        ],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const options = select.menuEl.querySelectorAll('[role="option"]');
+      expect(select.placeholderEl.querySelector(preview)).to.exist;
+      expect(options[1].querySelector(preview)).to.be.null;
+
+      select.$selectUI.dropdown("setting", "transition", "none");
+      select.$search[0].click();
+      options[1].click();
+      expect(select.model.get("selected")).to.deep.equal(['depth (")']);
+      expect(asset.getColorFields()).to.deep.equal(['depth (")']);
+      expect(select.placeholderEl.querySelector(preview)).to.be.null;
+    });
+
+    it("updates both Color by previews when the palette range changes", () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "count",
+            paletteType: "continuous",
+            colors: [
+              { value: 0, color: "#ffffff00" },
+              { value: 1, color: "#00ff00" },
+              { value: "max", color: "#0000ff" },
+            ],
+          },
+          { property: "hashString", colors: [{ color: "#ffffff" }] },
+        ],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const [counts, hashes] = asset.get("colorPalettes");
+      const option = select.menuEl.querySelector(preview);
+      const selectedMask = () =>
+        select.placeholderEl.querySelector(preview).style.maskImage;
+
+      counts.set("maxVal", 50);
+      expect(option.style.backgroundImage).to.include(" 2%");
+      expect(selectedMask()).to.include(" 2%");
+
+      asset.set("colorPalette", hashes);
+      counts.set("maxVal", 500);
+      expect(option.style.backgroundImage).to.include(" 0.2%");
+      expect(selectedMask()).to.equal("");
+      asset.resetVisibility();
+      expect(selectedMask()).to.include(" 0.2%");
+    });
+
+    it("keeps focus and filter selections when the viewer searches Color by", async () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "percent_cover",
+            label: "Percent coverage (%)",
+            paletteType: "continuous",
+            colors: [
+              { value: 0, color: "#ffffff66" },
+              { value: 10, color: "#00ff00" },
+            ],
+          },
+          {
+            property: "kind",
+            colors: [
+              { value: "a", label: "Tower", color: "#ff0000" },
+              { value: "b", label: "Station", color: "#0000ff" },
+            ],
+          },
+        ],
+        filters: [{ property: "kind", values: ["a"] }],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const input = select.$search[0];
+      const values = view.controls.filter.valuesSelect;
+      expect(input.labels[0].textContent.trim()).to.equal("Color by");
+      expect(input.getAttribute("role")).to.equal("combobox");
+      const options = select.menuEl.querySelectorAll('[role="option"]');
+      expect(Array.from(options, (option) => option.textContent)).to.deep.equal(
+        ["Percent coverage (%)", "kind"],
+      );
+      expect(select.placeholderEl.textContent).to.equal("Percent coverage (%)");
+      const [cover, kind] = select.menuEl.querySelectorAll(preview);
+      expect(cover.style.backgroundImage).to.include("rgb(0, 255, 0)");
+      expect(cover.style.maskImage).to.include("to right").and.include("0.4)");
+      expect(kind.style.backgroundImage).to.include("rgb(255, 0, 0)");
+      expect(
+        select.placeholderEl.querySelector(preview).style.backgroundImage,
+      ).to.equal(cover.style.backgroundImage);
+      expect(
+        select.placeholderEl.querySelector(preview).style.maskImage,
+      ).to.equal(cover.style.maskImage);
+      expect(cover.getAttribute("aria-hidden")).to.equal("true");
+      expect(values.menuEl.textContent).to.include("Station");
+
+      select.$selectUI.dropdown("setting", {
+        transition: "none",
+        delay: { search: 0 },
+      });
+      input.focus();
+      input.value = "kin";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(input.getAttribute("aria-expanded")).to.equal("true");
+      expect($(options).filter(":visible").text()).to.equal("kind");
+      $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
+      expect(input.getAttribute("aria-expanded")).to.equal("false");
+      expect(document.activeElement).to.equal(input);
+      expect(select.placeholderEl.textContent).to.equal("kind");
+      expect(asset.getColorFields()).to.deep.equal(["kind"]);
+      const selected = select.placeholderEl.querySelector(preview);
+      expect(selected.style.backgroundImage).to.equal(
+        kind.style.backgroundImage,
+      );
+      expect(selected.style.maskImage).to.equal("");
+      expect(selected.getAttribute("aria-hidden")).to.equal("true");
+      expect(view.controls.filter.valuesSelect).to.equal(values);
+      expect(values.model.get("selected")).to.deep.equal(["a"]);
+
+      asset.setError("Layer unavailable");
+      expect(view.$(colorBy).is(":visible")).to.be.false;
+      expect(document.activeElement).to.equal(
+        view.el.querySelector(`button.${panelClasses.toggle}`),
+      );
+      asset.setReady();
+      expect(select.placeholderEl.textContent).to.equal("kind");
+    });
+
+    it("shows formatted labels and plain property names in Color by and Filter by", () => {
+      const depthProperty = "depth <i>m</i>";
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "area",
+            label: 'Area (km<sup title="unit">2</sup>)',
+            colors: [{ color: "#0000ff" }],
+          },
+          { property: depthProperty },
+        ],
+        filters: [
+          { property: "area", allValues: [1, 2] },
+          { property: depthProperty, allValues: [3, 4] },
+        ],
+      });
+      openPanel(asset);
+
+      function expectAreaLabel(label) {
+        // Keep the superscript in km² and strip the title attribute.
+        expect(label.textContent).to.equal("Area (km2)");
+        expect(label.querySelector("sup")?.textContent).to.equal("2");
+        expect(label.querySelector("[title]")).to.be.null;
+      }
+
+      const colorBySelect = view.controls.paletteSelect;
+      const filterBySelect = view.controls.filter.propertySelect;
+      for (const select of [colorBySelect, filterBySelect]) {
+        const [areaOption, depthOption] =
+          select.menuEl.querySelectorAll('[role="option"]');
+        expectAreaLabel(areaOption);
+        expectAreaLabel(select.placeholderEl);
+        expect(select.model.get("selected")).to.deep.equal(["area"]);
+
+        // Depth has no label, so the <i> tags should appear as plain text.
+        expect(depthOption.textContent).to.equal(depthProperty);
+      }
+      expect(colorBySelect.placeholderEl.querySelector(preview)).to.exist;
+    });
+
+    it("shows the formatted CO₂ label in place of the Filter by dropdown when there's only one filter", () => {
+      const asset = new MapAsset({
+        colorPalette: { property: "co2", label: "CO<sub>2</sub>" },
+        filters: [{ property: "co2", allValues: [400, 410] }],
+      });
+      openPanel(asset);
+
+      const label = view.el.querySelector(`${filterProperty} label`);
+      const valuesInput = view.controls.filter.valuesSelect.$search;
+      expect(label.textContent).to.equal("CO2");
+      expect(label.querySelector("sub")?.textContent).to.equal("2");
+
+      // After the panel moves the label, aria-labelledby lets screen readers
+      // use CO₂ as the name of the values input.
+      expect(valuesInput.attr("aria-labelledby")).to.equal(label.id);
+    });
+
+    it("uses matching palette labels for filters without changing their property names", () => {
+      const colorPalettes = [
+        { property: "sector", label: "Sector" },
+        {
+          property: "year",
+          label: "Survey year",
+          paletteType: "continuous",
+          colors: [
+            { value: 2010, color: "#000000" },
+            { value: 2030, color: "#ffffff" },
+          ],
+        },
+      ];
+      const year = { property: "year", allValues: [2020, 2021] };
+      const filters = [year, { property: "sector", allValues: ["A", "B"] }];
+      openPanel(new MapAsset({ colorPalettes, filters }));
+      const { propertySelect, valuesSelect } = view.controls.filter;
+      expect(view.$('[role="combobox"]').get()).to.deep.equal([
+        propertySelect.$search[0],
+        valuesSelect.$search[0],
+        view.controls.paletteSelect.$search[0],
+      ]);
+      for (const select of [propertySelect, valuesSelect]) {
+        expect(select.$search.attr("aria-labelledby")).to.equal(
+          select.labelEl.id,
+        );
+        expect(select.labelEl.offsetHeight).to.equal(1);
+      }
+      expect(propertySelect.placeholderEl.textContent).to.equal("Survey year");
+      expect(propertySelect.menuEl.textContent).to.include("Sector");
+      expect(propertySelect.model.get("selected")).to.deep.equal(["year"]);
+      expect(valuesSelect.labelEl.textContent).to.equal("Values");
+      expect(valuesSelect.model.get("selected")).to.deep.equal([2020, 2021]);
+
+      view.updateModel(new MapAsset({ colorPalettes, filters: [year] }));
+      const label = view.el.querySelector(`${filterProperty} label`);
+      expect(label.textContent).to.equal("Survey year");
+      expect(label.offsetHeight).to.be.greaterThan(1);
+    });
+
+    it("keeps only the open Color by menu in sync on reset and layer switches", () => {
+      const asset = new MapAsset({
+        colorPalettes: [{ property: "year" }, { property: "sector" }],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const sector = asset.get("colorPalettes")[1];
+      asset.set("colorPalette", sector);
+      expect(select.placeholderEl.textContent).to.equal("sector");
+      view.close();
+      expect(select.$selectUI).to.be.null;
+      view.open();
+      const reopened = view.controls.paletteSelect;
+      expect(reopened.placeholderEl.textContent).to.equal("sector");
+
+      asset.resetVisibility();
+      expect(reopened.placeholderEl.textContent).to.equal("year");
+      expect(select.placeholderEl.textContent).to.equal("sector");
+
+      view.updateModel(new MapAsset());
+      asset.set("colorPalette", sector);
+      expect(reopened.$selectUI).to.be.null;
+      expect(reopened.placeholderEl.textContent).to.equal("year");
+      expect(view.$(colorBy)).to.have.length(0);
     });
 
     it("restores 50% opacity when zooming to a transparent layer", () => {
@@ -323,6 +592,30 @@ define([
       expect(links.every((link) => link.rel === "noopener noreferrer")).to.be
         .true;
       expect(view.$("[onmouseover]")).to.have.length(0);
+    });
+
+    it("aligns four actions in two columns only when the panel is narrow", () => {
+      const asset = new MapAsset({
+        downloadLink: "https://example.org/data",
+        moreInfoLink: "https://example.org/info",
+        attribution: "Survey team",
+      });
+      openPanel(asset);
+      const actions = view.el.querySelector(`.${panelClasses.actions}`);
+      const [download, info, zoom, cite] = actions.children;
+      view.el.style.width = "21rem";
+      expect(download.offsetLeft).to.equal(zoom.offsetLeft);
+      expect(info.offsetLeft).to.equal(cite.offsetLeft);
+      expect(info.offsetLeft).to.be.greaterThan(download.offsetLeft);
+      expect(zoom.offsetTop).to.be.greaterThan(download.offsetTop);
+      expect(actions.scrollWidth).to.equal(actions.clientWidth);
+
+      view.el.style.width = "30rem";
+      expect(download.offsetTop).to.equal(cite.offsetTop);
+      view.el.style.width = "21rem";
+      asset.setError("Layer unavailable");
+      expect(zoom.hidden).to.be.true;
+      expect(download.offsetTop).to.equal(cite.offsetTop);
     });
 
     it("skips invalid dataset links and keeps valid ones", () => {

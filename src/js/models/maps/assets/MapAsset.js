@@ -5,11 +5,22 @@ define([
   "backbone",
   "models/maps/AssetColorPalette",
   "collections/maps/VectorFilters",
+  "common/EventLog",
   "common/IconUtilities",
   `${MetacatUI.root}/components/dayjs.min.js`,
-], (_, Backbone, AssetColorPalette, VectorFilters, IconUtilities, dayjs) => {
+], (
+  _,
+  Backbone,
+  AssetColorPalette,
+  VectorFilters,
+  EventLog,
+  IconUtilities,
+  dayjs,
+) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
   const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
+  const INVALID_PALETTES_WARNING =
+    "Ignored colorPalettes. Supply a non-empty array with a distinct property for each palette.";
 
   // These settings stay the same while someone uses the map. Read them from
   // the model so changes to a label or link appear in the saved config.
@@ -37,6 +48,7 @@ define([
     "cesiumOptions",
     "icon",
     "colorPalette",
+    "colorPalettes",
     "filters",
     "opacity",
     "saturation",
@@ -46,6 +58,20 @@ define([
     "highlightColor",
     "clickFeatureAction",
   ];
+
+  /**
+   * Each Color by choice needs a distinct property to match its filter and legend.
+   * @param {MapConfig#ColorPaletteConfig[]} [palettes] Configured palettes
+   * @returns {boolean} Whether the layer can use the configured choices
+   */
+  function hasDistinctPaletteProperties(palettes) {
+    if (!Array.isArray(palettes) || !palettes.length) return false;
+    const properties = palettes.map((palette) => palette?.property);
+    return (
+      properties.every((name) => typeof name === "string" && name.trim()) &&
+      new Set(properties).size === properties.length
+    );
+  }
 
   /**
    * @classdesc A MapAsset Model comprises information required to fetch source data for
@@ -126,6 +152,8 @@ define([
        * attributes of this asset. This applies to raster/imagery and vector assets. For
        * imagery, the colorPalette will be used to create a legend. For vector assets
        * (e.g. 3Dtilesets), it will also be used to style the features.
+       * @property {AssetColorPalette[]} [colorPalettes] Ordered Color by choices.
+       * The active model is stored in colorPalette.
        * @property {MapConfig#FeatureTemplate} [featureTemplate] Configuration for
        * content and layout of the Feature Info panel - the panel that shows information
        * about a selected feature from a vector asset ({@link FeatureInfoView}).
@@ -245,6 +273,9 @@ define([
        * mapped to attributes of this asset. This applies to raster/imagery and vector
        * assets. For imagery, the colorPalette will be used to create a legend. For
        * vector assets (e.g. 3Dtilesets), it will also be used to style the features.
+       * @property {MapConfig#ColorPaletteConfig[]} [colorPalettes] Ordered palettes,
+       * one per property. The first overrides colorPalette on load. Multiple
+       * entries enable Color by in Layer Details.
        * @property {MapConfig#FeatureTemplate} [featureTemplate] Configuration for the
        * content and layout of the Feature Info panel ({@link FeatureInfoView}) - the
        * panel that shows information about a selected feature from a vector asset. If
@@ -398,7 +429,23 @@ define([
         const assetConfigCopy =
           !assetConfig || typeof assetConfig !== "object" ? {} : assetConfig;
 
+        const { colorPalette, colorPalettes, filters } = assetConfigCopy;
+        const hasPaletteChoices = hasDistinctPaletteProperties(colorPalettes);
+        if (colorPalettes !== undefined && !hasPaletteChoices) {
+          this.unset("colorPalettes");
+          new EventLog().consoleLog(
+            INVALID_PALETTES_WARNING,
+            this.get("label"),
+            "warning",
+          );
+        }
+
         const defaults = this.defaults();
+        // Don't save a vector layer's default palette alongside the choices.
+        if (hasPaletteChoices && colorPalette === undefined) {
+          delete defaults.colorPalette;
+        }
+
         const configValues = {};
         CONFIG_FIELDS_FROM_INPUT.forEach((field) => {
           // Type may be normalized, and the URL may override live visibility.
@@ -427,22 +474,17 @@ define([
         });
         this._configValues = JSON.parse(JSON.stringify(configValues));
 
-        // Set the color palette
-        if (assetConfigCopy.colorPalette) {
-          this.set(
-            "colorPalette",
-            new AssetColorPalette(assetConfigCopy.colorPalette),
+        if (hasPaletteChoices) {
+          const palettes = colorPalettes.map(
+            (config) => new AssetColorPalette(config),
           );
+          this.set({ colorPalettes: palettes, colorPalette: palettes[0] });
+        } else if (colorPalette) {
+          this.set("colorPalette", new AssetColorPalette(colorPalette));
         }
 
-        const { filters } = assetConfigCopy;
         if (filters && !(filters instanceof VectorFilters)) {
-          this.set(
-            "filters",
-            new VectorFilters(filters, {
-              colorPalette: this.get("colorPalette"),
-            }),
-          );
+          this.set("filters", new VectorFilters(filters, { layer: this }));
         }
 
         // Fetch the icon, if there is one
@@ -570,11 +612,13 @@ define([
       },
 
       /**
-       * Restore the initial filter selections, visibility and opacity.
+       * Restore the initial palette, filter selections, visibility and opacity.
        * Failed layers stay hidden until they recover.
        * @since 0.0.0
        */
       resetVisibility() {
+        const palettes = this.get("colorPalettes");
+        if (palettes?.length) this.set("colorPalette", palettes[0]);
         this.get("filters")
           ?.getCategoricalFiltersWithChoices()
           .forEach((filter) => {

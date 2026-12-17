@@ -3,24 +3,19 @@
 define([
   "underscore",
   "backbone",
+  "common/Utilities",
   "text!templates/maps/vector-filter-panel.html",
-  "views/searchSelect/SearchSelectView",
-], (_, Backbone, Template, SearchSelect) => {
+  "views/maps/LayerSelectView",
+], (_, Backbone, Utilities, Template, LayerSelectView) => {
   const CLASS_NAMES = {
-    panelBody: "layer-details__body",
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
     valuesDropdownContainer: "filter-by-attribute__values-container",
   };
-  // "downward" disables Fomantic's window-based positioning so we can
-  // choose the direction inside Layer Details each time the menu opens.
-  const MENU_SETTINGS = { direction: "downward", transition: "fade" };
-  const MAX_MENU_HEIGHT = "8rem";
   const LABELS = {
     property: "Property",
     propertyPlaceholder: "Property name",
-    values: "Value(s)",
-    valuesPlaceholder: "Values",
+    values: "Values",
   };
 
   /**
@@ -84,12 +79,31 @@ define([
         return this;
       },
 
+      /**
+       * Find the label shown in Color by for this property. Continuous
+       * palettes can supply labels even though they don't supply filter values.
+       * @param {VectorFilter} filter The filter to label
+       * @returns {string|null|undefined} The configured palette label, if any
+       * @since 0.0.0
+       */
+      getPaletteLabel(filter) {
+        const property = filter.get("property");
+        const palettes = this.model.get("colorPalettes") || [
+          this.model.get("colorPalette"),
+        ];
+        const palette = palettes.find(
+          (item) => item?.get("property") === property,
+        );
+        return palette?.get("label");
+      },
+
       /** Show the layer's filterable properties in the dropdown */
       renderPropertySelect() {
-        const options = this.editableFilters.map((filter) => {
-          const property = filter.get("property");
-          return { label: property, value: property };
-        });
+        const options = this.editableFilters.map((filter) => ({
+          label: this.getPaletteLabel(filter),
+          value: filter.get("property"),
+          allowLabelFormatting: true,
+        }));
         const property = this.filterModel.get("property");
         this.propertySelect = this.renderSelect(
           this.classes.filterPropertyDropdownContainer,
@@ -136,10 +150,7 @@ define([
       /** Show the values for the selected property */
       renderValueSelect() {
         this.removeSelect(this.valuesSelect);
-        const palette = this.model.get("colorPalette");
-        const colors = this.filterModel.matchesPalette(palette)
-          ? palette.get("colors")
-          : null;
+        const colors = this.filterModel.getPalette(this.model)?.get("colors");
         const options = this.filterModel.get("allValues").map((value) => ({
           value,
           label: colors?.findWhere({ value })?.get("label"),
@@ -150,18 +161,22 @@ define([
           {
             options,
             selected: this.filterModel.get("values"),
-            placeholderText: LABELS.valuesPlaceholder,
-            inputLabel: this.propertySelect
-              ? LABELS.values
-              : this.filterModel.get("property") || LABELS.values,
+            placeholderText: LABELS.values,
+            inputLabel: LABELS.values,
             showSelectionCount: true,
           },
         );
         if (!this.propertySelect) {
+          const { labelEl } = this.valuesSelect;
+          Utilities.setInlineLabel(
+            labelEl,
+            this.getPaletteLabel(this.filterModel),
+            this.filterModel.get("property") || LABELS.values,
+          );
           // Move the label Fomantic linked to the search input.
           this.el
             .querySelector(`.${this.classes.filterPropertyDropdownContainer}`)
-            .replaceChildren(this.valuesSelect.labelEl);
+            .replaceChildren(labelEl);
         }
         this.listenTo(
           this.valuesSelect.model,
@@ -175,39 +190,22 @@ define([
        * Render the property or values dropdown.
        * @param {string} containerClass The container for the dropdown
        * @param {object} settings Options for the search select view
-       * @returns {SearchSelectView} The property or values dropdown
+       * @returns {LayerSelectView} The property or values dropdown
        * @since 0.0.0
        */
       renderSelect(containerClass, settings) {
-        const select = new SearchSelect({ ...settings, useListbox: true });
+        const select = new LayerSelectView(settings);
         this.el.querySelector(`.${containerClass}`).append(select.el);
-        select.render();
-
-        const body = this.el.closest(`.${CLASS_NAMES.panelBody}`);
-        if (!body) return select;
-
-        const { $selectUI, menuEl, selectContainerEl } = select;
-        $selectUI.dropdown("setting", MENU_SETTINGS);
-        this.listenTo(select, "open", () => {
-          const panel = body.getBoundingClientRect();
-          const field = selectContainerEl.getBoundingClientRect();
-          const above = field.top - panel.top;
-          const below = panel.bottom - field.bottom;
-          $selectUI.dropdown(above > below ? "set upward" : "remove upward");
-          const space = Math.max(above, below);
-          menuEl.style.maxHeight = `min(${MAX_MENU_HEIGHT}, ${space}px)`;
-        });
-        return select;
+        return select.render();
       },
 
       /**
        * Stop listening to the dropdown and remove it.
-       * @param {SearchSelectView|null} [select] The dropdown to remove
+       * @param {LayerSelectView|null} [select] The dropdown to remove
        * @since 0.0.0
        */
       removeSelect(select) {
         if (!select) return;
-        this.stopListening(select);
         this.stopListening(select.model);
         select.remove();
       },

@@ -68,7 +68,7 @@ define([
         this.layers.forEach((layer) => {
           this.listenTo(
             layer,
-            "change:visible change:hideInLegend",
+            "change:visible change:hideInLegend change:colorPalette",
             this.updateLegend,
           );
         });

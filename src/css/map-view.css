@@ -111,6 +111,20 @@
   display: none !important;
 }
 
+/* Keep these labels and announcements available to screen readers. */
+.layer-controls__filter .search-select > .search-select-label,
+.assets-editor__move-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---- TOOLTIP ---- */
 
 .map-tooltip {
@@ -1317,6 +1331,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-details__body {
+  container-type: inline-size;
   overflow: auto;
   background: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
   padding: 1rem 1.5rem;
@@ -1334,10 +1349,12 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   display: none;
 }
 
+.layer-controls__color-by,
 .layer-controls__filter {
   margin-bottom: 0.75rem;
 }
 
+.layer-controls__color-by,
 .layer-controls__filter,
 .layer-controls__opacity {
   display: flex;
@@ -1346,9 +1363,33 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 0.25rem 0.75rem;
 }
 
+.layer-controls__palette,
 .layer-controls__filter > div {
   flex: 1 1 19rem;
   min-width: 0;
+}
+
+.layer-controls__palette .ui.dropdown > .text,
+.layer-controls__palette .ui.dropdown .menu > .item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  gap: 0.75rem;
+}
+
+.layer-controls__preview-frame {
+  display: grid;
+  flex: 0 0 3rem;
+  height: 0.75rem;
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: var(--map-border-radius-small);
+}
+
+.layer-controls__palette .menu .layer-controls__preview-frame {
+  /* Align the swatches with the one beside the dropdown arrow. */
+  margin-inline-end: 1.5rem;
 }
 
 .layer-controls__label {
@@ -1362,6 +1403,11 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   width: 4.75rem;
   font-size: 0.9375rem;
   line-height: 2rem;
+}
+
+.layer-controls__label > i {
+  flex: 0 0 0.875rem;
+  text-align: center;
 }
 
 .layer-controls__description {
@@ -1392,6 +1438,19 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   line-height: 1.3;
   padding: 0.375rem;
   text-align: center;
+}
+
+@container (max-width: 25rem) {
+  /* Zoom is hidden when the layer has an error. */
+  .layer-details__actions:has(> :nth-child(4 of :not([hidden]))) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+
+    > .map-view__button {
+      white-space: normal;
+    }
+  }
 }
 
 .layer-details .layer-details__actions > .map-view__button:hover {
@@ -2035,28 +2094,29 @@ other class: .ui-slider-range */
 }
 
 /*****************************************************************************************
- * VectorFilterView panel
- * Panel that shows the Filter By Property functionality (including the time-series visualization)
+ * Color by and Filter by dropdowns
  */
 
+.layer-controls__palette,
 .filter-by-attribute-controls__grid-container {
   --filter-focus-color: var(--portal-col-primary-6, var(--map-col-blue));
+}
+
+.filter-by-attribute-controls__grid-container {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
   align-items: end;
 }
 
-.filter-by-attribute-controls__grid-container .search-select-label {
-  color: inherit;
-}
-
+.layer-controls__palette .ui.dropdown:focus-within,
 .filter-by-attribute-controls__grid-container .ui.dropdown:focus-within,
 .filter-by-attribute-controls__grid-container button:focus-visible {
   outline: 2px solid var(--filter-focus-color);
   outline-offset: -2px;
 }
 
+.layer-controls__palette .ui.dropdown .menu,
 .filter-by-attribute-controls__grid-container .ui.dropdown .menu {
   /* Ignore a resting pointer when the keyboard moves the highlight. */
   .item:hover:not(.selected) {
@@ -2079,7 +2139,9 @@ other class: .ui-slider-range */
   overflow-wrap: anywhere;
 }
 
+/* A single filter shows its property name in place of the property menu. */
 .filter-by-attribute__attributes-container > .search-select-label {
+  color: inherit;
   line-height: 2rem;
   margin: 0;
   font-size: inherit;
@@ -2090,6 +2152,7 @@ other class: .ui-slider-range */
   min-width: 0;
 }
 
+.layer-controls__palette .search,
 .filter-by-attribute__attributes-container .search,
 .filter-by-attribute__values-container .search {
   font-size: 12px;
@@ -3168,18 +3231,6 @@ button.categorical-swatch {
 
 .assets-editor__move-controls select {
   max-width: 100%;
-}
-
-.assets-editor__move-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
 }
 
 .assets-editor__list .assets-editor__add {
