@@ -88,7 +88,7 @@ define([
               this.viewfinderCardsListViews.forEach((listView) => {
                 listView.children?.forEach((child) => child.resetActiveState());
               });
-              if (mapModel.get("showShareUrl")) {
+              if (mapModel.shouldSyncUrlState()) {
                 const previousActionId = model.previous(
                   "activeVisualizationActionId",
                 );
@@ -113,7 +113,7 @@ define([
        * @since 2.38.0
        */
       syncVisualizationStateToUrl(payload = {}) {
-        if (!this.mapModel?.get("showShareUrl")) return;
+        if (!this.mapModel?.shouldSyncUrlState()) return;
 
         const action =
           payload.action || this.mapModel.get("activeVisualizationAction");
@@ -142,7 +142,7 @@ define([
        * @since 2.38.0
        */
       syncActiveActionToUrl(_card, action) {
-        if (!this.mapModel?.get("showShareUrl")) return;
+        if (!this.mapModel?.shouldSyncUrlState()) return;
         const actionId = typeof action?.id === "string" ? action.id : null;
         SearchParams.updateActiveActionId(actionId);
       },
@@ -213,7 +213,7 @@ define([
        * @since 2.38.0
        */
       applyActiveActionFromUrl() {
-        if (!this.mapModel?.get("showShareUrl")) return;
+        if (!this.mapModel?.shouldSyncUrlState()) return;
         const restoreState =
           this.mapModel.get("restoreState") || SearchParams.parseStateFromUrl();
         if (!restoreState.activeActionId) return;

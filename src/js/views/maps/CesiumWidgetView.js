@@ -184,6 +184,7 @@ define([
 
           // Create the Cesium Widget
           view.renderWidget();
+          view.model.setUrlSyncPaused(false);
 
           // Configure the lighting on the globe
           view.setLighting();
@@ -2016,7 +2017,7 @@ define([
       onClose() {
         this.isClosed = true;
         this.undelegateEvents();
-        this.model.clearFeatureRestoreSession();
+        this.model.setUrlSyncPaused(true);
         this.interactions.cancelPendingZoom();
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
