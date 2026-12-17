@@ -7,14 +7,19 @@ define([
   "views/searchSelect/SearchSelectView",
 ], (_, Backbone, Template, SearchSelect) => {
   const CLASS_NAMES = {
+    panelBody: "layer-details__body",
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
     valuesDropdownContainer: "filter-by-attribute__values-container",
   };
+  // "downward" disables Fomantic's window-based positioning so we can
+  // choose the direction inside Layer Details each time the menu opens.
+  const MENU_SETTINGS = { direction: "downward", transition: "fade" };
+  const MAX_MENU_HEIGHT = "8rem";
   const LABELS = {
-    property: "Select property",
+    property: "Property",
     propertyPlaceholder: "Property name",
-    values: "Select value(s)",
+    values: "Value(s)",
     valuesPlaceholder: "Values",
   };
 
@@ -176,7 +181,23 @@ define([
       renderSelect(containerClass, settings) {
         const select = new SearchSelect({ ...settings, useListbox: true });
         this.el.querySelector(`.${containerClass}`).append(select.el);
-        return select.render();
+        select.render();
+
+        const body = this.el.closest(`.${CLASS_NAMES.panelBody}`);
+        if (!body) return select;
+
+        const { $selectUI, menuEl, selectContainerEl } = select;
+        $selectUI.dropdown("setting", MENU_SETTINGS);
+        this.listenTo(select, "open", () => {
+          const panel = body.getBoundingClientRect();
+          const field = selectContainerEl.getBoundingClientRect();
+          const above = field.top - panel.top;
+          const below = panel.bottom - field.bottom;
+          $selectUI.dropdown(above > below ? "set upward" : "remove upward");
+          const space = Math.max(above, below);
+          menuEl.style.maxHeight = `min(${MAX_MENU_HEIGHT}, ${space}px)`;
+        });
+        return select;
       },
 
       /**
@@ -186,6 +207,7 @@ define([
        */
       removeSelect(select) {
         if (!select) return;
+        this.stopListening(select);
         this.stopListening(select.model);
         select.remove();
       },

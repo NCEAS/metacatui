@@ -366,10 +366,10 @@
   position: absolute;
   left: 0;
   bottom: 0;
+  display: flex;
   /* Don't allow the panel to expand beyond the map view */
   max-width: 100%;
   max-height: 100%;
-  overflow: auto;
   border-radius: var(--map-border-radius-big) var(--map-border-radius-big) 0 0;
   box-shadow: var(--map-shadow-md);
   /* required to be placed above map widget in firefox: */
@@ -1226,6 +1226,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-details {
   width: var(--map-width-toolbar);
+  min-width: 0;
   border-radius: inherit;
   background-color: var(
     --portal-col-primary-1,
@@ -1247,7 +1248,8 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-details--open {
-  display: block;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .layer-details__header {
@@ -1259,13 +1261,18 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-details__label {
   /* the important is needed to overwrite more specific styles set on portal title tags */
-  color: var(--portal-col-primary-6, var(--map-col-text__deprecate)) !important;
+  color: var(--portal-col-primary-7, var(--map-col-text__deprecate)) !important;
   margin: 0;
-  font-size: 1.33rem;
+  font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.25;
-  padding: 1rem 1.5rem;
+  padding: 0.75rem 1.5rem;
+  /* Leave room for the controls and filter menu on short maps. */
+  max-height: 6rem;
+  overflow: auto;
   text-transform: capitalize;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .layer-details__toggle {
@@ -1279,7 +1286,6 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 .layer-controls__notification {
   white-space: pre-line;
-  margin: 0.5rem 0 1rem;
   padding: 0.75rem;
   background-color: var(
     --portal-col-neutral-00,
@@ -1311,71 +1317,103 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-details__body {
+  overflow: auto;
   background: var(--portal-col-neutral-00, var(--map-col-bkg__deprecate));
   padding: 1rem 1.5rem;
 }
 
+.layer-details__body,
 .layer-controls {
   display: grid;
   grid-template-columns: 100%;
   gap: 1rem;
 }
 
+/* Skip the grid gap when a layer error hides the only control or action. */
+.layer-details__body > :has(> [hidden]:only-child) {
+  display: none;
+}
+
+.layer-controls__filter {
+  margin-bottom: 0.75rem;
+}
+
 .layer-controls__filter,
 .layer-controls__opacity {
-  display: grid;
-  grid-template-columns: 100%;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.25rem 0.75rem;
+}
+
+.layer-controls__filter > div {
+  flex: 1 1 19rem;
+  min-width: 0;
 }
 
 .layer-controls__label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
   /* the important is needed to overwrite more specific styles set on portal title tags */
-  color: var(--portal-col-neutral-8, var(--map-col-text__deprecate)) !important;
+  color: var(--portal-col-neutral-7, var(--map-col-text__deprecate)) !important;
   margin: 0;
   font-weight: 500;
-  font-size: 1rem;
-  line-height: 1;
+  width: 4.75rem;
+  font-size: 0.9375rem;
+  line-height: 2rem;
 }
 
 .layer-controls__description {
   font-size: 1rem;
   line-height: 1.5;
-  max-height: 22rem;
-  overflow: auto;
 }
 
-.layer-controls__attribution {
-  font-size: 0.75rem;
-  line-height: 1.5;
-  color: var(--portal-col-neutral-5);
+.layer-controls__description .expandable-text__toggle,
+.layer-details__actions > .map-view__button {
+  color: var(--portal-col-primary-7, var(--map-col-text__deprecate));
 }
 
 .layer-details__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.375rem;
 }
 
-.layer-details__actions a {
-  border: 1px solid var(--portal-col-primary-2);
+.layer-details__actions > .map-view__button {
+  /* Four actions fill the row. Shorter rows use only part of the spare space. */
+  flex-grow: 0.25;
+  border: 1px solid var(--portal-col-primary-2, transparent);
   border-radius: var(--map-border-radius-small);
-  font-size: 1rem;
-  padding: 0.5rem 1rem;
+  filter: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 0.375rem;
+  text-align: center;
+}
+
+.layer-details .layer-details__actions > .map-view__button:hover {
+  background-color: var(
+    --portal-col-primary-1,
+    var(--map-col-bkg-lightest__deprecate)
+  );
+  color: var(--portal-col-primary-8, var(--map-col-text__deprecate));
 }
 
 .layer-opacity {
+  flex: 1 1 9rem;
   height: 2rem;
   display: grid;
-  align-content: center;
-  width: 50%;
+  grid-template-columns: 1fr 2.5rem;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .layer-opacity__slider {
   min-height: 0.375rem;
   border-radius: var(--map-border-radius-big);
-  background: var(--c-neutral-3);
   position: relative;
   background-color: var(
     --portal-col-neutral-3,
@@ -1387,7 +1425,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
 /* Note that the range is also styled in the main metacatui CSS file, using the range's
 other class: .ui-slider-range */
-.layer-opacity__range {
+.layer-opacity__slider .layer-opacity__range {
   border-radius: var(--map-border-radius-big);
   background-color: var(--portal-col-primary-5, #1f254f);
 }
@@ -1398,14 +1436,7 @@ other class: .ui-slider-range */
   the handle's other class: .ui-slider-handle */
 
 .layer-opacity__handle {
-  /* Set the margin to half the width of the handle so that it doesn't slide outside of
-  the bar */
-  margin-left: -1em;
-  /* The handle contains a div with the current opacity value (class
-  layer-opacity__label). Centre it within the handle. */
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin-left: -0.6em;
   border: none;
   background-color: var(--portal-col-primary-6, #efefef);
 }
@@ -1413,10 +1444,9 @@ other class: .ui-slider-range */
 /* The element that displays the current opacity as a percentage */
 
 .layer-opacity__label {
-  font-size: 0.8em;
-  /* Show the opacity value just below the slider handle */
-  margin-top: 2.5em;
-  color: var(--portal-col-neutral-5, var(--map-col-text__deprecate));
+  font-size: 0.875rem;
+  text-align: right;
+  color: var(--portal-col-neutral-6, var(--map-col-text__deprecate));
 }
 
 /*****************************************************************************************
@@ -2010,49 +2040,57 @@ other class: .ui-slider-range */
  */
 
 .filter-by-attribute-controls__grid-container {
+  --filter-focus-color: var(--portal-col-primary-6, var(--map-col-blue));
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin: 0.75rem 0;
-  align-items: center;
+  gap: 0.5rem 0.75rem;
+  align-items: end;
 }
 
 .filter-by-attribute-controls__grid-container .search-select-label {
   color: inherit;
 }
 
-/* Fomantic sizes menus to the viewport, so the panel can clip the first items. */
-.filter-by-attribute-controls__grid-container
-  .ui.search.selection.dropdown
-  > .menu {
-  max-height: 8rem;
-}
-
 .filter-by-attribute-controls__grid-container .ui.dropdown:focus-within,
-.filter-by-attribute-controls__grid-container button:focus-visible,
-.filter-by-attribute-controls__grid-container .menu .selected.item {
-  outline: 2px solid currentColor;
+.filter-by-attribute-controls__grid-container button:focus-visible {
+  outline: 2px solid var(--filter-focus-color);
   outline-offset: -2px;
 }
 
+.filter-by-attribute-controls__grid-container .ui.dropdown .menu {
+  /* Ignore a resting pointer when the keyboard moves the highlight. */
+  .item:hover:not(.selected) {
+    background-color: transparent;
+  }
+
+  /* Fomantic uses "selected" for the highlight and "active" for checked values. */
+  .selected.item {
+    background-color: var(--portal-col-primary-1, #ecf8fc);
+    box-shadow: inset 3px 0 var(--filter-focus-color);
+    /* Forced colours hide the shadow, so keep an outline for that mode. */
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+}
+
 .filter-by-attribute__attributes-container {
-  display: inline-block; /* or inline-flex */
-  vertical-align: top;
-  width: 150px;
+  flex: 1 1 6rem;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.filter-by-attribute__attributes-container .search {
-  font-size: 12px;
-  width: auto;
+.filter-by-attribute__attributes-container > .search-select-label {
+  line-height: 2rem;
+  margin: 0;
+  font-size: inherit;
 }
 
 .filter-by-attribute__values-container {
-  display: inline-block; /* or inline-flex */
-  vertical-align: top;
-  width: 250px;
+  flex: 2 1 12rem;
+  min-width: 0;
 }
 
+.filter-by-attribute__attributes-container .search,
 .filter-by-attribute__values-container .search {
   font-size: 12px;
   width: auto;

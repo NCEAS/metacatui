@@ -353,21 +353,17 @@ define([
        * current dataset.
        */
       modifyCitationModal() {
-        const view = this;
-        // The CitationModalView is recreated each time it is shown.
+        // DatasetControlsView reuses the dialog. Add the original citation and
+        // both headings once, after the current citation has rendered.
         const citationModalView =
           this.metadataView[METADATA_VIEW.citationModalProp];
         this.listenToOnce(citationModalView, "rendered", () => {
-          citationModalView.canonicalDatasetMods = true;
-          // Add heading for each citation
           const heading = document.createElement("h5");
           heading.textContent = CITATION_TITLE_DATAONE;
           citationModalView.citationContainer.prepend(heading);
 
-          // Add the citation for the canonical dataset
-          citationModalView.insertCitation(view.citationModel, false);
+          citationModalView.insertCitation(this.citationModel, false);
 
-          // Add a heading for the canonical dataset citation
           const headingOriginal = document.createElement("h5");
           headingOriginal.textContent = CITATION_TITLE_CANONICAL;
           citationModalView.citationContainer.prepend(headingOriginal);

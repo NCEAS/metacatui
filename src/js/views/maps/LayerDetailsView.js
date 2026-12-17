@@ -6,8 +6,17 @@ define([
   "showdownXssFilter",
   "common/TrustedContentUtilities",
   "views/maps/LayerControlsView",
+  "views/citations/CitationModalView",
   "text!templates/maps/layer-details.html",
-], (_, Backbone, sanitizeHTML, trustedContent, LayerControlsView, Template) => {
+], (
+  _,
+  Backbone,
+  sanitizeHTML,
+  trustedContent,
+  LayerControlsView,
+  CitationModalView,
+  Template,
+) => {
   const BASE_CLASS = "layer-details";
   const HTTP_PREFIX = /^https?:\/\//i;
   const CLASS_NAMES = {
@@ -19,11 +28,16 @@ define([
     body: `${BASE_CLASS}__body`,
     actions: `${BASE_CLASS}__actions`,
     zoom: `${BASE_CLASS}__zoom`,
+    cite: `${BASE_CLASS}__cite`,
+    // Skip the fade so switching layers can close the dialog immediately.
+    citationModal: "modal hide citation-modal",
     badge: "map-view__badge",
     button: "map-view__button",
-    emphasis: "map-view__button--emphasis",
     closeIcon: "icon-remove",
+    downloadIcon: "icon-download-alt",
+    moreInfoIcon: "icon-info-sign",
     zoomIcon: "icon-fullscreen",
+    citeIcon: "icon-quote-right",
     iconOnLeft: "icon-on-left",
   };
   const LABELS = {
@@ -31,6 +45,8 @@ define([
     download: "Download",
     moreInfo: "More info",
     zoom: "Zoom to extent",
+    cite: "Cite",
+    citeLayer: "Cite this Data Layer",
   };
 
   /**
@@ -52,6 +68,7 @@ define([
       events: {
         [`click button.${CLASS_NAMES.toggle}`]: "close",
         [`click button.${CLASS_NAMES.zoom}`]: "zoomToExtent",
+        [`click button.${CLASS_NAMES.cite}`]: "openCitationModal",
       },
 
       /**
@@ -73,12 +90,29 @@ define([
         const { model } = this;
         if (!this.isOpen || !model) return this;
 
+        const attribution = model.get("attribution");
+        if (attribution) {
+          /**
+           * Citation dialog for the selected layer.
+           * @type {CitationModalView|null}
+           * @since 0.0.0
+           */
+          this.citationModal = new CitationModalView({
+            title: LABELS.citeLayer,
+            content: attribution,
+            className: CLASS_NAMES.citationModal,
+          }).render();
+        }
+        const credit = this.citationModal?.citationContainer;
         this.el.classList.add(this.classes.open);
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
             labels: LABELS,
             notice: model.get("notification"),
+            hasAttribution: Boolean(
+              credit?.textContent.trim() || credit?.querySelector("img[src]"),
+            ),
           }),
         );
         const heading = this.el.querySelector(`.${this.classes.label}`);
@@ -104,20 +138,24 @@ define([
        * @since 0.0.0
        */
       renderActions() {
-        const { model } = this;
-        const zoom = this.el.querySelector(`button.${this.classes.zoom}`);
+        const { model, classes } = this;
+        const zoom = this.el.querySelector(`button.${classes.zoom}`);
         const links = [
-          [LABELS.download, model.get("downloadLink")],
-          [LABELS.moreInfo, model.get("moreInfoLink")],
+          [LABELS.download, model.get("downloadLink"), classes.downloadIcon],
+          [LABELS.moreInfo, model.get("moreInfoLink"), classes.moreInfoIcon],
         ];
-        links.forEach(([label, url]) => {
+        links.forEach(([label, url, iconClass]) => {
           // Browsers can treat "https:/example.org" as a path on this site.
           if (!HTTP_PREFIX.test(url) || !trustedContent.isHttpUrl(url)) return;
           const link = document.createElement("a");
+          link.className = classes.button;
           link.href = url;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
-          link.textContent = label;
+          const icon = document.createElement("i");
+          icon.classList.add(iconClass, classes.iconOnLeft);
+          icon.setAttribute("aria-hidden", "true");
+          link.append(icon, label);
           zoom.before(link);
         });
 
@@ -133,6 +171,19 @@ define([
         };
         updateStatus();
         this.listenTo(model, "change:status", updateStatus);
+      },
+
+      /**
+       * Show the layer credits and return focus to Cite when the dialog closes.
+       * @param {Event} event The Cite button click
+       * @since 0.0.0
+       */
+      openCitationModal(event) {
+        const button = event.currentTarget;
+        this.citationModal.$el.one("hidden", () => {
+          if (button.isConnected) button.focus();
+        });
+        this.citationModal.show();
       },
 
       /**
@@ -172,7 +223,7 @@ define([
       },
 
       /**
-       * Remove the current layer's controls and status listener.
+       * Remove the layer's controls, citation dialog and status listener.
        * @since 0.0.0
        */
       clearPanel() {
@@ -181,6 +232,8 @@ define([
         this.controls?.remove();
         this.controls = null;
         this.$el.empty();
+        this.citationModal?.onClose();
+        this.citationModal = null;
         this.el.classList.remove(this.classes.open);
       },
 

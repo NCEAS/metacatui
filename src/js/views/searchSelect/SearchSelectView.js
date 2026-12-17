@@ -305,7 +305,7 @@ define([
         }
         this.bindListboxEvents();
 
-        // Fomantic has no callback for changes to the keyboard highlight.
+        // Fomantic has no callback for changes to the highlighted option.
         this.menuObserver = new MutationObserver((changes) =>
           this.updateListbox(changes),
         );
@@ -336,6 +336,10 @@ define([
           this.menuEl.querySelector(`.${selected}:not(.${filtered})`) ||
           this.menuEl.querySelector(`.${active}:not(.${filtered})`);
         this.$search.attr("aria-activedescendant", highlighted?.id ?? null);
+        // Fomantic can leave the bottom half of the last option out of view.
+        if (changes.some(({ target }) => target === highlighted)) {
+          highlighted.scrollIntoView({ block: "nearest" });
+        }
       },
 
       /**
@@ -352,6 +356,8 @@ define([
             }
             $search.attr("aria-expanded", "true");
             this.updateListbox();
+            // Let the panel position the menu before Fomantic shows it.
+            this.trigger("open");
           },
           onHide() {
             $search
@@ -362,6 +368,15 @@ define([
             message: (text) =>
               `<span role="status">${Utilities.encodeHTML(text)}</span>`,
           },
+        });
+
+        // Use mousemove because scrolling with the arrow keys can fire
+        // mouseenter even when the pointer stays still.
+        const { selected } = Semantic.CLASS_NAMES.dropdown;
+        $selectUI.on("mousemove", '[role="option"]', ({ currentTarget }) => {
+          if (currentTarget.classList.contains(selected)) return;
+          $selectUI.dropdown("remove selected item");
+          currentTarget.classList.add(selected);
         });
 
         const closeMenu = () => {

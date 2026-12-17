@@ -120,12 +120,13 @@ define([
       });
 
       for (const method of ["onClose", "remove"]) {
-        it(`removes the slider and dropdown on ${method} and ignores later selections`, () => {
+        it(`removes the controls and citation dialog on ${method} and ignores later selections`, () => {
           const map = new MapModel({
             showFeatureInfo: false,
             layers: [
               {
                 label: "Rivers",
+                attribution: "River surveys",
                 filters: [{ property: "year", values: [2020, 2021] }],
               },
               { label: "Lakes" },
@@ -137,8 +138,15 @@ define([
           const panel = view.layerDetails;
           const slider = panel.$(opacitySlider);
           const dropdown = panel.$(".ui.dropdown").data("view");
+          const backdrops = document.querySelectorAll(".modal-backdrop").length;
+          panel.el.querySelector(`button.${panel.classes.cite}`).click();
+          const dialog = panel.citationModal;
 
           view[method]();
+          expect(dialog.el.isConnected).to.be.false;
+          expect(document.querySelectorAll(".modal-backdrop")).to.have.length(
+            backdrops,
+          );
           expect(slider.slider("instance")).to.be.undefined;
           expect(dropdown.$selectUI).to.be.null;
           rivers.set("opacity", 0.4);
