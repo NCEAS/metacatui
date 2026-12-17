@@ -49,15 +49,12 @@ define([
   };
   const TOGGLE_TITLE = "Toggle layer visibility";
   const TOGGLE_LABEL_PREFIX = "Toggle visibility of";
+  const DETAILS_LABEL_PREFIX = "Layer details for";
   const UNAVAILABLE_ID_SUFFIX = "-unavailable";
 
   /**
    * @class LayerItemView
-   * @classdesc One item in a Layer List: shows some basic information about the Map
-   * Asset (Layer), including label and icon. Also has a button that changes the
-   * visibility of the Layer of the map (by updating the 'visibility' attribute in the
-   * MapAsset model). Clicking on the Layer Item opens the Layer Details panel (by
-   * setting the 'selected' attribute to true in the Layer model.)
+   * @classdesc A layer row with buttons to toggle visibility and open layer details.
    * @classcategory Views/Maps
    * @name LayerItemView
    * @augments Backbone.View
@@ -156,9 +153,11 @@ define([
          * @since 0.0.0
          */
         this.eye = this.el.querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`);
-        this.eye.setAttribute(
+        const label = this.labelEl.textContent.trim();
+        this.eye.setAttribute("aria-label", `${TOGGLE_LABEL_PREFIX} ${label}`);
+        this.$(`.${CLASS_NAMES.SETTINGS}`).attr(
           "aria-label",
-          `${TOGGLE_LABEL_PREFIX} ${this.labelEl.textContent.trim()}`,
+          `${DETAILS_LABEL_PREFIX} ${label}`,
         );
 
         // Insert the icon on the left
@@ -274,9 +273,15 @@ define([
         );
       },
 
-      /** Open or close the layer details */
-      toggleSelected() {
-        this.model.set("selected", !this.model.get("selected"));
+      /**
+       * Open or close the layer details.
+       * @param {Event} event The settings button click
+       */
+      toggleSelected(event) {
+        this.model.set("selected", !this.model.get("selected"), {
+          keyboardTrigger:
+            event.originalEvent?.detail === 0 ? event.currentTarget : null,
+        });
       },
 
       /**
@@ -295,12 +300,12 @@ define([
         this.model.setVisibility(!this.model.get("visible"));
       },
 
-      /** Highlight the settings icon while the layer details are open */
+      /** Show whether the layer details are open */
       showSelection() {
-        this.$(`.${CLASS_NAMES.SETTINGS}`).toggleClass(
-          CLASS_NAMES.SELECTED,
-          this.model.get("selected"),
-        );
+        const selected = this.model.get("selected");
+        this.$(`.${CLASS_NAMES.SETTINGS}`)
+          .toggleClass(CLASS_NAMES.SELECTED, selected)
+          .attr("aria-expanded", selected);
       },
 
       /**

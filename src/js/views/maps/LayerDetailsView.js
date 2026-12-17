@@ -228,20 +228,37 @@ define([
         else this.close();
       },
 
-      /** Open the panel and mark its layer as selected */
-      open() {
+      /**
+       * Open the panel and skip the rest of the layer list for keyboard users.
+       * @param {HTMLButtonElement} [keyboardTrigger] The layer's settings button
+       */
+      open(keyboardTrigger = null) {
         if (!this.isOpen) {
           this.isOpen = true;
           this.render();
         }
         this.model?.set("selected", true);
+        /**
+         * Return focus here when the user closes the panel.
+         * @type {HTMLButtonElement|null}
+         * @since 0.0.0
+         */
+        this.keyboardTrigger = keyboardTrigger;
+        if (keyboardTrigger) {
+          this.el.querySelector(`button.${CLASS_NAMES.toggle}`).focus();
+        }
       },
 
-      /** Close the panel and clear its layer's selection */
-      close() {
+      /**
+       * Close the panel and clear its layer's selection.
+       * @param {Event} [event] The Close button click, if the user closed the panel
+       */
+      close(event) {
         this.isOpen = false;
         this.clearPanel();
         this.model?.set("selected", false);
+        if (event) this.keyboardTrigger?.focus();
+        this.keyboardTrigger = null;
       },
 
       /**

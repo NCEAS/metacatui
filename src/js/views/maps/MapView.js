@@ -275,14 +275,18 @@ define([
 
         // The previous layer can fire its deselection event after the switch.
         this.model.getLayerGroups().forEach((layers) => {
-          panel.listenTo(layers, "change:selected", (layerModel, selected) => {
-            if (selected) {
-              panel.updateModel(layerModel);
-              panel.open();
-            } else if (panel.model === layerModel) {
-              panel.updateModel(null);
-            }
-          });
+          panel.listenTo(
+            layers,
+            "change:selected",
+            (layerModel, selected, options) => {
+              if (selected) {
+                panel.updateModel(layerModel);
+                panel.open(options.keyboardTrigger);
+              } else if (panel.model === layerModel) {
+                panel.updateModel(null);
+              }
+            },
+          );
         });
 
         return panel;
