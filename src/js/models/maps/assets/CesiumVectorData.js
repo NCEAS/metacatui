@@ -246,11 +246,9 @@ define([
        */
       setListeners: function () {
         MapAsset.prototype.setListeners.call(this);
-        const appearEvents =
-          "change:visible change:opacity change:color change:outlineColor" +
-          " change:temporarilyHidden";
-        this.stopListening(this, appearEvents);
-        this.listenTo(this, appearEvents, this.updateAppearance);
+        const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:outlineColor change:temporarilyHidden`;
+        this.stopListening(this, appearanceEvents);
+        this.listenTo(this, appearanceEvents, this.updateAppearance);
         const filters = this.get("filters");
         this.stopListening(filters, "update");
         this.listenTo(filters, "update", this.updateFeatureVisibility);
@@ -425,10 +423,7 @@ define([
               this.styleEntities(entities);
               model.resumeEvents();
             } else {
-              // If the asset isn't visible, just hide all entities and update the
-              // visibility property to indicate that layer is hidden
               entityCollection.show = false;
-              if (model.get("opacity") === 0) model.set("visible", false);
             }
           }
 
