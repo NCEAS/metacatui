@@ -137,12 +137,12 @@ define([
         // Fomantic copies the selected option's contents into the closed field.
         const items = select.menuEl.querySelectorAll('[role="option"]');
         items.forEach((item, index) => {
-          const stops = palettes[index].getGradientStops();
-          if (!stops) return;
+          const style = palettes[index].getGradientStyle("to right");
+          if (!style) return;
           const preview = document.createElement("span");
           preview.className = CLASS_NAMES.preview;
           preview.setAttribute("aria-hidden", "true");
-          preview.style.backgroundImage = `linear-gradient(to right, ${stops})`;
+          Object.assign(preview.style, style);
           item.append(preview);
         });
 

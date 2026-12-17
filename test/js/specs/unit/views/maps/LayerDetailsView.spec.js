@@ -127,7 +127,7 @@ define([
             label: "Percent coverage (%)",
             paletteType: "continuous",
             colors: [
-              { value: 0, color: "#ffffff" },
+              { value: 0, color: "#ffffff66" },
               { value: 10, color: "#00ff00" },
             ],
           },
@@ -154,10 +154,14 @@ define([
       expect(select.placeholderEl.textContent).to.equal("Percent coverage (%)");
       const [cover, kind] = select.menuEl.querySelectorAll(preview);
       expect(cover.style.backgroundImage).to.include("rgb(0, 255, 0)");
+      expect(cover.style.maskImage).to.include("to right").and.include("0.4)");
       expect(kind.style.backgroundImage).to.include("rgb(255, 0, 0)");
       expect(
         select.placeholderEl.querySelector(preview).style.backgroundImage,
       ).to.equal(cover.style.backgroundImage);
+      expect(
+        select.placeholderEl.querySelector(preview).style.maskImage,
+      ).to.equal(cover.style.maskImage);
       expect(cover.getAttribute("aria-hidden")).to.equal("true");
       expect(values.menuEl.textContent).to.include("Station");
 
@@ -180,6 +184,7 @@ define([
       expect(selected.style.backgroundImage).to.equal(
         kind.style.backgroundImage,
       );
+      expect(selected.style.maskImage).to.equal("");
       expect(selected.getAttribute("aria-hidden")).to.equal("true");
       expect(view.controls.filter.valuesSelect).to.equal(values);
       expect(values.model.get("selected")).to.deep.equal(["a"]);
