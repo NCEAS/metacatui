@@ -3,8 +3,16 @@ define([
   "models/maps/Map",
   "common/SearchParams",
   "views/maps/VisualizationPanelView",
-], (MapView, MapModel, SearchParams, VisualizationPanelView) => {
+  "views/maps/LayerOpacityView",
+], (
+  MapView,
+  MapModel,
+  SearchParams,
+  VisualizationPanelView,
+  LayerOpacityView,
+) => {
   const { expect } = chai;
+  const opacitySlider = `.${LayerOpacityView.prototype.classes.sliderContainer}`;
 
   describe("MapView Test Suite", () => {
     let renderedMaps;
@@ -61,9 +69,82 @@ define([
 
       function expectOpenFor(panel, layer) {
         expect(panel.el.classList.contains(panel.classes.open)).to.be.true;
-        expect(
-          panel.el.querySelector(`.${panel.classes.label}`).textContent,
-        ).to.equal(layer.get("label"));
+        expect(panel.$(`.${panel.classes.label}`).text().trim()).to.equal(
+          layer.get("label"),
+        );
+      }
+
+      it("keeps the selected layer open on rerender until the toolbar is hidden", () => {
+        const map = new MapModel({
+          showFeatureInfo: false,
+          layers: [{ label: "Rivers" }, { label: "Lakes" }],
+        });
+        const [rivers, lakes] = map.getAllLayers();
+        const view = renderMap({ model: map });
+        rivers.set("selected", true);
+        const oldPanel = view.layerDetails;
+        const slider = oldPanel.$(opacitySlider);
+        const panelSelector = `.${oldPanel.className}`;
+
+        view.render();
+        expect(oldPanel.el.isConnected).to.be.false;
+        expect(slider.slider("instance")).to.be.undefined;
+        expectOpenFor(view.layerDetails, rivers);
+        lakes.set("selected", true);
+        expectOpenFor(view.layerDetails, lakes);
+        expect(view.$(panelSelector)).to.have.length(1);
+
+        map.set("showToolbar", false);
+        view.render();
+        rivers.set("selected", true);
+        expect(view.$(panelSelector)).to.have.length(0);
+        expect(view.layerDetails).not.to.exist;
+      });
+
+      it("keeps the map's container and ignores selections after panel removal", () => {
+        const map = new MapModel({
+          layers: [{ label: "Rivers" }, { label: "Lakes" }],
+        });
+        const view = renderMap({ model: map });
+        const mount = view.subElements.layerDetailsContainer;
+        const [rivers, lakes] = map.getAllLayers();
+        const panel = view.layerDetails;
+        rivers.set("selected", true);
+        expect(panel.el.parentElement).to.equal(mount);
+
+        panel.remove();
+        lakes.set("selected", true);
+        expect(view.el.contains(mount)).to.be.true;
+        expect(mount.childElementCount).to.equal(0);
+        expect(panel.isOpen).to.be.false;
+      });
+
+      for (const method of ["onClose", "remove"]) {
+        it(`removes the slider and dropdown on ${method} and ignores later selections`, () => {
+          const map = new MapModel({
+            showFeatureInfo: false,
+            layers: [
+              {
+                label: "Rivers",
+                filters: [{ property: "year", values: [2020, 2021] }],
+              },
+              { label: "Lakes" },
+            ],
+          });
+          const [rivers, lakes] = map.getAllLayers();
+          const view = renderMap({ model: map });
+          rivers.set("selected", true);
+          const panel = view.layerDetails;
+          const slider = panel.$(opacitySlider);
+          const dropdown = panel.$(".ui.dropdown").data("view");
+
+          view[method]();
+          expect(slider.slider("instance")).to.be.undefined;
+          expect(dropdown.$selectUI).to.be.null;
+          rivers.set("opacity", 0.4);
+          lakes.set("selected", true);
+          expect(panel.$(opacitySlider)).to.have.length(0);
+        });
       }
 
       it("opens, switches, and closes layer details within one category", () => {
