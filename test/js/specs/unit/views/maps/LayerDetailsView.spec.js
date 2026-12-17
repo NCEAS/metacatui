@@ -162,9 +162,10 @@ define([
       expect(view.$(opacitySlider).closest("a")).to.have.length(0);
     });
 
-    it("ignores control classes on description and credit links", () => {
+    it("ignores control classes on heading, description and credit links", () => {
       const zoomTo = sinon.spy();
       const asset = new MapAsset({
+        label: `<a class="${panelClasses.toggle}" href="https://example.org/">Sites</a>`,
         description: `<a class="${panelClasses.zoom}" href="https://example.org/">Map</a>`,
         attribution: `<a class="${controlClasses.settings}" href="https://example.org/">Credit</a>`,
         mapModel: { zoomTo },
@@ -175,10 +176,25 @@ define([
       link.trigger("click");
       expect(zoomTo.called).to.be.false;
 
+      view.el.querySelector(zoomButton).focus();
       asset.setError("Layer unavailable");
+      expect(document.activeElement).to.equal(
+        view.el.querySelector(`button.${panelClasses.toggle}`),
+      );
 
       expect(view.$(`.${controlClasses.base} a:visible`)).to.have.length(2);
       expectControlsVisible(false);
+    });
+
+    it("keeps focus on a description link when a layer error hides the settings", () => {
+      const asset = new MapAsset({
+        description: '<a href="https://example.org/">Survey details</a>',
+      });
+      openPanel(asset);
+      const link = view.el.querySelector(`.${controlClasses.description} a`);
+      link.focus();
+      asset.setError("Layer unavailable");
+      expect(document.activeElement).to.equal(link);
     });
 
     it("sets HTTP(S) links to open in a new tab and keeps quotes in the URL", () => {
