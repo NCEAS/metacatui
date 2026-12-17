@@ -287,6 +287,7 @@ define([
        * @returns {ToolbarView} Returns the rendered view element
        */
       render() {
+        this.onClose();
         // Save a reference to this view
         const view = this;
 
@@ -632,6 +633,17 @@ define([
         const view = this;
         this.sectionElements.forEach((sectionEl) => {
           view.inactivateSection(sectionEl);
+        });
+      },
+
+      /**
+       * Clean up the sections when the map closes or replaces the toolbar.
+       * Collapsing the toolbar keeps the sections available to reopen.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.sectionElements?.forEach(({ sectionView }) => {
+          sectionView?.onClose?.();
         });
       },
     },
