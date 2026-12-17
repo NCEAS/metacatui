@@ -61,6 +61,7 @@ define([
        * is passed an object with relevant view state.
        * */
       render() {
+        this.onClose();
         this.el.innerHTML = _.template(Template)({
           classNames: this.classNames,
         });
@@ -107,6 +108,17 @@ define([
             layerModel.set("selected", false);
           });
         });
+      },
+
+      /**
+       * Remove the layer search, list and any open row tooltips.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.searchInput?.remove();
+        this.searchInput = null;
+        this.layersView?.remove();
+        this.layersView = null;
       },
     },
   );
