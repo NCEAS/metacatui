@@ -270,4 +270,144 @@ define([
       expect(reloaded.toConfig()).to.deep.equal(savedConfig);
     });
   });
+
+  describe("MapAsset visibility", () => {
+    it("leaves a transparent layer hidden without emitting a visibility change", () => {
+      const asset = new MapAsset({ opacity: 0, visible: true });
+      const visibilityChanges = [];
+      asset.on("change:visible", (_asset, visible) => {
+        visibilityChanges.push(visible);
+      });
+
+      asset.set("visible", true);
+      asset.set({ opacity: 0, visible: true });
+
+      expect(asset.get("visible")).to.be.false;
+      expect(visibilityChanges).to.be.empty;
+
+      asset.set({ opacity: 0.5, visible: true });
+      expect(visibilityChanges).to.deep.equal([true]);
+    });
+
+    it("sets visibility before notifying listeners that opacity reached zero", () => {
+      const asset = new MapAsset({ visible: true });
+      const observedVisibility = [];
+      asset.on("change:opacity", (model) => {
+        observedVisibility.push(model.get("visible"));
+      });
+
+      asset.set("opacity", 0);
+
+      expect(asset.get("visible")).to.be.false;
+      expect(observedVisibility).to.deep.equal([false]);
+    });
+
+    it("raises a layer shown from 0% to 50% and keeps a positive opacity", () => {
+      const transparent = new MapAsset({ opacity: 0 });
+      const faint = new MapAsset({ visible: false, opacity: 0.01 });
+
+      transparent.setVisibility(true);
+      faint.setVisibility(true);
+
+      expect(transparent.attributes).to.include({ visible: true, opacity: 0.5 });
+      expect(faint.attributes).to.include({ visible: true, opacity: 0.01 });
+    });
+
+    it("applies a given opacity whether the layer is shown or hidden", () => {
+      const shown = new MapAsset({ visible: false, opacity: 0.1 });
+      const hidden = new MapAsset({ visible: true, opacity: 0.3 });
+
+      shown.setVisibility(true, 0.6);
+      hidden.setVisibility(false, 0.8);
+
+      expect(shown.attributes).to.include({ visible: true, opacity: 0.6 });
+      expect(hidden.attributes).to.include({ visible: false, opacity: 0.8 });
+    });
+
+    it("keeps a failed layer hidden and applies the visibility when it recovers", () => {
+      const wasHidden = new MapAsset({ visible: false, opacity: 0 });
+      const wasShown = new MapAsset({ visible: true, opacity: 0.8 });
+      wasHidden.setError("Layer unavailable");
+      wasShown.setError("Layer unavailable");
+
+      wasHidden.setVisibility(true);
+      wasShown.setVisibility(false);
+      expect(wasHidden.get("visible")).to.be.false;
+
+      wasHidden.setReady();
+      wasShown.setReady();
+
+      expect(wasHidden.attributes).to.include({ visible: true, opacity: 0.5 });
+      expect(wasShown.attributes).to.include({ visible: false, opacity: 0.8 });
+    });
+
+    it("signals an opacity or visibility change once, after nested updates", () => {
+      const asset = new MapAsset({ visible: false, opacity: 0.4 });
+      const signaledOpacity = [];
+      asset.on(MapAsset.OPACITY_OR_VISIBILITY_CHANGED, () => {
+        signaledOpacity.push(asset.get("opacity"));
+      });
+
+      asset.set({ opacity: 0.5, visible: true });
+      asset.once("change:visible", () => asset.set("opacity", 0.7));
+      asset.set("visible", false);
+
+      expect(signaledOpacity).to.deep.equal([0.5, 0.7]);
+    });
+  });
+
+  describe("Rendering map assets", () => {
+    it("renders imagery once when an opacity change shows the layer", () => {
+      const cesiumModel = { alpha: 0.4, show: false };
+      const asset = new CesiumImagery({
+        visible: false,
+        opacity: 0.4,
+        cesiumModel,
+      });
+      const appearanceChanged = sinon.spy();
+      asset.on("appearanceChanged", appearanceChanged);
+
+      asset.set({ opacity: 0.7, visible: true });
+
+      expect(cesiumModel).to.include({ alpha: 0.7, show: true });
+      expect(appearanceChanged.callCount).to.equal(1);
+    });
+
+    it("styles vector entities once when an opacity change shows the layer", () => {
+      const cesiumModel = new Cesium.CustomDataSource();
+      cesiumModel.entities.add({ id: "site" });
+      cesiumModel.entities.show = false;
+      const asset = new CesiumVectorData({
+        type: "CustomDataSource",
+        visible: false,
+        opacity: 0.4,
+        cesiumModel,
+      });
+      sinon.stub(asset, "runVisualizers");
+      const styleEntities = sinon.spy(asset, "styleEntities");
+
+      asset.set({ opacity: 0.41, visible: true });
+
+      expect(cesiumModel.entities.show).to.be.true;
+      expect(styleEntities.callCount).to.equal(1);
+
+      asset.set("opacity", 0.42);
+      expect(styleEntities.callCount).to.equal(2);
+    });
+
+    it("styles a tileset once when a change to full opacity shows it", () => {
+      const asset = new Cesium3DTileset({
+        visible: false,
+        opacity: 0.4,
+        cesiumModel: {},
+      });
+      const appearanceChanged = sinon.spy();
+      asset.on("appearanceChanged", appearanceChanged);
+
+      asset.set({ opacity: 1, visible: true });
+
+      expect(asset.get("opacity")).to.equal(0.996);
+      expect(appearanceChanged.callCount).to.equal(1);
+    });
+  });
 });

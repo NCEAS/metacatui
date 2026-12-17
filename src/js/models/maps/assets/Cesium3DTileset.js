@@ -210,16 +210,9 @@ define([
           // call the super method
           this.constructor.__super__.setListeners.call(this);
 
-          // When opacity, color, or visibility changes (will also update the filters)
-          this.stopListening(
-            this,
-            "change:opacity change:color change:visible change:filters",
-          );
-          this.listenTo(
-            this,
-            "change:opacity change:color change:visible change:filters",
-            this.updateAppearance,
-          );
+          const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:filters`;
+          this.stopListening(this, appearanceEvents);
+          this.listenTo(this, appearanceEvents, this.updateAppearance);
 
           this.listenTo(this, "change:filters", this.updateFeatureVisibility);
         } catch (error) {
@@ -250,18 +243,15 @@ define([
             cesiumModel.style = new Cesium.Cesium3DTileStyle({
               show: false,
             });
-            // Indicate that the layer is hidden if the opacity is zero by updating the
-            // visibility property
-            if (model.get("opacity") === 0) {
-              model.set("visible", false);
-            }
 
             // Let the map and/or other parent views know that a change has been made
             // that requires the map to be re-rendered
             model.trigger("appearanceChanged");
           } else {
             if (model.get("opacity") > MAX_OPACITY) {
+              // The opacity change schedules styling with the capped value.
               model.set("opacity", MAX_OPACITY);
+              return;
             }
             // Set a new 3D style with a  function that Cesium will use to shade each
             // feature.

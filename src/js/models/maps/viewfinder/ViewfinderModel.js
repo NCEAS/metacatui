@@ -245,9 +245,7 @@ define([
             : this.mapModel.get("allLayers")?.models || [];
 
         layers.forEach((layer) => {
-          const isVisible = enabledLayerIds.includes(layer.get("layerId"));
-          // Show or hide the layer according to the preset.
-          layer.set("visible", isVisible);
+          layer.setVisibility(enabledLayerIds.includes(layer.get("layerId")));
         });
 
         if (geoPoint) {
