@@ -230,6 +230,7 @@ define([
 
         const categorical = this.get("paletteType") === CATEGORICAL;
         let positions;
+        let hasDuplicateMax = false;
         if (categorical) {
           const width = 100 / colors.length;
           positions = colors.map(
@@ -238,7 +239,14 @@ define([
         } else {
           const values = this.getContinuousValues();
           const min = values[0];
-          const range = values.at(-1) - min;
+          const max = values.at(-1);
+          const range = max - min;
+          // When [0, 1, "max"] resolves to [0, 1, 1], two stops at 100%
+          // would hide the final colour that getContinuousColor() uses.
+          hasDuplicateMax =
+            values.length > 2 &&
+            colors.last().get("value") === "max" &&
+            values.at(-2) === max;
           positions = values.map((value, index) => {
             if (!range || index === 0 || index === values.length - 1) return "";
             return ` ${((value - min) / range) * 100}%`;
@@ -249,6 +257,7 @@ define([
           const stops = colors.map(
             (color, index) => `${color.getCss(opacity)}${positions[index]}`,
           );
+          if (hasDuplicateMax) stops.splice(-2, 1);
           return `linear-gradient(${direction}, ${stops.join(", ")})`;
         };
 
