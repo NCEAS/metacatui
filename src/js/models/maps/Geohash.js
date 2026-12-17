@@ -287,11 +287,9 @@ define([
       },
 
       /**
-       * Get the geohash as a CZML Feature.
-       * @param {string} label The key for the property to display as a label.
-       * @returns {Object} A CZML Feature representing the geohash, including
-       * a polygon of the geohash area and a label with the value of the
-       * property specified by the label parameter.
+       * Build a CZML polygon and an optional label for this geohash.
+       * @param {string} [label] The property to show on the polygon
+       * @returns {object[]|null} An array with one CZML packet, or null if empty
        */
       toCZML: function (label) {
         const geoData = this.getGeoData("both");
@@ -316,9 +314,10 @@ define([
           },
           properties: properties,
         };
-        if (label && (properties[label] || properties[label] === 0)) {
-          (feature["label"] = {
-            text: properties[label]?.toString(),
+        // Keep the label so a cell with no count can still show its geohash.
+        if (label) {
+          feature.label = {
+            text: properties[label]?.toString() ?? "",
             show: true,
             fillColor: {
               rgba: [255, 255, 255, 255],
@@ -333,8 +332,8 @@ define([
             verticalOrigin: "CENTER",
             heightReference: "CLAMP_TO_GROUND",
             disableDepthTestDistance: 10000000,
-          }),
-            (feature["position"] = { cartesian: ecefPosition });
+          };
+          feature.position = { cartesian: ecefPosition };
         }
         return [feature];
       },

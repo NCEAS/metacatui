@@ -120,6 +120,40 @@ define([
       expect(select.placeholderEl.querySelector(preview)).to.be.null;
     });
 
+    it("updates both Color by previews when the palette range changes", () => {
+      const asset = new MapAsset({
+        colorPalettes: [
+          {
+            property: "count",
+            paletteType: "continuous",
+            colors: [
+              { value: 0, color: "#ffffff00" },
+              { value: 1, color: "#00ff00" },
+              { value: "max", color: "#0000ff" },
+            ],
+          },
+          { property: "hashString", colors: [{ color: "#ffffff" }] },
+        ],
+      });
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      const [counts, hashes] = asset.get("colorPalettes");
+      const option = select.menuEl.querySelector(preview);
+      const selectedMask = () =>
+        select.placeholderEl.querySelector(preview).style.maskImage;
+
+      counts.set("maxVal", 50);
+      expect(option.style.backgroundImage).to.include(" 2%");
+      expect(selectedMask()).to.include(" 2%");
+
+      asset.set("colorPalette", hashes);
+      counts.set("maxVal", 500);
+      expect(option.style.backgroundImage).to.include(" 0.2%");
+      expect(selectedMask()).to.equal("");
+      asset.resetVisibility();
+      expect(selectedMask()).to.include(" 0.2%");
+    });
+
     it("keeps focus and filter selections when the viewer searches Color by", async () => {
       const asset = new MapAsset({
         colorPalettes: [

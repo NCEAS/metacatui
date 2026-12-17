@@ -629,6 +629,7 @@ define([
           polyline: this.stylePolyline,
           billboard: this.styleBillboard,
           point: this.stylePoint,
+          label: this.styleLabel,
         };
 
         const fields = _.union(this.getFilterFields(), this.getColorFields());
@@ -649,7 +650,7 @@ define([
           entity.show = true;
           for (const [type, styleFunction] of Object.entries(entityStyleMap)) {
             if (entity[type]) {
-              styleFunction.call(this, entity, styles);
+              styleFunction.call(this, entity, styles, properties);
             }
           }
         }, this);
@@ -716,14 +717,13 @@ define([
       },
 
       /**
-       * Update the styles for a label entity
-       * @param {Cesium.Entity} entity - The entity to update
-       * @param {Object} styles - Styles to apply, as returned by getStyles
+       * Keep the source label unless a layer overrides this method.
+       * @param {Cesium.Entity} _entity The feature to label
+       * @param {object} _styles The styles returned by getStyles
+       * @param {object} _properties The field values used for styling
        * @since 2.25.0
        */
-      styleLabel: function (entity, styles) {
-        // TODO...
-      },
+      styleLabel(_entity, _styles, _properties) {},
 
       /**
        * Covert a Color model to a Cesium Color

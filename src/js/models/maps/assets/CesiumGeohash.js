@@ -21,6 +21,10 @@ define([
   Geohash,
   Geohashes,
 ) {
+  const CONTINUOUS = "continuous";
+  const MIN_STOP = "min";
+  const MAX_STOP = "max";
+
   /**
    * @classdesc A Geohash Model represents a geohash layer in a map.
    * @classcategory Models/Maps/Assets
@@ -31,7 +35,7 @@ define([
    * @constructor
    */
   return CesiumVectorData.extend(
-    /** @lends Geohash.prototype */ {
+    /** @lends CesiumGeohash.prototype */ {
       /**
        * The name of this type of model. This will be updated to
        * 'CesiumVectorData' upon initialization.
@@ -67,7 +71,7 @@ define([
           geohashes: new Geohashes(),
           opacity: 0.8,
           colorPalette: new AssetColorPalette({
-            paletteType: "continuous",
+            paletteType: CONTINUOUS,
             property: "count",
             colors: [
               {
@@ -79,7 +83,7 @@ define([
                 color: "#1BFAC44C",
               },
               {
-                value: "max",
+                value: MAX_STOP,
                 color: "#1BFA8FFF",
               },
             ],
@@ -124,23 +128,40 @@ define([
       },
 
       /**
-       * For the property of interest (e.g. count) Get the min and max values
-       * from the geohashes collection and update the color palette.
+       * Recalculate dynamic colour stops when the search results change,
+       * even for palettes the viewer hasn't selected.
        * @since 2.25.0
-       *
        */
-      updateColorRangeValues: function () {
-        const colorPalette = this.get("colorPalette");
+      updateColorRangeValues() {
+        const palettes = this.get("colorPalettes") ?? [
+          this.get("colorPalette"),
+        ];
         const geohashes = this.get("geohashes");
-        if (!geohashes || !colorPalette) {
-          return;
-        }
-        const vals = geohashes.getAttr(this.getPropertyOfInterest());
-        if (!vals || vals.length === 0) {
-          return;
-        }
-        colorPalette.set("minVal", Math.min(...vals));
-        colorPalette.set("maxVal", Math.max(...vals));
+        palettes.forEach((palette) => {
+          if (palette?.get("paletteType") !== CONTINUOUS) return;
+          const stops = palette.get("colors").pluck("value");
+          if (stops[0] !== MIN_STOP && stops.at(-1) !== MAX_STOP) return;
+
+          const values = geohashes
+            .getAttr(palette.get("property"))
+            .filter(Number.isFinite);
+          palette.set({
+            minVal: values.length ? Math.min(...values) : null,
+            maxVal: values.length ? Math.max(...values) : null,
+          });
+        });
+      },
+
+      /**
+       * Show the geohash's value for the selected Color by property.
+       * @param {Cesium.Entity} entity The geohash to label
+       * @param {object} _styles The feature styles, unused for label text
+       * @param {object} properties The geohash values used for styling
+       * @since 0.0.0
+       */
+      styleLabel(entity, _styles, properties) {
+        const value = properties[this.getPropertyOfInterest()];
+        entity.label.text.setValue(value?.toString() ?? "");
       },
 
       /**
