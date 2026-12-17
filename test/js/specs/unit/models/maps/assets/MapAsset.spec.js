@@ -939,6 +939,33 @@ define([
       expect(cesiumModel.style.show.evaluate()).to.be.false;
     });
 
+    it("combines palette and layer opacity except for selected features", () => {
+      const cesiumModel = { statistics: {} };
+      const content = { tileset: cesiumModel };
+      content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 2, {
+        year: [2019, 2020],
+      });
+      const feature = new Cesium.Cesium3DTileFeature(content, 0);
+      const transparent = new Cesium.Cesium3DTileFeature(content, 1);
+      const asset = new Cesium3DTileset({
+        cesiumModel,
+        opacity: 0.5,
+        colorPalette: {
+          property: "year",
+          colors: [
+            { value: 2019, color: "#17c0d366" },
+            { value: 2020, color: "#ff000000" },
+          ],
+        },
+      });
+      const evaluate = asset.getColorFunction();
+      expect(evaluate(feature).alpha).to.equal(0.2);
+      expect(evaluate(transparent).alpha).to.equal(0);
+
+      sinon.stub(asset, "featureIsSelected").withArgs(feature).returns(true);
+      expect(evaluate(feature).alpha).to.equal(0.996);
+    });
+
     it("reads only the tile properties that styling needs", () => {
       const cesiumModel = { statistics: {} };
       const content = { tileset: cesiumModel };
