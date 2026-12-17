@@ -125,6 +125,7 @@ define([
        * @return {LayerListView} Returns the rendered view element
        */
       render: function () {
+        this.layerItemViews?.forEach((view) => view.remove());
         this.$el.html(this.template({}));
 
         // Ensure the view's main element has the given class name
@@ -151,6 +152,16 @@ define([
         }, []);
 
         return this;
+      },
+
+      /**
+       * Remove the layer list, its row listeners and any open tooltips.
+       * @returns {LayerListView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.layerItemViews?.forEach((view) => view.remove());
+        return Backbone.View.prototype.remove.call(this);
       },
 
       /**

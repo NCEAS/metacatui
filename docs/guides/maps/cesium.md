@@ -105,6 +105,39 @@ Saving the map or portal keeps the original palettes and their order. It doesn't
 
 `colorPalettes` takes precedence over `colorPalette`. If the list is empty or property names are missing or repeated, MetacatUI logs a warning and uses `colorPalette` or the layer's usual styling.
 
+### Layer zoom ranges
+
+Set the camera heights in metres on each [layer]({{site.url}}/docs/MapConfig#MapAssetConfig) in `layers` or `layerCategories[].layers`.
+
+- `minCameraHeight` is inclusive. The layer is available at or above this height.
+- `maxCameraHeight` is exclusive. The layer is available below this height.
+
+Omit either limit to leave that end open. Omit both to allow all heights. For example, set `"maxCameraHeight": 20000` on a detailed layer and `"minCameraHeight": 20000` on an overview. At exactly 20,000 m, only the overview is available.
+
+Use numbers for the heights. If you set both limits, the minimum must be less than the maximum. A layer with an invalid range stays in the Layers list with a warning and a crossed-out eye. Viewers can open its details, but the map skips loading the data.
+
+Outside its range, a layer disappears from the map and legend. The map keeps the viewer's visibility, opacity and filter settings. Only layers the viewer left on reappear when the camera returns to range.
+
+**Zoom to layer** turns on the layer and tries to fit its full extent. If that would put the camera too high, the map centres on the extent and shows as much as the range allows. If the camera would be too low, the map zooms out until the layer is in range.
+
+Set `cesiumOptions.rectangle` to `[west, south, east, north]` in degrees to give Zoom a destination before the data loads. With this config, a viewer above 20,000 m can zoom to the trees without downloading the GeoJSON file first.
+
+```json
+{
+  "type": "GeoJsonDataSource",
+  "label": "Trees",
+  "maxCameraHeight": 20000,
+  "cesiumOptions": {
+    "data": "trees.geojson",
+    "rectangle": [-123.13, 49.27, -123.1, 49.29]
+  }
+}
+```
+
+For vectors and 3D Tiles, the rectangle guides navigation without clipping the data. For imagery, it also limits the provider's geographic extent.
+
+Without a rectangle, Zoom can use the imagery provider's bounds or the 3D Tiles manifest. For GeoJSON and CZML layers outside their range, Zoom stays disabled until the layer has loaded points, lines or polygons. For CZML, Zoom uses only geometry available at the time the map opened.
+
 ### Detailed example
 
 Below is an example of a detailed map configuration (descriptions have been shortened):

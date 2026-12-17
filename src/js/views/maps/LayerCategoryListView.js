@@ -91,6 +91,19 @@ define([
       },
 
       /**
+       * Remove each category's layer list before removing its panel.
+       * @returns {LayerCategoryListView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.panels.forEach((panel) => {
+          panel.contentViewInstance.remove();
+          panel.remove();
+        });
+        return Backbone.View.prototype.remove.call(this);
+      },
+
+      /**
        * Searches and only dispays categories and layers that match the text.
        * @param {string} [text] - The search text from user input.
        * @returns {boolean} - True if a layer item matches the text

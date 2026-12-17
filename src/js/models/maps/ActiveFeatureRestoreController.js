@@ -1,10 +1,9 @@
 "use strict";
 
-define([
-  "backbone",
-  "common/SearchParams",
-  "models/maps/LayerLoadingCoordinator",
-], (Backbone, SearchParams, LayerLoadingCoordinator) => {
+define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
+  const READY_STATUS = "ready";
+  const ERROR_STATUS = "error";
+
   /**
    * @param {unknown} value Candidate id.
    * @returns {string|null} Trimmed id string or null.
@@ -347,46 +346,54 @@ define([
         activeFeatures: remainingFeatures,
       });
       SearchParams.updateActiveFeatures(remainingFeatures);
-      this.clearSession();
+      const session = this.getSession();
+      if (session) session.requestedFeatures = remainingFeatures;
       this.mapModel.applyFeatureRestoreState();
       return true;
     },
 
     /**
-     * Start a new feature restore session, canceling any previous one.
-     * @param {Array.<{featureId: string, layerId: (string|null)}>} activeFeatures
-     * The features being restored.
-     * @param {string[]} [searchableLayerIds] Current searchable visible layers.
-     * @returns {object} The active restore session.
+     * Reuse the current session if the requested features and searchable
+     * layers haven't changed. Otherwise, cancel it and start a new one.
+     * Viewfinder adds a feature to the URL only after selecting it.
+     * @param {Array<{featureId: string, layerId: ?string}>} [activeFeatures]
+     * Features to keep in the URL while they load
+     * @param {string[]} [searchableLayerIds] IDs of searchable layers in range
+     * @returns {object} Current restore session
      * @since 2.40.0
      */
-    beginSession(activeFeatures, searchableLayerIds = []) {
-      const normalizedFeatures = normalizeFeatureState(activeFeatures);
+    beginSession(activeFeatures = [], searchableLayerIds = []) {
       const sessionKey = serializeRestoreScopeKey(
-        normalizedFeatures.map((feature) => getFeatureStateKey(feature)),
+        activeFeatures.map(getFeatureStateKey),
         searchableLayerIds,
       );
-      if (this.getSession()?.key === sessionKey) {
-        return this.getSession();
-      }
+      const previous = this.getSession();
+      if (previous?.key === sessionKey) return previous;
 
       this.clearSession();
+      const { mapModel } = this;
+      const interactions = mapModel.get("interactions");
+      const listener = new Backbone.Model();
       const session = this.setSession({
-        cancelers: [],
+        cancelers: [() => listener.stopListening()],
         key: sessionKey,
-        requestedFeatures: normalizedFeatures.slice(),
+        deadline: previous?.deadline,
+        requestedFeatures: activeFeatures,
+        listener,
       });
-
-      // Ensure restores have a bounded lifetime so unresolved waits do not
-      // persist forever when no matching feature ever arrives.
-      const timeoutMs = this.mapModel.get("featureRestoreTimeoutMs") || 15000;
-      const timeoutId = setTimeout(() => {
+      const cancel = () => {
         if (!this.isActiveSession(session)) return;
         this.clearSession();
-        LayerLoadingCoordinator.updateLayerLoadingState(this.mapModel);
-      }, timeoutMs);
-      this.addWaiter(() => clearTimeout(timeoutId), session);
-
+        // Otherwise a later layer update can retry the cancelled URL entries.
+        if (activeFeatures.length) mapModel.syncSelectedFeaturesToUrl();
+      };
+      session.cancel = cancel;
+      listener.listenTo(interactions, "change:zoomTarget", (_model, target) => {
+        // The widget clears the target when it starts our own flight.
+        if (target && target.cancel !== cancel) cancel();
+      });
+      // Listen for viewer input because our own flight also moves the camera.
+      listener.listenTo(interactions, "viewerInput", cancel);
       return session;
     },
 
@@ -422,28 +429,34 @@ define([
      * Features still to restore
      * @param {MapAsset[]} layers Visible layers that support feature lookup
      * @returns {object} Visible feature attributes, hidden request keys and
-     * requests that haven't loaded yet
+     * missing requests grouped by the layer that can supply them
      * @since 2.40.0
      */
     findFeatureAttributes(requests, layers) {
       const found = [];
       const hiddenKeys = new Set();
-      const missing = [];
+      const missing = new Map();
       requests.forEach((request) => {
-        const attrs = layers.reduce((match, layer) => {
+        const candidates = request.layerId
+          ? layers.filter(
+              (layer) => normalizeId(layer.get("layerId")) === request.layerId,
+            )
+          : layers;
+        if (!candidates.length) {
+          hiddenKeys.add(getFeatureStateKey(request));
+          return;
+        }
+        const attrs = candidates.reduce((match, layer) => {
           if (match) return match;
-          if (
-            request.layerId &&
-            normalizeId(layer.get("layerId")) !== request.layerId
-          ) {
-            return null;
-          }
           const feature = layer.getFeatureById(request.featureId);
           return feature ? layer.getFeatureAttributes?.(feature) : null;
         }, null);
 
         if (!attrs) {
-          missing.push(request);
+          candidates.forEach((layer) => {
+            if (!missing.has(layer)) missing.set(layer, []);
+            missing.get(layer).push(request);
+          });
         } else if (
           attrs.mapAsset?.featureIsVisible?.(attrs.properties) === false
         ) {
@@ -467,14 +480,48 @@ define([
     },
 
     /**
-     * Open the feature info panel for any feature ids stored in restoreState.
-     * Called after other state is restored so the feature panel appears last.
-     * Searches all map layers for a matching feature and selects it directly
-     * without simulating a user click. If entities are not yet loaded,
-     * waits for each layer's status to become 'ready' before retrying.
+     * Wait for the shared flight to finish before checking layer ranges.
+     * Links without coordinates use the first camera height.
+     * @param {object|null} destination Camera position from the shared URL
+     * @since 0.0.0
+     */
+    restoreAtDestination(destination) {
+      this.clearSession();
+      const { mapModel } = this;
+      const interactions = mapModel.get("interactions");
+      const needsHeight =
+        mapModel.heightLimitedLayers.length &&
+        !interactions.has("cameraPosition");
+      if (!destination && !needsHeight) {
+        this.applyRestoreState();
+        return;
+      }
+
+      const session = this.beginSession(this.getRestoreFeatures());
+      session.waitingForArrival = true;
+      const complete = () => {
+        if (!this.isActiveSession(session)) return;
+        this.clearSession();
+        this.applyRestoreState();
+      };
+      if (destination) {
+        mapModel.zoomTo({ ...destination, complete, cancel: session.cancel });
+      } else {
+        session.listener.listenToOnce(
+          interactions,
+          "change:cameraPosition",
+          complete,
+        );
+      }
+    },
+
+    /**
+     * Restore shared features from layers in range at the destination.
+     * Retry missing features as the layer or its tiles load.
      * @since 2.40.0
      */
     applyRestoreState() {
+      if (this.getSession()?.waitingForArrival) return;
       const { mapModel } = this;
       if (!mapModel.shouldSyncUrlState()) {
         this.clearSession();
@@ -482,27 +529,36 @@ define([
       }
 
       const activeFeatures = this.getRestoreFeatures();
-      if (!activeFeatures.length) {
-        this.clearSession();
-        return;
-      }
-
       const selectedFeatures = mapModel.getSelectedFeatures();
       const selected = getFeatureStateFromSelections(selectedFeatures?.models);
       const pending = activeFeatures.filter(
         (request) => !isFeatureResolved(request, selected),
       );
-      const allSearchableLayers = mapModel
+      if (!pending.length) {
+        this.clearSession();
+        return;
+      }
+
+      const enabledLayers = mapModel
         .getAllLayers()
         .filter(
           (layer) =>
             layer.get("visible") !== false &&
             typeof layer.getFeatureById === "function" &&
-            layer.get("status") !== "error",
+            layer.get("status") !== ERROR_STATUS,
         );
+      if (!enabledLayers.length) {
+        this.clearSession();
+        // Older links without layer IDs can use any layer the viewer shows.
+        this.removeRestoreEntries((entry) => !!entry.layerId);
+        return;
+      }
+      const searchableLayers = enabledLayers.filter(
+        (layer) => !layer.get("zoomRangeStatus"),
+      );
       const { found, hiddenKeys, missing } = this.findFeatureAttributes(
         pending,
-        allSearchableLayers,
+        searchableLayers,
       );
       if (hiddenKeys.size) {
         // Removing requests restarts the restore for the remaining features.
@@ -511,22 +567,22 @@ define([
         );
         return;
       }
-      const searchableLayerIds = allSearchableLayers
-        .map(
-          (layer) =>
-            normalizeId(layer.get("layerId")) || normalizeId(layer.cid),
-        )
-        .filter((layerId) => typeof layerId === "string" && layerId.length);
-      const canResolveAsynchronously = allSearchableLayers.some(
+      const layers = [...missing.keys()];
+      const canWait = layers.some(
         (layer) =>
-          layer.get("status") !== "ready" ||
+          layer.get("status") !== READY_STATUS ||
           typeof layer.waitForFeatureById === "function",
       );
       const existingSession = this.getSession();
-      const restoreSession =
-        missing.length && canResolveAsynchronously
-          ? this.beginSession(activeFeatures, searchableLayerIds)
-          : null;
+      let session;
+      if (canWait) {
+        const layerIds = layers.map(
+          (layer) => normalizeId(layer.get("layerId")) || layer.cid,
+        );
+        session = this.beginSession(activeFeatures, layerIds);
+      } else {
+        this.clearSession();
+      }
 
       if (found.length) {
         mapModel.selectFeatures(
@@ -534,81 +590,102 @@ define([
         );
       }
 
-      if (!missing.length || !allSearchableLayers.length) {
-        this.clearSession();
-        return;
+      if (!session) {
+        if (missing.size) mapModel.syncSelectedFeaturesToUrl();
+      } else if (session !== existingSession) {
+        this.waitForFeatures(missing, () => this.applyRestoreState());
       }
+    },
 
-      if (!restoreSession) {
-        this.clearSession();
-        mapModel.syncSelectedFeaturesToUrl();
-        return;
-      }
-
-      if (restoreSession === existingSession) return;
+    /**
+     * Prepare to select a Viewfinder card's feature. Call complete on
+     * arrival if the layer has zoom limits, or immediately otherwise.
+     * @param {MapAsset} layer Layer containing the feature
+     * @param {string} featureId Feature to select
+     * @returns {{complete: Function, cancel: Function}} Callbacks for this flight
+     * @since 0.0.0
+     */
+    prepareCardSelection(layer, featureId) {
+      const { mapModel } = this;
+      const session = this.beginSession();
+      const requests = [{ featureId }];
+      const layers = [layer];
+      const { cancel, listener } = session;
+      listener.listenTo(mapModel.getSelectedFeatures(), "update", cancel);
+      listener.listenTo(mapModel, "change:activeVisualizationUrl", cancel);
+      listener.listenTo(layer, "change:visible remove", cancel);
 
       const selectIfFound = () => {
-        if (this.isActiveSession(restoreSession)) this.applyRestoreState();
+        const { found, missing } = this.findFeatureAttributes(requests, layers);
+        if (missing.size && layer.waitForFeatureById) return;
+        cancel();
+        if (found.length) mapModel.selectFeatures(found);
       };
 
-      const registerTileWaiters = (layer) => {
-        if (!this.isActiveSession(restoreSession)) return;
-        if (layer.get("status") === "error") return;
-        if (typeof layer.waitForFeatureById !== "function") return;
+      const complete = () => {
+        if (!this.isActiveSession(session)) return;
+        if (!layer.isEnabledAtCurrentHeight()) {
+          cancel();
+          return;
+        }
+        listener.listenTo(layer, "change:zoomRangeStatus", cancel);
+        if (layer.get("status") === READY_STATUS) selectIfFound();
+        if (this.isActiveSession(session)) {
+          this.waitForFeatures(new Map([[layer, requests]]), selectIfFound);
+        }
+      };
+      return { complete, cancel };
+    },
 
-        const layerId = normalizeId(layer.get("layerId"));
-        const selectedFeatureStates = getFeatureStateFromSelections(
+    /**
+     * Retry a shared link or Viewfinder lookup when the layer loads.
+     * A tileset can be ready before the requested feature's tile loads.
+     * @param {Map<MapAsset, object[]>} missing Requests to retry for each layer
+     * @param {Function} retry Look for the requested features again
+     * @since 0.0.0
+     */
+    waitForFeatures(missing, retry) {
+      const session = this.getSession();
+      if (!session) return;
+      const { mapModel } = this;
+      // Retries only get the time left after the first lookup.
+      const now = Date.now();
+      if (session.deadline == null) {
+        session.deadline = now + mapModel.get("featureRestoreTimeoutMs");
+      }
+      const timeoutId = setTimeout(session.cancel, session.deadline - now);
+      this.addWaiter(() => clearTimeout(timeoutId), session);
+
+      const retryIfActive = () => {
+        if (this.isActiveSession(session)) retry();
+      };
+      const watchTiles = (layer, requests) => {
+        if (!this.isActiveSession(session) || !layer.waitForFeatureById) return;
+        const selected = getFeatureStateFromSelections(
           mapModel.getSelectedFeatures()?.models || [],
         );
-        const missingFeatures = activeFeatures.filter((featureState) => {
-          if (featureState.layerId && featureState.layerId !== layerId) {
-            return false;
-          }
-          return !isFeatureResolved(featureState, selectedFeatureStates);
-        });
-
-        missingFeatures.forEach((featureState) => {
-          const cancel = layer.waitForFeatureById(
-            featureState.featureId,
-            selectIfFound,
+        requests.forEach((request) => {
+          if (isFeatureResolved(request, selected)) return;
+          this.addWaiter(
+            layer.waitForFeatureById(request.featureId, retryIfActive),
+            session,
           );
-          this.addWaiter(cancel, restoreSession);
         });
       };
 
-      allSearchableLayers.forEach((layer) => {
-        const layerId = normalizeId(layer.get("layerId"));
-        const isRelevantLayer = missing.some(
-          (featureState) =>
-            !featureState.layerId || featureState.layerId === layerId,
-        );
-        if (!isRelevantLayer) return;
-
-        if (layer.get("status") !== "ready") {
-          if (!isObservableLayer(layer)) {
-            registerTileWaiters(layer);
-            return;
-          }
-
-          const statusListener = () => {
-            if (!this.isActiveSession(restoreSession)) {
-              mapModel.stopListening(layer, "change:status", statusListener);
-              return;
-            }
-            if (layer.get("status") !== "ready") return;
-
-            mapModel.stopListening(layer, "change:status", statusListener);
-            selectIfFound();
-            registerTileWaiters(layer);
-          };
-
-          mapModel.listenTo(layer, "change:status", statusListener);
-          this.addWaiter(() => {
-            mapModel.stopListening(layer, "change:status", statusListener);
-          }, restoreSession);
-        } else if (typeof layer.waitForFeatureById === "function") {
-          registerTileWaiters(layer);
+      missing.forEach((requests, layer) => {
+        if (layer.get("status") === READY_STATUS || !isObservableLayer(layer)) {
+          watchTiles(layer, requests);
+          return;
         }
+
+        const onStatus = () => {
+          if (layer.get("status") !== READY_STATUS) return;
+          session.listener.stopListening(layer, "change:status", onStatus);
+          retryIfActive();
+          watchTiles(layer, requests);
+        };
+        session.listener.listenTo(layer, "change:status", onStatus);
       });
     },
   };

@@ -45,6 +45,7 @@ define([
     "globeBaseColor",
     "debug",
     "show3DTilesInspector",
+    "featureRestoreTimeoutMs",
   ];
 
   /**
@@ -257,6 +258,8 @@ define([
        * layer's `cesiumOptions`. `cesiumOptions`.
        * @property {boolean} [show3DTilesInspector=false] - Whether or not to
        * show Cesium's built-in 3D Tiles inspector widget for tileset debugging.
+       * @property {number} [featureRestoreTimeoutMs=15000] How long to wait
+       * in milliseconds for features requested by a shared link or Viewfinder.
        * @property {MapConfig#ZoomPresets} [zoomPresets] @deprecated use
        * ViewfinderCards instead.
        * @property {MapConfig#ZoomPresetCategory[]} [zoomPresetCategories] @deprecated
@@ -395,8 +398,9 @@ define([
        * debugging aids and overlays for development.
        * @property {boolean} [show3DTilesInspector=false] - Whether or not to
        * show Cesium's built-in 3D Tiles inspector widget.
-       * @property {number} [featureRestoreTimeoutMs=15000] - Maximum time to
-       * keep asynchronous feature-restore waiters active before canceling.
+       * @property {number} [featureRestoreTimeoutMs=15000] How long to wait
+       * for all requested features to load, in milliseconds. The clock starts
+       * when the lookup begins and retries share the same deadline.
        * @property {ZoomPresets} [zoomPresets] - @deprecated use ViewfinderCards instead.
        * @property {ViewfinderCards} [viewfinderCards=null] - A
        * Backbone.Collection of a predefined list of locations with an enabled
@@ -502,9 +506,6 @@ define([
             });
           }
 
-          // Backward compatibility: keep legacy allLayers attribute populated.
-          this.refreshAllLayers();
-
           if (Array.isArray(config.terrains)) {
             this.set("terrains", new MapAssets(config.terrains));
           }
@@ -576,7 +577,17 @@ define([
         if (previousLayers instanceof MapAssets) {
           previousLayers.reset([], { silent: true });
         }
-        const allLayers = new MapAssets(this.getAllLayers());
+        const layers = this.getAllLayers();
+        /**
+         * Layers to check when the camera moves.
+         * @type {MapAsset[]}
+         * @since 0.0.0
+         */
+        this.heightLimitedLayers = layers.filter((layer) =>
+          layer.hasZoomRange(),
+        );
+        this.updateLayerZoomRanges();
+        const allLayers = new MapAssets(layers);
         this.set("allLayers", allLayers);
         return allLayers;
       },
@@ -587,11 +598,33 @@ define([
        * @since 2.27.0
        */
       setUpInteractions() {
+        this.stopListening(
+          this.get("interactions"),
+          "change:cameraPosition",
+          this.updateLayerZoomRanges,
+        );
         const interactions = new Interactions({
           mapModel: this,
         });
+        this.listenTo(
+          interactions,
+          "change:cameraPosition",
+          this.updateLayerZoomRanges,
+        );
         this.set("interactions", interactions);
         return interactions;
+      },
+
+      /**
+       * Update layer visibility when the camera moves or layers change.
+       * @since 0.0.0
+       */
+      updateLayerZoomRanges() {
+        const height = this.get("interactions")?.get("cameraPosition")?.height;
+        if (!Number.isFinite(height)) return;
+        this.heightLimitedLayers.forEach((layer) =>
+          layer.updateCameraHeight(height),
+        );
       },
 
       /**
@@ -622,29 +655,24 @@ define([
       clearSelectedFeaturesForLayer(layer) {
         if (!layer) return false;
 
-        const selectedFeatures = this.getSelectedFeatures();
-        const currentFeatures = selectedFeatures?.models || [];
-        if (!currentFeatures.length) return false;
-
-        const remainingFeatures = currentFeatures.filter(
-          (feature) => feature?.get("mapAsset") !== layer,
-        );
-        if (remainingFeatures.length === currentFeatures.length) {
-          return false;
-        }
-
-        this.selectFeatures(remainingFeatures);
-        return true;
+        const selected = this.getSelectedFeatures();
+        const hidden = selected.where({ mapAsset: layer });
+        selected.remove(hidden);
+        return hidden.length > 0;
       },
 
       /**
        * Deselect features hidden by their layer or its filters.
+       * Reset checks all layers and their filters.
+       * @param {MapAsset} [hiddenLayer] Check only this layer when it leaves
+       * its zoom range
        * @since 0.0.0
        */
-      deselectHiddenFeatures() {
+      deselectHiddenFeatures(hiddenLayer) {
         const selected = this.getSelectedFeatures();
         const hidden = selected.filter((feature) => {
           const layer = feature.get("mapAsset");
+          if (hiddenLayer) return layer === hiddenLayer;
           if (!layer) return false;
           return (
             !layer.isVisible() ||
@@ -710,12 +738,31 @@ define([
       },
 
       /**
-       * Returns true when the map should sync URL state.
-       * @returns {boolean} Whether URL sync is enabled.
+       * Ignore late layer and camera updates while the map is closed.
+       * @type {boolean}
+       * @since 0.0.0
+       */
+      urlSyncPaused: false,
+
+      /**
+       * Pause or resume URL updates without changing the map's share setting.
+       * @param {boolean} paused Whether to pause URL updates
+       * @since 0.0.0
+       */
+      setUrlSyncPaused(paused) {
+        if (this.urlSyncPaused === paused) return;
+        this.urlSyncPaused = paused;
+        if (paused) this.clearFeatureRestoreSession();
+        this.setUpUrlStateListeners();
+      },
+
+      /**
+       * Check whether the map can read or update the URL.
+       * @returns {boolean} Whether URL sync is enabled
        * @since 2.38.0
        */
       shouldSyncUrlState() {
-        return this.get("showShareUrl") === true;
+        return !this.urlSyncPaused && this.get("showShareUrl") === true;
       },
 
       /**
@@ -758,6 +805,11 @@ define([
             );
             this.stopListening(
               layers,
+              "change:zoomRangeStatus",
+              this.handleLayerZoomRangeChange,
+            );
+            this.stopListening(
+              layers,
               "update reset",
               this.handleLayerGroupMutation,
             );
@@ -782,11 +834,15 @@ define([
             "change:visible",
             this.handleLayerVisibilityChange,
           );
+          this.listenTo(
+            layers,
+            "change:zoomRangeStatus",
+            this.handleLayerZoomRangeChange,
+          );
           this.listenTo(layers, "update reset", this.handleLayerGroupMutation);
         });
 
-        this.refreshAllLayers();
-        LayerLoadingCoordinator.updateLayerLoadingState(this);
+        this.handleLayerGroupMutation();
       },
 
       /**
@@ -809,6 +865,22 @@ define([
           this.applyFeatureRestoreState();
         }
         LayerLoadingCoordinator.updateLayerLoadingState(this);
+      },
+
+      /**
+       * Clear hovered and selected features when their layer leaves its
+       * zoom range. The camera may still be moving to a shared location.
+       * @param {MapAsset} layer The layer that crossed a height limit
+       * @since 0.0.0
+       */
+      handleLayerZoomRangeChange(layer) {
+        if (layer.has("zoomRangeStatus")) {
+          // A click after scrolling uses the last hover until the mouse moves.
+          const hovered = this.get("interactions").get("hoveredFeatures");
+          hovered.remove(hovered.where({ mapAsset: layer }));
+          this.deselectHiddenFeatures(layer);
+        }
+        this.handleLayerLoadingStateChange();
       },
 
       /**
@@ -841,21 +913,18 @@ define([
       },
 
       /**
-       * Apply the restored URL destination as a navigation target.
+       * Move to the shared location before looking up its features.
        * @since 2.38.0
        */
       applyRestoreState() {
-        const restoreState = this.get("restoreState") || {};
-        if (
-          !this.shouldSyncUrlState() ||
-          !isCompletePosition(restoreState.destination)
-        ) {
-          this.applyFeatureRestoreState();
-          return;
+        if (!this.shouldSyncUrlState()) return;
+        const { destination, activeFeatures } = this.get("restoreState");
+        const target = isCompletePosition(destination) ? destination : null;
+        if (isNonEmptyArray(activeFeatures)) {
+          this.featureRestoreController.restoreAtDestination(target);
+        } else if (target) {
+          this.zoomTo(target);
         }
-
-        this.zoomTo(restoreState.destination);
-        this.applyFeatureRestoreState();
       },
 
       /**
@@ -1042,11 +1111,7 @@ define([
       },
 
       /**
-       * Open the feature info panel for any feature ids stored in restoreState.
-       * Called after other state is restored so the feature panel appears last.
-       * Searches all map layers for a matching feature and selects it directly
-       * without simulating a user click. If entities are not yet loaded,
-       * waits for each layer's status to become 'ready' before retrying.
+       * Retry shared feature lookups as layer data becomes available.
        * @since 2.40.0
        */
       applyFeatureRestoreState() {
@@ -1095,7 +1160,6 @@ define([
       resetLayers() {
         const newLayers = new MapAssets(this.defaults().layers);
         this.set("layers", newLayers);
-        this.refreshAllLayers();
         return newLayers;
       },
 
@@ -1185,9 +1249,7 @@ define([
         if (!layers) {
           layers = this.get("layers") || this.resetLayers();
         }
-        const added = layers.addAsset(asset, this);
-        this.refreshAllLayers();
-        return added;
+        return layers.addAsset(asset, this);
       },
 
       /**
@@ -1203,7 +1265,6 @@ define([
         layerGroups.forEach((layers) => {
           if (layers) layers.remove(asset.cid);
         });
-        this.refreshAllLayers();
       },
 
       /**

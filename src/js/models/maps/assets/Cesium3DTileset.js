@@ -17,6 +17,7 @@ define([
   // polygons will not render correctly, and will cause z-fighting. 0.996 shows
   // as 100% in the slider, but 0.999 still results in z-fighting.
   const MAX_OPACITY = 0.996;
+  const MISSING_OPTIONS_ERROR = "No options were set for this tileset.";
 
   /**
    * @classdesc A Cesium3DTileset Model is a special type of vector layer that can be used in
@@ -116,11 +117,8 @@ define([
 
           const model = this;
           const cesiumOptions = this.getCesiumOptions();
-          let cesiumModel = null;
-
           if (!cesiumOptions) {
-            model.set("status", "error");
-            model.set("statusDetails", "No options were set for this tileset.");
+            model.setError(MISSING_OPTIONS_ERROR);
             return;
           }
 
@@ -130,7 +128,7 @@ define([
           cesiumOptions.url =
             this.getCesiumURL(cesiumOptions) || cesiumOptions.url;
 
-          cesiumModel = new Cesium.Cesium3DTileset(cesiumOptions);
+          const cesiumModel = new Cesium.Cesium3DTileset(cesiumOptions);
           cesiumModel.mapAssetModel = model;
           model.set("cesiumModel", cesiumModel);
           cesiumModel.readyPromise
@@ -142,21 +140,7 @@ define([
               // Set the initial visibility, opacity, filters, and colors
               model.updateAppearance();
             })
-            .otherwise(function (error) {
-              // See https://cesium.com/learn/cesiumjs/ref-doc/RequestErrorEvent.html
-              let details = error;
-              // Write a helpful error message
-              switch (error.statusCode) {
-                case 404:
-                  details = "The resource was not found (error code 404).";
-                  break;
-                case 500:
-                  details = "There was a server error (error code 500).";
-                  break;
-              }
-              model.set("status", "error");
-              model.set("statusDetails", details);
-            });
+            .otherwise((error) => model.setError(error));
         } catch (error) {
           console.log(
             "Failed to create a Cesium Model within a 3D Tileset model" +
@@ -233,9 +217,14 @@ define([
 
           if (!cesiumModel) return;
 
-          // If the layer isn't visible at all, don't bother setting up colors or
-          // filters. Just set every feature to hidden.
-          if (!model.isVisible()) {
+          // Cesium still requests tiles if only the style hides the features.
+          const visible = model.isVisible();
+          if (model.hasZoomRange()) {
+            cesiumModel.show =
+              visible && model.get("cesiumOptions")?.show !== false;
+          }
+
+          if (!visible) {
             cesiumModel.style = new Cesium.Cesium3DTileStyle({
               show: false,
             });
@@ -600,6 +589,23 @@ define([
       },
 
       /**
+       * Read the tileset manifest so Zoom can use its bounds.
+       * @since 0.0.0
+       */
+      loadZoomExtent() {
+        this.createCesiumModel();
+      },
+
+      /**
+       * Read the extent from the loaded tileset manifest.
+       * @returns {Cesium.BoundingSphere} The tileset bounds
+       * @since 0.0.0
+       */
+      getZoomBounds() {
+        return this.get("cesiumModel").boundingSphere;
+      },
+
+      /**
        * Gets a Cesium Bounding Sphere that can be used to navigate to view the full
        * extent of the tileset. See
        * {@link https://cesium.com/learn/cesiumjs/ref-doc/BoundingSphere.html}.
@@ -607,12 +613,9 @@ define([
        * when ready
        */
       getBoundingSphere: function () {
-        const model = this;
-        return this.whenReady().then(function (model) {
-          const tileset = model.get("cesiumModel");
-          const bSphere = Cesium.BoundingSphere.clone(tileset.boundingSphere);
-          return bSphere;
-        });
+        return this.whenReady().then((model) =>
+          Cesium.BoundingSphere.clone(model.getZoomBounds()),
+        );
       },
     },
   );

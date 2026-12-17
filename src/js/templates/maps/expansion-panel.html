@@ -1,18 +1,18 @@
-<div class="<%= classNames.TOGGLE %>">
-  <div class="<%= classNames.ICON %>">
+<button type="button" class="<%= classNames.TOGGLE %>" aria-expanded="false">
+  <span class="<%= classNames.ICON %>" aria-hidden="true">
     <%if(isSvgIcon) {%>
       <%= icon %>
     <%} else {%>
       <i class="<%= classNames.ICON_FONT %> <%= icon %>"></i>
     <%}%>
-  </div>
-  <div class="<%= classNames.TITLE %>">
+  </span>
+  <span class="<%= classNames.TITLE %>">
     <%= title %>
-  </div>
-  <div class="<%= classNames.ICON_TOGGLE %>">
+  </span>
+  <span class="<%= classNames.ICON_TOGGLE %>" aria-hidden="true">
     <i class="<%= classNames.ICON_FONT %> <%= classNames.CARET_DOWN %>"></i>
     <i class="<%= classNames.ICON_FONT %> <%= classNames.CARET_UP %>"></i>
-  </div>
-</div>
+  </span>
+</button>
 
 <div class="<%= classNames.CONTENT %>"></div>

@@ -2,6 +2,8 @@
 
 define([
   "underscore",
+  "cesium",
+  "common/SearchParams",
   "models/maps/viewfinder/ViewfinderModel",
   "models/maps/Map",
   "models/geocoder/Prediction",
@@ -14,6 +16,8 @@ define([
   "/test/js/specs/shared/clean-state.js",
 ], (
   _,
+  Cesium,
+  SearchParams,
   ViewfinderModel,
   Map,
   Prediction,
@@ -354,6 +358,279 @@ define([
     });
 
     describe("selecting a viewfinder card", () => {
+      it("enables an out-of-range layer without selecting its cached feature", () => {
+        const [layer] = state.model.mapModel.getAllLayers();
+        layer.set({ maxCameraHeight: 100, visible: false });
+        layer.updateCameraHeight(150);
+        layer.getFeatureById = sinon.stub().returns({});
+        state.model.selectViewfinderCard(
+          new ViewfinderCardModel({
+            enabledLayerIds: ["layer1"],
+            featureLayer: layer,
+            featureId: "bridge",
+          }),
+        );
+
+        expect(layer.get("visible")).to.be.true;
+        expect(layer.isVisible()).to.be.false;
+        expect(layer.getFeatureById.called).to.be.false;
+      });
+
+      describe("selecting a feature at the card's destination", () => {
+        let map, layer, card, interactions, feature;
+
+        beforeEach(() => {
+          map = state.model.mapModel;
+          layer = map.addAsset({
+            layerId: "roads",
+            maxCameraHeight: 100,
+            status: "loading",
+          });
+          interactions = map.get("interactions");
+          interactions.setCameraPosition({ height: 200 });
+          feature = {
+            mapAsset: layer,
+            featureID: "bridge",
+            properties: { id: "bridge" },
+          };
+          layer.getFeatureById = sinon.stub().returns(null);
+          layer.getFeatureAttributes = () => feature;
+          card = new ViewfinderCardModel({
+            enabledLayerIds: ["roads"],
+            featureLayer: layer,
+            featureId: "bridge",
+            geoPoint: new GeoPoint({
+              latitude: 48,
+              longitude: -123,
+              height: 50,
+            }),
+          });
+        });
+
+        function arrive() {
+          const target = interactions.get("zoomTarget");
+          // The widget clears its queued target as it starts the flight.
+          interactions.set("zoomTarget", null);
+          interactions.setCameraPosition({ height: 50 });
+          target.complete();
+        }
+
+        it("waits for the camera to arrive in range before selecting a cached feature", () => {
+          layer.setReady();
+          layer.getFeatureById.returns(feature);
+          state.model.applyMapAction(card);
+          expect(layer.getFeatureById.called).to.be.false;
+          arrive();
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+        });
+
+        it("selects a GeoJSON feature that loads after arrival with URL sharing off", async () => {
+          const response = Cesium.when.defer();
+          const fetch = state.sandbox
+            .stub(Cesium.Resource.prototype, "fetchJson")
+            .returns(response.promise);
+          const trees = map.addAsset({
+            layerId: "trees",
+            type: "GeoJsonDataSource",
+            maxCameraHeight: 100,
+            cesiumOptions: { data: "trees.geojson" },
+          });
+          card.set({ featureLayer: trees, featureId: "oak" });
+          state.model.applyMapAction(card, {
+            type: "map",
+            layerIds: ["trees"],
+            latitude: 48,
+            longitude: -123,
+            height: 50,
+          });
+          expect(fetch.called).to.be.false;
+          arrive();
+          expect(fetch.calledOnce).to.be.true;
+          expect(map.getSelectedFeatures()).to.have.length(0);
+          response.resolve({
+            type: "Feature",
+            properties: { id: "oak" },
+            geometry: { type: "Point", coordinates: [-123, 48] },
+          });
+          await trees.whenReady();
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "oak",
+          ]);
+          expect(state.zoomSpy.calledOnce).to.be.true;
+        });
+
+        it("clears the shared feature from the URL until the card's feature loads", () => {
+          const sync = state.sandbox.stub(SearchParams, "updateActiveFeatures");
+          state.sandbox.stub(SearchParams, "updateStateInUrl");
+          map.set("showShareUrl", true);
+          map.set("restoreState", {
+            activeFeatures: [{ layerId: "roads", featureId: "tunnel" }],
+          });
+          map.applyFeatureRestoreState();
+          state.model.applyMapAction(card);
+          arrive();
+          expect(sync.lastCall.args[0]).to.deep.equal([]);
+          layer.getFeatureById.withArgs("bridge").returns(feature);
+          layer.setReady();
+          expect(layer.getFeatureById.calledWith("tunnel")).to.be.false;
+          expect(sync.lastCall.args[0]).to.deep.equal([
+            { layerId: "roads", featureId: "bridge" },
+          ]);
+          map.set("showShareUrl", false);
+        });
+
+        it("starts the feature timeout when the camera arrives", () => {
+          const clock = state.sandbox.useFakeTimers();
+          map.set("featureRestoreTimeoutMs", 1000);
+          state.model.applyMapAction(card);
+          clock.tick(1500);
+          arrive();
+          clock.tick(999);
+          layer.getFeatureById.returns(feature);
+          layer.setReady();
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+        });
+
+        it("waits for the matching tile after the manifest loads", () => {
+          const cancel = sinon.spy();
+          layer.waitForFeatureById = sinon.stub().returns(cancel);
+          state.model.applyMapAction(card);
+          arrive();
+          expect(layer.waitForFeatureById.called).to.be.false;
+          layer.setReady();
+          expect(layer.waitForFeatureById.calledOnceWith("bridge")).to.be.true;
+          layer.getFeatureById.returns(feature);
+          layer.waitForFeatureById.firstCall.args[1](feature);
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+          expect(cancel.calledOnce).to.be.true;
+        });
+
+        it("checks current filters when the feature arrives", () => {
+          state.model.applyMapAction(card);
+          arrive();
+          layer.getFeatureById.returns(feature);
+          layer.featureIsVisible = sinon.stub().returns(false);
+          layer.setReady();
+          expect(layer.featureIsVisible.calledWith(feature.properties)).to.be
+            .true;
+          expect(map.getSelectedFeatures()).to.have.length(0);
+        });
+
+        it("ignores a flight that finishes after another destination is requested", () => {
+          state.model.applyMapAction(card);
+          const flight = interactions.get("zoomTarget");
+          interactions.set("zoomTarget", null);
+          map.zoomTo({ latitude: 49, longitude: -124, height: 50 });
+          interactions.setCameraPosition({ height: 50 });
+          layer.getFeatureById.returns(feature);
+          layer.setReady();
+          flight.complete();
+          expect(map.getSelectedFeatures()).to.have.length(0);
+        });
+
+        it("keeps waiting for a layer without zoom limits when the widget clears its target", () => {
+          layer.unset("maxCameraHeight");
+          layer.updateCameraHeight(200);
+          state.model.applyMapAction(card);
+          interactions.set("zoomTarget", null);
+          layer.getFeatureById.returns(feature);
+          layer.setReady();
+          expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+            "bridge",
+          ]);
+        });
+
+        it("skips selection if the flight is cancelled before the layer loads", () => {
+          state.model.applyMapAction(card);
+          interactions.get("zoomTarget").cancel();
+          expect(map.featureRestoreSession).to.be.null;
+        });
+
+        it("ignores a superseded flight even if the new card enables the same layer", () => {
+          state.model.applyMapAction(card);
+          state.model.applyMapAction(
+            new ViewfinderCardModel({ enabledLayerIds: ["roads"] }),
+          );
+          layer.getFeatureById.returns(feature);
+          layer.setReady();
+          arrive();
+          expect(map.getSelectedFeatures()).to.have.length(0);
+        });
+
+        for (const [reason, interrupt] of [
+          [
+            "the viewer chooses another card",
+            () =>
+              state.model.applyMapAction(
+                new ViewfinderCardModel({ enabledLayerIds: ["roads"] }),
+              ),
+          ],
+          [
+            "the viewer selects a different feature",
+            () =>
+              map.selectFeatures([
+                {
+                  ...feature,
+                  featureID: "tunnel",
+                  properties: { id: "tunnel" },
+                },
+              ]),
+          ],
+          [
+            "the viewer opens a visualization",
+            () => state.model.openVisualization("https://example.org"),
+          ],
+          [
+            "Reset returns home within the same zoom range",
+            () => {
+              map.set("homePosition", {
+                latitude: 49,
+                longitude: -124,
+                height: 50,
+              });
+              map.flyHome();
+              map.resetLayerVisibility();
+            },
+          ],
+          ["the layer is switched off", () => layer.setVisibility(false)],
+          ["the layer is removed", () => map.removeAsset(layer)],
+          [
+            "the camera leaves the range",
+            () => interactions.setCameraPosition({ height: 100 }),
+          ],
+          ["the layer fails", () => layer.setError("Load failed")],
+          [
+            "the configured timeout expires",
+            () => state.sandbox.clock.tick(1000),
+          ],
+        ]) {
+          it(`stops waiting for tiles when ${reason}`, () => {
+            state.sandbox.useFakeTimers();
+            map.set("featureRestoreTimeoutMs", 1000);
+            const cancel = sinon.spy();
+            layer.setReady();
+            layer.waitForFeatureById = sinon.stub().returns(cancel);
+            state.model.applyMapAction(card);
+            arrive();
+            const onFound = layer.waitForFeatureById.firstCall.args[1];
+            interrupt();
+            expect(cancel.calledOnce).to.be.true;
+            const selected = map.getSelectedFeatures().pluck("featureID");
+            layer.getFeatureById.returns(feature);
+            onFound(feature);
+            expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal(
+              selected,
+            );
+          });
+        }
+      });
+
       it("shows only enabled layers, restores cleared filters and raises 0% opacity to 50%", () => {
         const [enabled, excluded] = state.model.mapModel.getAllLayers();
         const filters = new VectorFilters([

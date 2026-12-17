@@ -30,6 +30,7 @@ define([
     STATUS_ICON: "list-item__status-icon",
     STATUS_ICON_VISIBLE: "list-item__status-icon--visible",
     VISIBILITY_ICON: "icon-eye-open",
+    UNAVAILABLE_ICON: "icon-eye-close",
     SETTINGS_ICON: "icon-gear",
     FILTER_GLYPH: "icon-filter",
     WARNING_ICON: "icon-warning-sign",
@@ -41,14 +42,19 @@ define([
     TOOLTIP_ARROW: "tooltip-arrow",
     TOOLTIP_INNER: "tooltip-inner",
   };
+  const LAYER_STATUS = { ERROR: "error", READY: "ready" };
+  const ZOOM_HINTS = {
+    tooHigh: "Zoom in to see this layer",
+    tooLow: "Zoom out to see this layer",
+  };
+  const TOGGLE_TITLE = "Toggle layer visibility";
+  const TOGGLE_LABEL_PREFIX = "Toggle visibility of";
+  const DETAILS_LABEL_PREFIX = "Layer details for";
+  const UNAVAILABLE_ID_SUFFIX = "-unavailable";
 
   /**
    * @class LayerItemView
-   * @classdesc One item in a Layer List: shows some basic information about the Map
-   * Asset (Layer), including label and icon. Also has a button that changes the
-   * visibility of the Layer of the map (by updating the 'visibility' attribute in the
-   * MapAsset model). Clicking on the Layer Item opens the Layer Details panel (by
-   * setting the 'selected' attribute to true in the Layer model.)
+   * @classdesc A layer row with buttons to toggle visibility and open layer details.
    * @classcategory Views/Maps
    * @name LayerItemView
    * @augments Backbone.View
@@ -107,6 +113,12 @@ define([
         const events = {};
         events[`click .${CLASS_NAMES.SETTINGS}`] = "toggleSelected";
         events.click = "toggleVisibility";
+        const eye = `.${CLASS_NAMES.VISIBILITY_TOGGLE}[aria-describedby]`;
+        events[`focusin ${eye}`] = () => this.$el.tooltip("show");
+        events[`focusout ${eye}`] = () => this.$el.tooltip("hide");
+        events[`keydown ${eye}`] = (event) => {
+          if (event.key === "Escape") this.$el.tooltip("hide");
+        };
         return events;
       },
 
@@ -127,15 +139,26 @@ define([
           return this;
         }
 
-        // Insert the template into the view
+        this.stopListening(this.model);
         this.$el.html(
           this.template({
             label: sanitizeHTML(this.model.get("label")),
             classNames: CLASS_NAMES,
           }),
         );
-        // Save a reference to the label element
         this.labelEl = this.el.querySelector(`.${CLASS_NAMES.LABEL}`);
+        /**
+         * The visibility button stays focusable when the layer is unavailable.
+         * @type {HTMLButtonElement}
+         * @since 0.0.0
+         */
+        this.eye = this.el.querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`);
+        const label = this.labelEl.textContent.trim();
+        this.eye.setAttribute("aria-label", `${TOGGLE_LABEL_PREFIX} ${label}`);
+        this.$(`.${CLASS_NAMES.SETTINGS}`).attr(
+          "aria-label",
+          `${DETAILS_LABEL_PREFIX} ${label}`,
+        );
 
         // Insert the icon on the left
         if (!this.isCategorized) {
@@ -160,30 +183,21 @@ define([
         // Show the current status of this layer
         this.showStatus();
 
-        // When the Layer is selected, highlight this item in the Layer List. When
-        // it's no longer selected, then make sure it's no longer highlighted. Set a
-        // listener because the 'selected' attribute can be changed within this view,
-        // from the parent Layers collection, or from the Layer Details View.
-        this.stopListening(this.model, "change:selected");
         this.listenTo(this.model, "change:selected", this.showSelection);
-
-        // Similar to above, add or remove the shown class when the layer's
-        // visibility changes
-        this.stopListening(this.model, "change:visible");
-        this.listenTo(this.model, "change:visible", () => {
-          this.showVisibility();
-          this.showStatus();
-          this.toggleFilterIconVisibility();
-        });
-
-        // Update the item in the list to show when it is loading, loaded, or there's
-        // been an error.
-        this.stopListening(this.model, "change:status");
-        this.listenTo(this.model, "change:status", this.showStatus);
-        this.stopListening(this.model, "change:isLoadingLayer");
-        this.listenTo(this.model, "change:isLoadingLayer", this.showStatus);
-
-        this.stopListening(this.model, "change:filters");
+        this.listenTo(
+          this.model,
+          "change:visible change:zoomRangeStatus",
+          () => {
+            this.showVisibility();
+            this.showStatus();
+            this.toggleFilterIconVisibility();
+          },
+        );
+        this.listenTo(
+          this.model,
+          "change:status change:isLoadingLayer",
+          this.showStatus,
+        );
         this.listenTo(
           this.model,
           "change:filters",
@@ -196,10 +210,7 @@ define([
         return this;
       },
 
-      /**
-       * Waits for the icon attribute to be ready in the Map Asset model, then inserts
-       * the icon before the label.
-       */
+      /** Replace only the open eye so the unavailable icon stays in place */
       insertIcon() {
         const { model } = this;
         let icon = model.get("icon");
@@ -209,9 +220,7 @@ define([
         const iconContainer = document.createElement("span");
         iconContainer.classList.add(CLASS_NAMES.ICON);
         iconContainer.innerHTML = icon;
-        this.el
-          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
-          .replaceChildren(iconContainer);
+        this.eye.firstElementChild.replaceWith(iconContainer);
 
         const iconStatus = model.get("iconStatus");
         if (iconStatus && iconStatus === "fetching") {
@@ -265,150 +274,81 @@ define([
       },
 
       /**
-       * Sets the Layer model's 'selected' status attribute to true if it's false, and
-       * to false if it's true. Executed when a user clicks on this Layer Item in a
-       * Layer List view.
+       * Open or close the layer details.
+       * @param {Event} event The settings button click
        */
-      toggleSelected() {
-        const layerModel = this.model;
-        if (layerModel.get("selected")) {
-          layerModel.set("selected", false);
-        } else {
-          layerModel.set("selected", true);
-        }
+      toggleSelected(event) {
+        this.model.set("selected", !this.model.get("selected"), {
+          keyboardTrigger:
+            event.originalEvent?.detail === 0 ? event.currentTarget : null,
+        });
       },
 
       /**
-       * Sets the Layer model's visibility status attribute to true if it's false, and
-       * to false if it's true. Executed when a user clicks on this view.
-       * @param {object} event The click event on this view component.
+       * Toggle the layer or explain why it's unavailable.
+       * @param {object} event Click event on the layer row
        */
       toggleVisibility(event) {
-        if (
-          this.model.get("status") === "error" ||
-          this.$(`.${CLASS_NAMES.SETTINGS}`).is(event.target) ||
-          this.$(`.${CLASS_NAMES.SETTINGS}`).has(event.target).length > 0
-        ) {
+        if (event.target.closest(`.${CLASS_NAMES.SETTINGS}`)) return;
+        if (this.eye.getAttribute("aria-disabled") === "true") {
+          if (this.eye.hasAttribute("aria-describedby")) {
+            this.$el.tooltip("show");
+          }
           return;
         }
 
-        const layerModel = this.model;
-        // Hide if visible
-        if (layerModel.get("visible")) {
-          layerModel.setVisibility(false);
-          // Show if hidden
-        } else {
-          layerModel.show();
-        }
+        this.model.setVisibility(!this.model.get("visible"));
       },
 
-      /**
-       * Highlight/emphasize this item in the Layer List when it is selected (i.e. when
-       * the Layer model's 'selected' attribute is set to true). If it is not selected,
-       * then remove any highlighting. This function is executed whenever the model's
-       * 'selected' attribute changes. It can be changed from within this view (with the
-       * toggleSelected function), from the parent Layers collection, or from the
-       * Layer Details View.
-       */
+      /** Show whether the layer details are open */
       showSelection() {
-        const layerModel = this.model;
-        if (layerModel.get("selected")) {
-          this.$(`.${CLASS_NAMES.SETTINGS}`).addClass(CLASS_NAMES.SELECTED);
-        } else {
-          this.$(`.${CLASS_NAMES.SETTINGS}`).removeClass(CLASS_NAMES.SELECTED);
-        }
+        const selected = this.model.get("selected");
+        this.$(`.${CLASS_NAMES.SETTINGS}`)
+          .toggleClass(CLASS_NAMES.SELECTED, selected)
+          .attr("aria-expanded", selected);
       },
 
       /**
-       * Add or remove styles that indicate that the layer is shown based on what is
-       * set in the Layer model's 'visible' attribute. Executed whenever the 'visible'
-       * attribute changes.
+       * Keep the button pressed when the layer is on, even outside its zoom
+       * range. Highlight the row only when the layer is also in range.
        */
       showVisibility() {
-        const layerModel = this.model;
-        if (layerModel.get("visible")) {
-          this.$el.addClass(CLASS_NAMES.SHOWN);
-        } else {
-          this.$el.removeClass(CLASS_NAMES.SHOWN);
-        }
+        this.eye.setAttribute("aria-pressed", this.model.get("visible"));
+        this.$el.toggleClass(
+          CLASS_NAMES.SHOWN,
+          this.model.isEnabledAtCurrentHeight(),
+        );
       },
 
-      /**
-       * Derive the current status state being rendered for this layer.
-       * @returns {object} State data used by the status UI.
-       * @since 2.41.0
-       */
-      getStatusState() {
-        const layerModel = this.model;
-        const notice = layerModel.get("notification");
-
-        return {
-          status: layerModel.get("status"),
-          isLoading: layerModel.get("isLoadingLayer") === true,
-          notice,
-          badge: notice ? notice.badge : null,
-          errorMessage: layerModel.get("statusDetails"),
-        };
-      },
-
-      /**
-       * Append a status-related element to the layer label while keeping UI setup
-       * centralized.
-       * @param {HTMLElement} element The element to append.
-       * @since 2.41.0
-       */
-      appendStatusElement(element) {
-        if (!element || !this.labelEl) {
-          return;
-        }
-        this.labelEl.append(element);
-      },
-
-      /**
-       * Gets the Map Asset model's status and updates this Layer Item View to reflect
-       * that status to the user.
-       */
+      /** Show layer errors before zoom hints, loading or badges */
       showStatus() {
-        const { status, isLoading, badge, notice, errorMessage } =
-          this.getStatusState();
-
-        // aria-disabled keeps the eye focusable; toggleVisibility ignores it.
-        this.el
-          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
-          .setAttribute("aria-disabled", status === "error");
-
-        if (status === "error") {
-          this.showError(errorMessage);
-          return;
-        }
-
-        if (isLoading) {
-          this.showLoading();
-          return;
-        }
-
         this.removeStatuses();
-        if (status === "ready" && badge) {
-          this.showBadge(badge, notice?.style);
+        const status = this.model.get("status");
+        const range = this.model.get("zoomRangeStatus");
+        const unavailable = status === LAYER_STATUS.ERROR || Boolean(range);
+        this.eye.setAttribute("aria-disabled", unavailable);
+        this.eye.title = unavailable ? "" : TOGGLE_TITLE;
+
+        if (status === LAYER_STATUS.ERROR) {
+          this.showError(this.model.get("statusDetails"));
+        } else if (range) {
+          const hint = ZOOM_HINTS[range];
+          if (hint) this.describeUnavailable(hint);
+        } else if (this.model.get("isLoadingLayer")) {
+          this.showLoading();
+        } else if (status === LAYER_STATUS.READY) {
+          const notice = this.model.get("notification");
+          if (notice?.badge) this.showBadge(notice.badge, notice.style);
         }
       },
 
-      /**
-       * Remove any icons, tooltips, or other visual indicators of a Map Asset's error
-       * or loading status in this view
-       */
+      /** Clear the status icon, badge, tooltip and button description */
       removeStatuses() {
-        if (this.statusIconSlot) {
-          this.statusIconSlot.innerHTML = "";
-          this.statusIconSlot.classList.remove(CLASS_NAMES.STATUS_ICON_VISIBLE);
-        }
-        if (this.badge) {
-          this.badge.remove();
-          this.badge = null;
-        }
-        this.el
-          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
-          ?.removeAttribute("aria-describedby");
+        this.statusIconSlot.replaceChildren();
+        this.statusIconSlot.classList.remove(CLASS_NAMES.STATUS_ICON_VISIBLE);
+        this.badge?.remove();
+        this.badge = null;
+        this.eye.removeAttribute("aria-describedby");
         this.$el.tooltip("destroy");
       },
 
@@ -419,14 +359,10 @@ define([
        * defined in the {@link MapConfig#Notification} style property, e.g. 'green'
        */
       showBadge(text, style) {
-        if (!text) {
-          return;
-        }
-        this.removeStatuses();
         this.badge = document.createElement("span");
         this.badge.classList.add(CLASS_NAMES.BADGE);
         this.badge.innerText = text;
-        this.appendStatusElement(this.badge);
+        this.labelEl.append(this.badge);
         if (style) {
           const badgeClass = `${CLASS_NAMES.BADGE}--${style}`;
           this.badge.classList.add(badgeClass);
@@ -434,15 +370,10 @@ define([
       },
 
       /**
-       * Indicate to the user that there was a problem showing or loading this error.
-       * Shows a 'warning' icon to the right of the label for the asset and a tooltip
-       * with more details
-       * @param {string} message The error message to show in the tooltip.
+       * Show a warning icon and explain why the layer failed to load.
+       * @param {string} [message] Error details to include in the tooltip
        */
       showError(message = "") {
-        // Remove any style elements for other statuses
-        this.removeStatuses();
-
         // Show a warning icon in the reserved status icon slot
         this.statusIconSlot.innerHTML = `<i class="${CLASS_NAMES.WARNING_ICON} ${CLASS_NAMES.ICON_FONT}"></i>`;
         this.statusIconSlot.classList.add(CLASS_NAMES.STATUS_ICON_VISIBLE);
@@ -453,24 +384,40 @@ define([
           fullMessage = `${fullMessage} Error details: ${message}`;
         }
 
-        // The tooltip is hover-only, so also describe the eye with the message.
-        const errorText = document.createElement("span");
-        errorText.id = `${this.cid}-error`;
-        errorText.hidden = true;
-        errorText.textContent = fullMessage;
-        this.statusIconSlot.append(errorText);
-        this.el
-          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
-          .setAttribute("aria-describedby", errorText.id);
+        this.describeUnavailable(fullMessage);
+      },
+
+      /**
+       * Explain why the layer is unavailable on hover, focus or click.
+       * @param {string} message Tooltip text and accessible description
+       * @since 0.0.0
+       */
+      describeUnavailable(message) {
+        const description = document.createElement("span");
+        description.id = `${this.cid}${UNAVAILABLE_ID_SUFFIX}`;
+        description.hidden = true;
+        description.textContent = message;
+        this.statusIconSlot.append(description);
+        this.eye.setAttribute("aria-describedby", description.id);
         this.$el.tooltip({
           placement: "top",
           trigger: "hover",
-          title: fullMessage,
+          title: message,
           container: "body",
           animation: false,
           template: `<div class="${CLASS_NAMES.TOOLTIP_CONTAINER} ${CLASS_NAMES.TOOLTIP}"><div class="${CLASS_NAMES.TOOLTIP_ARROW}"></div><div class="${CLASS_NAMES.TOOLTIP_INNER}"></div></div>`,
-          delay: { show: 250, hide: 5 },
         });
+        if (this.eye === document.activeElement) this.$el.tooltip("show");
+      },
+
+      /**
+       * Remove the layer row and its tooltip from the page.
+       * @returns {LayerItemView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.$el.tooltip("destroy");
+        return Backbone.View.prototype.remove.call(this);
       },
 
       /**
@@ -478,9 +425,6 @@ define([
        * layer is loading
        */
       showLoading() {
-        // Remove any style elements for other statuses
-        this.removeStatuses();
-
         // Show a spinner icon in the reserved status icon slot
         this.statusIconSlot.innerHTML = `<i class="${CLASS_NAMES.SPINNER_ICON} ${CLASS_NAMES.SPINNING} ${CLASS_NAMES.SMALL_ICON} ${CLASS_NAMES.LOADING} ${CLASS_NAMES.ICON_FONT}"></i>`;
         this.statusIconSlot.classList.add(CLASS_NAMES.STATUS_ICON_VISIBLE);

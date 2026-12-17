@@ -1,8 +1,9 @@
 <button
   class="<%= classNames.VISIBILITY_TOGGLE %> <%= classNames.BUTTON %>"
-  title="Toggle layer visibility"
+  type="button"
 >
-  <i class="<%= classNames.VISIBILITY_ICON %>"></i>
+  <i class="<%= classNames.VISIBILITY_ICON %>" aria-hidden="true"></i>
+  <i class="<%= classNames.UNAVAILABLE_ICON %>" aria-hidden="true"></i>
 </button>
 
 <span class="<%= classNames.LABEL %>">
@@ -12,8 +13,9 @@
   </span>
 </span>
 
-<span class="<%= classNames.SETTINGS %>">
+<button type="button" class="<%= classNames.SETTINGS %>">
   <i
     class="<%= classNames.SETTINGS_ICON %> <%= classNames.SETTINGS_TOGGLE %>"
+    aria-hidden="true"
   ></i>
-</span>
+</button>

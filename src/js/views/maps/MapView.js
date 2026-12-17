@@ -96,7 +96,12 @@ define([
        * @returns {MapView} This view
        */
       render() {
-        // The next render may hide the toolbar and skip renderLayerDetails().
+        // Remove the previous layer rows before replacing their DOM.
+        if (this.toolbar) {
+          this.stopListening(this.toolbar);
+          this.toolbar.onClose();
+          this.toolbar = null;
+        }
         this.layerDetails?.remove();
         this.layerDetails = null;
         this.$el.html(this.template());
@@ -211,7 +216,6 @@ define([
           model: this.model,
           initialOpenPanelId,
         });
-        this.stopListening(this.toolbar, "toolbar:activePanelChanged");
         this.listenTo(this.toolbar, "toolbar:activePanelChanged", (panelId) => {
           const restoreState = this.model.get("restoreState") || {};
           if (restoreState.openPanel === panelId) return;
@@ -275,14 +279,18 @@ define([
 
         // The previous layer can fire its deselection event after the switch.
         this.model.getLayerGroups().forEach((layers) => {
-          panel.listenTo(layers, "change:selected", (layerModel, selected) => {
-            if (selected) {
-              panel.updateModel(layerModel);
-              panel.open();
-            } else if (panel.model === layerModel) {
-              panel.updateModel(null);
-            }
-          });
+          panel.listenTo(
+            layers,
+            "change:selected",
+            (layerModel, selected, options) => {
+              if (selected) {
+                panel.updateModel(layerModel);
+                panel.open(options.keyboardTrigger);
+              } else if (panel.model === layerModel) {
+                panel.updateModel(null);
+              }
+            },
+          );
         });
 
         return panel;
@@ -318,11 +326,12 @@ define([
       },
 
       /**
-       * Remove the Layer Details panel before removing the map.
+       * Clean up the toolbar and layer details before removing the map.
        * @returns {MapView} This view
        * @since 0.0.0
        */
       remove() {
+        this.toolbar?.onClose();
         this.layerDetails?.remove();
         return Backbone.View.prototype.remove.call(this);
       },

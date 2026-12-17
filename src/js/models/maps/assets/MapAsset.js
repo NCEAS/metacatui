@@ -18,6 +18,20 @@ define([
   dayjs,
 ) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
+  const ERROR_STATUS = "error";
+  // Cesium can report a height a few micrometres below the target.
+  const HEIGHT_TOLERANCE_METERS = 1e-5;
+  const ZOOM_RANGE_STATUS = {
+    PENDING: "pending",
+    TOO_LOW: "tooLow",
+    TOO_HIGH: "tooHigh",
+  };
+  const ZOOM_RANGE_ERRORS = {
+    INVALID_HEIGHT:
+      "Invalid zoom range. Camera heights must be numbers in metres.",
+    INVALID_ORDER:
+      "Invalid zoom range. The minimum camera height must be less than the maximum camera height.",
+  };
   const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
   const INVALID_PALETTES_WARNING =
     "Ignored colorPalettes. Supply a non-empty array with a distinct property for each palette.";
@@ -27,6 +41,8 @@ define([
   const CONFIG_FIELDS_FROM_MODEL = [
     "label",
     "layerId",
+    "minCameraHeight",
+    "maxCameraHeight",
     "description",
     "attribution",
     "moreInfoLink",
@@ -141,9 +157,12 @@ define([
        * @property {number} [saturation = 1] A number that indicates the saturation of
        * the layer on the map. Less than 1.0 reduces the saturation while greater than
        * 1.0 increases it. This applies to raster (imagery) only.
-       * @property {boolean} [visible = true] Set to true if the layer is visible on the
-       * map, false if it is hidden. This applies to raster (imagery) and vector assets,
-       * not to terrain assets.
+       * @property {boolean} [visible = true] Whether the layer is switched on,
+       * regardless of camera height.
+       * @property {'pending'|'tooHigh'|'tooLow'|null} [zoomRangeStatus] Why
+       * the camera height hides the layer, or null when it's in range.
+       * @property {boolean} [loadingZoomExtent] Whether Zoom is waiting for
+       * the layer's bounds.
        * @property {boolean} [configuredVisibility = true] Tracks the original
        * visibility value according to the portal configuration and ignoring any
        * search query parameters in the URL which can affect the layer's initial
@@ -199,6 +218,8 @@ define([
           opacity: 1,
           saturation: 1,
           visible: true,
+          zoomRangeStatus: null,
+          loadingZoomExtent: false,
           configuredVisibility: true,
           colorPalette: null,
           customProperties: {},
@@ -239,6 +260,9 @@ define([
        * Cesium3DTilesets, an object with options to pass to the Cesium constructor
        * function that creates the Cesium model. Options are specific to each type of
        * asset. For details, see documentation for each of the types.
+       * @property {number[]} [cesiumOptions.rectangle] West, south, east and
+       * north in degrees. For layers with zoom limits, Zoom can use these
+       * bounds before the data loads. They also limit the imagery extent.
        * @property {string} label - A user friendly name for this asset, to be displayed
        * in a map.
        * @property {string} [layerId] A unique layer identifier, preserved in the
@@ -256,9 +280,12 @@ define([
        * @property {number} [saturation=1] - A number that indicates the saturation of
        * the layer on the map. Less than 1.0 reduces the saturation while greater than
        * 1.0 increases it. This applies to raster (imagery) only.
-       * @property {boolean} [visible=true] - Set to true if the layer is visible on the
-       * map, false if it is hidden. This applies to raster (imagery) and vector assets,
-       * not to terrain assets.
+       * @property {boolean} [visible=true] Whether the layer starts switched on.
+       * @property {number} [minCameraHeight] Inclusive minimum camera height
+       * in metres. Omit for no lower limit.
+       * @property {number} [maxCameraHeight] Exclusive maximum camera height
+       * in metres. Omit for no upper limit. When both limits are set, the
+       * maximum must be greater than the minimum.
        * @property {string} [description] - A brief description about the asset, e.g.
        * which area it covers, the resolution, etc.
        * @property {string} [attribution] A credit or attribution to display along with
@@ -510,10 +537,28 @@ define([
           if (status === "error") this.handleError();
         });
 
+        // Check the zoom limits before the layer starts loading.
+        const min = this.get("minCameraHeight");
+        const max = this.get("maxCameraHeight");
+        if (
+          (min != null && !Number.isFinite(min)) ||
+          (max != null && !Number.isFinite(max))
+        ) {
+          this.setError(ZOOM_RANGE_ERRORS.INVALID_HEIGHT);
+        } else if (min != null && max != null && min >= max) {
+          this.setError(ZOOM_RANGE_ERRORS.INVALID_ORDER);
+        } else if (this.hasZoomRange()) {
+          this.set("zoomRangeStatus", ZOOM_RANGE_STATUS.PENDING);
+        }
+
         // Flush once after the attribute listeners, including any nested writes.
         let appearanceNeedsUpdate = false;
         this.on("change:opacity change:visible", () => {
           appearanceNeedsUpdate = true;
+        });
+        this.on("change:zoomRangeStatus", () => {
+          // A layer that hasn't loaded yet applies its styling when ready.
+          if (this.has("cesiumModel")) appearanceNeedsUpdate = true;
         });
         this.on("change", () => {
           if (!appearanceNeedsUpdate) return;
@@ -659,24 +704,19 @@ define([
       },
 
       /**
-       * Create the Cesium model for this asset, if it doesn't already exist and
-       * the asset is visible. If not visible, then wait until it becomes
-       * visible to create the model.
+       * Wait until the layer is on and in range to create its Cesium model.
        * @since 2.36.0
        */
       createCesiumModelWhenVisible() {
         if (this.get("cesiumModel")) return;
-        if (this.get("visible")) {
-          this.createCesiumModel();
-          return;
-        }
-
+        const events = "change:visible change:zoomRangeStatus";
         const loadWhenVisible = () => {
-          if (!this.get("visible")) return;
-          this.off("change:visible", loadWhenVisible);
+          if (!this.isEnabledAtCurrentHeight()) return;
+          this.off(events, loadWhenVisible);
           if (!this.get("cesiumModel")) this.createCesiumModel();
         };
-        this.on("change:visible", loadWhenVisible);
+        this.on(events, loadWhenVisible);
+        loadWhenVisible();
       },
 
       /**
@@ -1192,13 +1232,103 @@ define([
       },
 
       /**
-       * Checks that the visible attribute is set to true and that the opacity attribute
-       * is greater than zero. If both conditions are met, returns true.
-       * @returns {boolean} Returns true if the MapAsset has opacity > 0 and is visible.
+       * Check for a lower or upper camera height limit.
+       * @returns {boolean} Whether the layer has either limit
+       * @since 0.0.0
        */
+      hasZoomRange() {
+        return this.has("minCameraHeight") || this.has("maxCameraHeight");
+      },
+
+      /**
+       * Read the layer's bounds without copying or loading its data.
+       * @param {object} [options] Cesium options to check
+       * @returns {number[]|undefined} West, south, east and north in degrees
+       * if the rectangle is valid
+       * @since 0.0.0
+       */
+      getZoomRectangle(options = this.get("cesiumOptions")) {
+        const rectangle = options?.rectangle;
+        if (
+          Array.isArray(rectangle) &&
+          rectangle.length === 4 &&
+          rectangle.every(Number.isFinite) &&
+          Math.abs(rectangle[0]) <= 180 &&
+          Math.abs(rectangle[1]) <= 90 &&
+          Math.abs(rectangle[2]) <= 180 &&
+          Math.abs(rectangle[3]) <= 90 &&
+          rectangle[1] <= rectangle[3]
+        ) {
+          return rectangle;
+        }
+        return undefined;
+      },
+
+      /**
+       * Imagery providers and tileset manifests can supply bounds before
+       * the layer appears. Vector layers need a rectangle or loaded geometry.
+       * @returns {boolean} Whether Zoom can find a destination at this height
+       * @since 0.0.0
+       */
+      canZoomToExtent() {
+        if (this.get("status") === ERROR_STATUS) return false;
+        return (
+          !this.has("zoomRangeStatus") ||
+          !!this.getZoomRectangle() ||
+          typeof this.loadZoomExtent === "function"
+        );
+      },
+
+      /**
+       * Keep the camera inside the layer's zoom range. Leave up to a metre
+       * at each end so rounding can't hide the layer after the flight.
+       * @param {number} height Height in metres that fits the full extent
+       * @returns {number} Destination height in metres
+       * @since 0.0.0
+       */
+      getZoomHeight(height) {
+        const min = this.get("minCameraHeight") ?? -Infinity;
+        const max = this.get("maxCameraHeight") ?? Infinity;
+        const margin = Math.min(1, (max - min) / 2);
+        return Math.max(min + margin, Math.min(height, max - margin));
+      },
+
+      /**
+       * Check the camera height without changing the viewer's on/off choice.
+       * @param {number} height Camera height in metres
+       * @since 0.0.0
+       */
+      updateCameraHeight(height) {
+        const min = this.get("minCameraHeight");
+        const max = this.get("maxCameraHeight");
+        let status = null;
+        if (min != null && height < min - HEIGHT_TOLERANCE_METERS) {
+          status = ZOOM_RANGE_STATUS.TOO_LOW;
+        } else if (max != null && height >= max - HEIGHT_TOLERANCE_METERS) {
+          status = ZOOM_RANGE_STATUS.TOO_HIGH;
+        }
+        if (status !== this.get("zoomRangeStatus")) {
+          this.set("zoomRangeStatus", status);
+        }
+      },
+
+      /**
+       * A search can hide features while it refreshes. The layer stays
+       * enabled in the list and legend during that time.
+       * @returns {boolean} Whether the layer is on and in range
+       * @since 0.0.0
+       */
+      isEnabledAtCurrentHeight() {
+        return this.get("visible") && !this.has("zoomRangeStatus");
+      },
+
+      /** @returns {boolean} Whether the layer can currently be drawn */
       isVisible() {
-        if (this.get("temporarilyHidden") === true) return false;
-        return this.get("visible") && this.get("opacity") > 0;
+        return (
+          this.isEnabledAtCurrentHeight() &&
+          this.get("temporarilyHidden") !== true &&
+          this.get("opacity") > 0
+        );
       },
 
       /**

@@ -214,10 +214,10 @@ define([
       },
 
       /**
-       * Apply a map action from a viewfinder card by toggling layers and
-       * optionally navigating to coordinates.
-       * @param {ViewfinderCardModel} card The source card model.
-       * @param {ViewfinderCardAction} [action] The map action from the card.
+       * Show the card's layers, move to its destination and select its feature
+       * if the card specifies one.
+       * @param {ViewfinderCardModel} card Source card
+       * @param {ViewfinderCardAction} [action] Map action from the card
        * @since 2.38.0
        */
       applyMapAction(card, action) {
@@ -239,33 +239,34 @@ define([
           geoPoint = card.get("geoPoint");
         }
 
-        const layers =
-          typeof this.mapModel.getAllLayers === "function"
-            ? this.mapModel.getAllLayers()
-            : this.mapModel.get("allLayers")?.models || [];
+        const map = this.mapModel;
+        map.clearFeatureRestoreSession();
+        map.selectFeatures([]);
+        // Clearing an empty selection won't update the URL. Remove any
+        // shared features that were still loading when the card opened.
+        if (map.get("restoreState")?.activeFeatures?.length) {
+          map.syncSelectedFeaturesToUrl();
+        }
 
-        layers.forEach((layer) => {
+        map.getAllLayers().forEach((layer) => {
           layer.setVisibility(enabledLayerIds.includes(layer.get("layerId")));
         });
 
-        if (geoPoint) {
-          this.mapModel.zoomTo(geoPoint);
-        }
-
-        // If this card corresponds to a specific feature, select it on the
-        // map.
         const layer = card.get("featureLayer");
-        const featId = card.get("featureId");
-        if (layer && featId) {
-          const feature = layer.getFeatureById(featId);
-          if (feature) {
-            const featAttrs = layer.getFeatureAttributes(feature);
-            this.mapModel.selectFeatures([featAttrs]);
-          }
-        } else {
-          // close any open feature panels
-          this.mapModel.selectFeatures([]);
-        }
+        const featureId = card.get("featureId");
+        const canSelect =
+          featureId && layer?.getFeatureById && layer.get("visible");
+        // Only layers with zoom limits need the camera height on arrival.
+        const flyFirst = geoPoint && canSelect && layer.hasZoomRange();
+        if (geoPoint && !flyFirst) map.zoomTo(geoPoint);
+        if (!canSelect) return;
+
+        const selection = map.featureRestoreController.prepareCardSelection(
+          layer,
+          featureId,
+        );
+        if (flyFirst) map.zoomTo({ ...geoPoint.toJSON(), ...selection });
+        else selection.complete();
       },
 
       /**

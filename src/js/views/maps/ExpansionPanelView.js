@@ -104,11 +104,13 @@ define(["underscore", "backbone", "text!templates/maps/expansion-panel.html"], (
       /** Force the panel's content to be hidden. */
       collapse() {
         this.$el.removeClass(CLASS_NAMES.EXPANDED);
+        this.$(`.${CLASS_NAMES.TOGGLE}`).attr("aria-expanded", "false");
       },
 
       /** Force the panel's content to be shown. */
       open() {
         this.$el.addClass(CLASS_NAMES.EXPANDED);
+        this.$(`.${CLASS_NAMES.TOGGLE}`).attr("aria-expanded", "true");
         this.panelsModel?.maybeCollapseOthers(this);
       },
 
