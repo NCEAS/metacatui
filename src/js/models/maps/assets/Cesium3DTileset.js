@@ -567,7 +567,6 @@ define([
       getColorFunction: function () {
         try {
           const model = this;
-          // Opacity of the entire layer is set by using it as the alpha for each color
           const opacity = model.get("opacity");
           const fields = model.getColorFields();
           const sourceFields = model.getSourceFields(fields);
@@ -577,27 +576,18 @@ define([
           ).getDefaultColor();
 
           const evaluateColor = function (feature) {
-            let featureOpacity = opacity;
-            // If the feature is currently selected, set the opacity to max (otherwise the
-            // 'silhouette' borders in the map do not show in the Cesium widget)
-            if (model.featureIsSelected(feature)) {
-              featureOpacity = MAX_OPACITY; // Slightly less than 1 to avoid z-fighting
-            }
-            const rgb = model.usesFeatureType(feature)
+            const color = model.usesFeatureType(feature)
               ? model.getColor(
                   model.getFieldsFromFeature(feature, fields, sourceFields),
                 )
               : defaultColor;
-            if (rgb) {
-              return new Cesium.Color(
-                rgb.red,
-                rgb.green,
-                rgb.blue,
-                featureOpacity,
-              );
-            } else {
-              return new Cesium.Color();
-            }
+            if (!color) return new Cesium.Color();
+
+            // Selected features need maximum opacity for the silhouette to show.
+            const alpha = model.featureIsSelected(feature)
+              ? MAX_OPACITY
+              : color.alpha * opacity;
+            return new Cesium.Color(color.red, color.green, color.blue, alpha);
           };
           return evaluateColor;
         } catch (error) {
