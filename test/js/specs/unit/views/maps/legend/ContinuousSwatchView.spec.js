@@ -48,6 +48,29 @@ define([
           .and.include("0.6) 25%");
       });
 
+      it("uses the final colour in the legend gradient when the last two stops resolve to the same value", () => {
+        const palette = state.view.model;
+        palette.get("colors").reset([
+          { value: 0, color: "#ffffff00" },
+          { value: 1, color: "#00ff004c" },
+          { value: "max", color: "#0000ff" },
+        ]);
+
+        palette.set("maxVal", 1);
+        const { backgroundImage, maskImage } =
+          state.harness.getSwatch()[0].style;
+        for (const gradient of [backgroundImage, maskImage]) {
+          expect(gradient)
+            .to.include("rgb(0, 0, 255)")
+            .and.not.include("(0, 255, 0");
+        }
+
+        palette.set("maxVal", 2);
+        expect(state.harness.getSwatch()[0].style.backgroundImage).to.include(
+          "rgb(0, 255, 0) 50%",
+        );
+      });
+
       it("rerenders when minVal/maxVal of the palette changes", () => {
         // Because of how backbone event handlers are triggered, we have to bind spy before the object creation.
         // https://stackoverflow.com/questions/8441612/why-is-this-sinon-spy-not-being-called-when-i-run-this-test
