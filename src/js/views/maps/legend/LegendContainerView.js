@@ -68,7 +68,7 @@ define([
         this.layers.forEach((layer) => {
           this.listenTo(
             layer,
-            "change:visible change:hideInLegend change:colorPalette",
+            "change:visible change:zoomRangeStatus change:hideInLegend change:colorPalette",
             this.updateLegend,
           );
         });
@@ -93,7 +93,7 @@ define([
         this.layers.forEach((layer) => {
           const palette = layer.get("colorPalette");
           if (
-            !layer.get("visible") ||
+            !layer.isEnabledAtCurrentHeight() ||
             layer.get("hideInLegend") ||
             !palette ||
             palette.get("colors").isEmpty()

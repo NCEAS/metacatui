@@ -1,15 +1,21 @@
 define([
   "views/maps/LayerItemView",
+  "views/maps/LayerListView",
+  "collections/maps/MapAssets",
   "models/maps/assets/MapAsset",
   "collections/maps/VectorFilters",
   "/test/js/specs/unit/views/maps/LayerItemViewHarness.js",
   "/test/js/specs/shared/clean-state.js",
+  `text!${MetacatUI.root}/css/map-view.css`,
 ], (
   LayerItemView,
+  LayerListView,
+  MapAssets,
   MapAsset,
   VectorFilters,
   LayerItemViewHarness,
   cleanState,
+  mapCSS,
 ) => {
   const expect = chai.expect;
   const { CLASS_NAMES } = LayerItemView;
@@ -24,6 +30,8 @@ define([
 
       return { view, harness };
     }, beforeEach);
+
+    afterEach(() => state.view.remove());
 
     describe("Initialization", () => {
       it("creates an LayerItemView instance", () => {
@@ -97,6 +105,142 @@ define([
     });
 
     describe("visibility toggle", () => {
+      it("keeps the row highlighted while a search refresh hides the layer", () => {
+        const { view } = state;
+        view.model.set("temporarilyHidden", true);
+        view.render();
+        expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
+      });
+
+      describe("unavailable layers", () => {
+        const styleId = "layerItemTestStyles";
+        before(() => MetacatUI.appModel.addCSS(mapCSS, styleId));
+        after(() => MetacatUI.appModel.removeCSS(styleId));
+
+        it("keeps the layer listed and explains why equal zoom limits are invalid", () => {
+          const collection = new MapAssets([
+            {
+              label: "Trees",
+              type: "GeoJsonDataSource",
+              minCameraHeight: 0,
+              maxCameraHeight: 0,
+            },
+          ]);
+          const list = new LayerListView({ collection }).render();
+          document.body.append(list.el);
+          try {
+            expect(list.el.textContent).to.contain("Trees");
+            const eye = list.el.querySelector(
+              `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
+            );
+            expect(eye.getAttribute("aria-disabled")).to.equal("true");
+            expect(
+              getComputedStyle(
+                eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`),
+              ).display,
+            ).not.to.equal("none");
+            expect(list.el.querySelector(`.${CLASS_NAMES.WARNING_ICON}`)).to
+              .exist;
+            collection.at(0).updateCameraHeight(100);
+            eye.focus();
+            const message = document.getElementById(
+              eye.getAttribute("aria-describedby"),
+            ).textContent;
+            expect(message).to.include(
+              "The minimum camera height must be less than the maximum camera height.",
+            );
+            eye.click();
+            expect(collection.at(0).get("visible")).to.be.false;
+          } finally {
+            list.remove();
+          }
+          expect(document.querySelector(`.${CLASS_NAMES.TOOLTIP}`)).to.be.null;
+        });
+
+        it("shows the zoom hint on hover, focus and click without turning the layer off", () => {
+          const { view, harness } = state;
+          view.isCategorized = true;
+          view.render();
+          document.body.append(view.el);
+          const eye = harness.getVisibilityToggle()[0];
+          const open = eye.querySelector(`.${CLASS_NAMES.VISIBILITY_ICON}`);
+          const closed = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
+          const tooltip = () =>
+            document.querySelector(
+              `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
+            );
+          const hint = "Zoom in to see this layer";
+
+          view.model.set("maxCameraHeight", 200);
+          view.model.updateCameraHeight(200);
+          expect(eye.getAttribute("aria-disabled")).to.equal("true");
+          expect(eye.getAttribute("aria-label")).to.contain("Layer label");
+          expect(eye.getAttribute("aria-pressed")).to.equal("true");
+          expect(getComputedStyle(open).display).to.equal("none");
+          expect(getComputedStyle(closed).display).not.to.equal("none");
+          expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.false;
+          expect(
+            document.getElementById(eye.getAttribute("aria-describedby"))
+              .textContent,
+          ).to.equal(hint);
+
+          view.$el.trigger("mouseenter");
+          expect(tooltip()?.textContent).to.equal(hint);
+          view.$el.trigger("mouseleave");
+          expect(tooltip()).to.be.null;
+
+          eye.focus();
+          expect(tooltip()?.textContent).to.equal(hint);
+          eye.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+          expect(tooltip()).to.be.null;
+          eye.click();
+          expect(tooltip()?.textContent).to.equal(hint);
+          expect(view.model.get("visible")).to.be.true;
+
+          view.model.updateCameraHeight(199);
+          expect(document.activeElement).to.equal(eye);
+          expect(eye.getAttribute("aria-disabled")).to.equal("false");
+          expect(eye.hasAttribute("aria-describedby")).to.be.false;
+          expect(tooltip()).to.be.null;
+          expect(getComputedStyle(closed).display).to.equal("none");
+          expect(getComputedStyle(open).display).not.to.equal("none");
+          expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
+        });
+
+        it("shows the error until recovery and leaves the layer switched off", () => {
+          const { view, harness } = state;
+          document.body.append(view.el);
+          const eye = harness.getVisibilityToggle()[0];
+          const closed = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
+          const icon = harness.getLayerIconVisibilityToggle();
+          const explanation = () =>
+            document.getElementById(eye.getAttribute("aria-describedby"))
+              .textContent;
+
+          view.model.set({ minCameraHeight: 100, visible: false });
+          view.model.updateCameraHeight(99);
+          eye.click();
+          expect(view.model.get("visible")).to.be.false;
+          expect(eye.getAttribute("aria-pressed")).to.equal("false");
+          expect(explanation()).to.equal("Zoom out to see this layer");
+          expect(getComputedStyle(icon).display).to.equal("none");
+          expect(getComputedStyle(closed).display).not.to.equal("none");
+
+          view.model.setError("Layer failed to load");
+          expect(explanation()).to.contain("Layer failed to load");
+          expect(getComputedStyle(closed).display).not.to.equal("none");
+          view.model.setReady();
+          expect(explanation()).to.equal("Zoom out to see this layer");
+
+          view.model.updateCameraHeight(100);
+          expect(view.model.get("visible")).to.be.false;
+          expect(getComputedStyle(icon).display).not.to.equal("none");
+          expect(getComputedStyle(closed).display).to.equal("none");
+        });
+      });
+
       it("keeps a failed layer hidden when its row or eye is clicked and allows opening Settings", () => {
         const { view } = state;
         const asset = view.model;
@@ -243,18 +387,13 @@ define([
         const errorMessage = "Layer source is unavailable.";
         document.body.append(view.el);
 
-        try {
-          view.model.setError(errorMessage);
-          view.$el.tooltip("show");
+        view.model.setError(errorMessage);
+        view.$el.tooltip("show");
 
-          const tooltip = document.body.querySelector(
-            `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
-          );
-          expect(tooltip?.textContent).to.contain(errorMessage);
-        } finally {
-          view.$el.tooltip("destroy");
-          view.remove();
-        }
+        const tooltip = document.body.querySelector(
+          `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
+        );
+        expect(tooltip?.textContent).to.contain(errorMessage);
       });
 
       it("shows loading icon only when layer is visible", () => {

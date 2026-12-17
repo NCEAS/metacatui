@@ -1226,8 +1226,14 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   opacity: var(--map-no-brightness-or-opacity-tweaks, 0.5);
 }
 
+.list-item__visibility-toggle[aria-disabled="false"] > .icon-eye-close,
+.list-item__visibility-toggle[aria-disabled="true"] > :first-child {
+  display: none;
+}
+
 .list-item__visibility-toggle[aria-disabled="true"] {
   cursor: not-allowed;
+  color: var(--portal-col-neutral-4, #858585);
 }
 
 /*****************************************************************************************
