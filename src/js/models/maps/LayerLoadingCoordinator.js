@@ -98,6 +98,7 @@ define(["showdownXssFilter"], (sanitizeHTML) => {
   function isTrackedLayerLoading(layer) {
     if (!shouldTrackLayerLoading(layer)) return false;
     if (layer?.get("visible") !== true) return false;
+    if (layer.get("zoomRangeStatus")) return false;
     if (layer.get("status") === "error") return false;
     if (layer.get("status") === "loading") return true;
 
