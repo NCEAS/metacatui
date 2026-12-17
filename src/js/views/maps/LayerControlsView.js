@@ -30,6 +30,7 @@ define([
     colorBy: `${BASE_CLASS}__color-by`,
     colorIcon: "icon-tint",
     palette: `${BASE_CLASS}__palette`,
+    previewFrame: `${BASE_CLASS}__preview-frame`,
     preview: `${BASE_CLASS}__preview`,
     filter: `${BASE_CLASS}__filter`,
     filterIcon: "icon-filter",
@@ -178,7 +179,12 @@ define([
           preview.className = CLASS_NAMES.preview;
           preview.setAttribute(PALETTE_INDEX_ATTRIBUTE, index);
           preview.setAttribute("aria-hidden", "true");
-          option.append(preview);
+
+          // Keep the border outside the gradient's opacity mask.
+          const frame = document.createElement("span");
+          frame.className = CLASS_NAMES.previewFrame;
+          frame.append(preview);
+          option.append(frame);
 
           // Fomantic copies the selected preview into the closed field.
           // Find both copies again each time the range changes.
