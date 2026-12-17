@@ -891,7 +891,7 @@ define([
        * @param {object} [options] Additional options for the camera flight
        */
       flyTo(target, options) {
-        this.interactions.cancelLayerZoom();
+        this.interactions.cancelPendingZoom();
         // Cesium can't cancel a flight that's still queued for the next frame.
         if (typeof this.zoomTarget?.cancel === "function") {
           this.zoomTarget.cancel();
@@ -910,8 +910,9 @@ define([
        * zoom limits use {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyTo|flyTo}.
        * Bounding spheres and other layers use
        * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyToBoundingSphere|flyToBoundingSphere}
+       * @returns {Promise<void>} Resolves once the widget handles the target
        */
-      completeFlight(target, options) {
+      async completeFlight(target, options) {
         try {
           // A target is required
           if (!target) return;
@@ -932,30 +933,11 @@ define([
             return;
           }
 
-          // If the target is some type of map asset, then get a Bounding Sphere
-          // for that asset and call this function again.
           if (
             target instanceof MapAsset &&
             typeof target.getBoundingSphere === "function"
           ) {
-            // Pass the dataSourceDisplay for CesiumVectorData models
-            target
-              .getBoundingSphere(view.dataSourceDisplay)
-              .then(function (assetBoundingSphere) {
-                // Base value offset required to zoom in close enough to 3D
-                // tiles for them to render.
-                if (
-                  target instanceof Cesium3DTileset &&
-                  !Cesium.defined(options.offset)
-                ) {
-                  options.offset = new Cesium.HeadingPitchRange(
-                    0.0,
-                    -0.5,
-                    assetBoundingSphere.radius,
-                  );
-                }
-                view.flyTo(assetBoundingSphere, options);
-              });
+            await view.zoomToBoundingSphere(target, options);
             return;
           }
 
@@ -964,17 +946,13 @@ define([
           // resolves. There's no native way of getting the bounding sphere or
           // location from a 3DTileFeature!
           if (target instanceof Feature) {
-            // If the object saved in the Feature is an Entity, then this
-            // function will get the bounding sphere for the entity on the next
-            // run.
-            // check if the layer is displayReady
             const layer = target.get("mapAsset");
-            const displayReady = layer.get("displayReady");
-            if (!displayReady) {
-              // Must wait for layer to be rendered in via the dataSourceDisplay
-              // before we can get the bounding sphere for the feature.
-              view.listenToOnce(layer, "change:displayReady", () => {
-                view.flyTo(target, options);
+            if (!layer.get("displayReady")) {
+              const signal = view.interactions.beginPendingZoom(layer);
+              const retry = () => view.flyTo(target, options);
+              view.listenToOnce(layer, "change:displayReady", retry);
+              signal.addEventListener("abort", () => {
+                view.stopListening(layer, "change:displayReady", retry);
               });
               return;
             }
@@ -987,13 +965,7 @@ define([
           if (entity instanceof Cesium.Entity) {
             const layer = entity.entityCollection?.owner?.mapAssetModel;
             view.dataSourceDisplay._ready = true;
-            view.getBoundingSphereFromEntity(entity).then((bounds) => {
-              if (layer?.hasZoomRange()) {
-                view.flyToLayerBounds(layer, bounds, options);
-              } else {
-                view.flyTo(bounds, options);
-              }
-            });
+            await view.zoomToBoundingSphere(layer, options, entity);
             return;
           }
 
@@ -1030,7 +1002,50 @@ define([
         }
       },
 
-      getBoundingSphereFromEntity(entity) {
+      /**
+       * Zoom to a layer or feature unless the viewer has chosen another
+       * target or closed the map.
+       * @param {MapAsset|undefined} layer Layer that owns the target, if any
+       * @param {object} options Cesium camera flight options
+       * @param {Cesium.Entity} [entity] Feature to fit within the layer
+       * @returns {Promise<void>} Resolves when the bounds lookup finishes
+       * @since 0.0.0
+       */
+      async zoomToBoundingSphere(layer, options, entity) {
+        const signal = this.interactions.beginPendingZoom(layer);
+        try {
+          const bounds = entity
+            ? await this.getBoundingSphereFromEntity(entity, signal)
+            : await layer.getBoundingSphere(this.dataSourceDisplay);
+          if (signal.aborted || !bounds) return;
+
+          if (layer?.hasZoomRange()) {
+            this.flyToLayerBounds(layer, bounds, options);
+            return;
+          }
+          // Fly close enough for Cesium to render the 3D tiles.
+          if (
+            layer instanceof Cesium3DTileset &&
+            !Cesium.defined(options.offset)
+          ) {
+            const offset = new Cesium.HeadingPitchRange(0, -0.5, bounds.radius);
+            this.flyTo(bounds, { ...options, offset });
+            return;
+          }
+          this.flyTo(bounds, options);
+        } finally {
+          if (!signal.aborted) this.interactions.cancelPendingZoom();
+        }
+      },
+
+      /**
+       * Poll Cesium until it can measure the feature or the zoom is cancelled.
+       * @param {Cesium.Entity} entity Feature to measure
+       * @param {AbortSignal} signal Stops the timer when the zoom is cancelled
+       * @returns {Promise<Cesium.BoundingSphere|null>} Feature bounds or null
+       * if the zoom was cancelled
+       */
+      getBoundingSphereFromEntity(entity, signal) {
         const view = this;
         const entityBoundingSphere = new Cesium.BoundingSphere();
         const readyState = Cesium.BoundingSphereState.DONE;
@@ -1068,6 +1083,10 @@ define([
               reject("Failed to get bounding sphere for entity.");
             }
           }, 100);
+          signal.addEventListener("abort", () => {
+            clearInterval(interval);
+            resolve(null);
+          });
         });
       },
 
@@ -1981,7 +2000,7 @@ define([
       onClose() {
         this.isClosed = true;
         this.model.clearFeatureRestoreSession();
-        this.interactions.cancelLayerZoom();
+        this.interactions.cancelPendingZoom();
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
         this.removeCameraListeners();
