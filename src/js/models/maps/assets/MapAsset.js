@@ -19,6 +19,8 @@ define([
 ) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
   const ERROR_STATUS = "error";
+  // Cesium can report a height a few micrometres below the target.
+  const HEIGHT_TOLERANCE_METERS = 1e-5;
   const ZOOM_RANGE_STATUS = {
     PENDING: "pending",
     TOO_LOW: "tooLow",
@@ -1300,9 +1302,9 @@ define([
         const min = this.get("minCameraHeight");
         const max = this.get("maxCameraHeight");
         let status = null;
-        if (min != null && height < min) {
+        if (min != null && height < min - HEIGHT_TOLERANCE_METERS) {
           status = ZOOM_RANGE_STATUS.TOO_LOW;
-        } else if (max != null && height >= max) {
+        } else if (max != null && height >= max - HEIGHT_TOLERANCE_METERS) {
           status = ZOOM_RANGE_STATUS.TOO_HIGH;
         }
         if (status !== this.get("zoomRangeStatus")) {
