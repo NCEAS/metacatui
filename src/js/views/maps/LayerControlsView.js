@@ -120,7 +120,8 @@ define([
         const palettes = model.get("colorPalettes");
         const options = palettes.map((palette) => ({
           value: palette.get("property"),
-          label: palette.get("label") || palette.get("property"),
+          label: palette.get("label"),
+          allowLabelFormatting: true,
         }));
         const select = new LayerSelectView({
           options,
@@ -139,6 +140,11 @@ define([
         // The palette index lets us update both copies without changing focus.
         const items = select.menuEl.querySelectorAll('[role="option"]');
         items.forEach((item, index) => {
+          // Keep the flex gap between the whole label and its preview.
+          const label = document.createElement("span");
+          label.append(...item.childNodes);
+          item.append(label);
+
           const palette = palettes[index];
           if (!palette.get("colors").length) return;
           const preview = document.createElement("span");

@@ -3,9 +3,10 @@
 define([
   "underscore",
   "backbone",
+  "common/Utilities",
   "text!templates/maps/vector-filter-panel.html",
   "views/maps/LayerSelectView",
-], (_, Backbone, Template, LayerSelectView) => {
+], (_, Backbone, Utilities, Template, LayerSelectView) => {
   const CLASS_NAMES = {
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
@@ -79,12 +80,13 @@ define([
       },
 
       /**
-       * Use the Color by label even when the palette is continuous.
-       * Only categorical palettes supply filter values.
+       * Find the label shown in Color by for this property. Continuous
+       * palettes can supply labels even though they don't supply filter values.
        * @param {VectorFilter} filter The filter to label
-       * @returns {string} The configured label or property name
+       * @returns {string|null|undefined} The configured palette label, if any
+       * @since 0.0.0
        */
-      getPropertyLabel(filter) {
+      getPaletteLabel(filter) {
         const property = filter.get("property");
         const palettes = this.model.get("colorPalettes") || [
           this.model.get("colorPalette"),
@@ -92,14 +94,15 @@ define([
         const palette = palettes.find(
           (item) => item?.get("property") === property,
         );
-        return palette?.get("label") || property;
+        return palette?.get("label");
       },
 
       /** Show the layer's filterable properties in the dropdown */
       renderPropertySelect() {
         const options = this.editableFilters.map((filter) => ({
-          label: this.getPropertyLabel(filter),
+          label: this.getPaletteLabel(filter),
           value: filter.get("property"),
+          allowLabelFormatting: true,
         }));
         const property = this.filterModel.get("property");
         this.propertySelect = this.renderSelect(
@@ -159,17 +162,21 @@ define([
             options,
             selected: this.filterModel.get("values"),
             placeholderText: LABELS.values,
-            inputLabel: this.propertySelect
-              ? LABELS.values
-              : this.getPropertyLabel(this.filterModel) || LABELS.values,
+            inputLabel: LABELS.values,
             showSelectionCount: true,
           },
         );
         if (!this.propertySelect) {
+          const { labelEl } = this.valuesSelect;
+          Utilities.setInlineLabel(
+            labelEl,
+            this.getPaletteLabel(this.filterModel),
+            this.filterModel.get("property") || LABELS.values,
+          );
           // Move the label Fomantic linked to the search input.
           this.el
             .querySelector(`.${this.classes.filterPropertyDropdownContainer}`)
-            .replaceChildren(this.valuesSelect.labelEl);
+            .replaceChildren(labelEl);
         }
         this.listenTo(
           this.valuesSelect.model,
