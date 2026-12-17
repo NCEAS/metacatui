@@ -45,6 +45,7 @@ define([
     "globeBaseColor",
     "debug",
     "show3DTilesInspector",
+    "featureRestoreTimeoutMs",
   ];
 
   /**
@@ -257,6 +258,8 @@ define([
        * layer's `cesiumOptions`. `cesiumOptions`.
        * @property {boolean} [show3DTilesInspector=false] - Whether or not to
        * show Cesium's built-in 3D Tiles inspector widget for tileset debugging.
+       * @property {number} [featureRestoreTimeoutMs=15000] How long to wait
+       * in milliseconds for features requested by a shared link or Viewfinder.
        * @property {MapConfig#ZoomPresets} [zoomPresets] @deprecated use
        * ViewfinderCards instead.
        * @property {MapConfig#ZoomPresetCategory[]} [zoomPresetCategories] @deprecated
