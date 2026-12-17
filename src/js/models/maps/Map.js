@@ -842,8 +842,7 @@ define([
           this.listenTo(layers, "update reset", this.handleLayerGroupMutation);
         });
 
-        this.refreshAllLayers();
-        LayerLoadingCoordinator.updateLayerLoadingState(this);
+        this.handleLayerGroupMutation();
       },
 
       /**
@@ -1161,7 +1160,6 @@ define([
       resetLayers() {
         const newLayers = new MapAssets(this.defaults().layers);
         this.set("layers", newLayers);
-        this.refreshAllLayers();
         return newLayers;
       },
 
@@ -1251,9 +1249,7 @@ define([
         if (!layers) {
           layers = this.get("layers") || this.resetLayers();
         }
-        const added = layers.addAsset(asset, this);
-        this.refreshAllLayers();
-        return added;
+        return layers.addAsset(asset, this);
       },
 
       /**
@@ -1269,7 +1265,6 @@ define([
         layerGroups.forEach((layers) => {
           if (layers) layers.remove(asset.cid);
         });
-        this.refreshAllLayers();
       },
 
       /**
