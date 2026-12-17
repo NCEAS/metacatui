@@ -111,13 +111,13 @@ define([
       },
 
       /**
-       * Keep the selected property and its preview in sync with the layer.
+       * Build the Color by dropdown and keep it in sync with the layer.
        * @param {HTMLElement} settings The layer's controls
        * @param {string} paletteId The input ID referenced by the Color by label
        */
       renderPaletteSelect(settings, paletteId) {
-        const { model } = this;
-        const palettes = model.get("colorPalettes");
+        const layer = this.model;
+        const palettes = layer.get("colorPalettes");
         const options = palettes.map((palette) => ({
           value: palette.get("property"),
           label: palette.get("label"),
@@ -130,56 +130,66 @@ define([
           inputLabel: null,
         });
         this.paletteSelect = select;
+
         settings.querySelector(`.${CLASS_NAMES.palette}`).append(select.el);
         select.render();
         select.$search[0].id = paletteId;
         select.menuEl.setAttribute("aria-label", LABELS.colorBy);
         select.$selectUI.dropdown("setting", "match", "text");
+        this.renderPalettePreviews(select, palettes);
 
-        // Fomantic copies the selected preview into the closed field.
-        // The palette index lets us update both copies without changing focus.
-        const items = select.menuEl.querySelectorAll('[role="option"]');
-        items.forEach((item, index) => {
+        const syncLayerFromSelection = (_model, [selectedProperty]) => {
+          const palette = palettes.find(
+            (candidate) => candidate.get("property") === selectedProperty,
+          );
+          if (palette) layer.set("colorPalette", palette);
+        };
+        this.listenTo(select.model, "change:selected", syncLayerFromSelection);
+
+        const syncSelectionFromLayer = () => {
+          const layerProperty = layer.get("colorPalette").get("property");
+          const [selectedProperty] = select.model.get("selected");
+          if (selectedProperty === layerProperty) return;
+
+          select.model.set("selected", [layerProperty], { silent: true });
+          select.showSelected();
+        };
+        syncSelectionFromLayer();
+        this.listenTo(layer, "change:colorPalette", syncSelectionFromLayer);
+      },
+
+      /**
+       * Show a preview beside each label and update it when the range changes.
+       * @param {LayerSelectView} select The Color by dropdown
+       * @param {AssetColorPalette[]} palettes The palettes in menu order
+       */
+      renderPalettePreviews(select, palettes) {
+        const options = select.menuEl.querySelectorAll('[role="option"]');
+        options.forEach((option, index) => {
           // Keep the flex gap between the whole label and its preview.
           const label = document.createElement("span");
-          label.append(...item.childNodes);
-          item.append(label);
+          label.append(...option.childNodes);
+          option.append(label);
 
           const palette = palettes[index];
           if (!palette.get("colors").length) return;
+
           const preview = document.createElement("span");
           preview.className = CLASS_NAMES.preview;
           preview.setAttribute(PALETTE_INDEX_ATTRIBUTE, index);
           preview.setAttribute("aria-hidden", "true");
-          item.append(preview);
+          option.append(preview);
 
+          // Fomantic copies the selected preview into the closed field.
+          // Find both copies again each time the range changes.
+          const previewSelector = `[${PALETTE_INDEX_ATTRIBUTE}="${index}"]`;
           const updatePreview = () => {
-            select
-              .$(`[${PALETTE_INDEX_ATTRIBUTE}="${index}"]`)
-              .css(palette.getGradientStyle(PREVIEW_DIRECTION));
+            const $previews = select.$(previewSelector);
+            $previews.css(palette.getGradientStyle(PREVIEW_DIRECTION));
           };
           updatePreview();
           this.listenTo(palette, "change:minVal change:maxVal", updatePreview);
         });
-
-        this.listenTo(
-          select.model,
-          "change:selected",
-          (_select, [property]) => {
-            const palette = palettes.find(
-              (item) => item.get("property") === property,
-            );
-            if (palette) model.set("colorPalette", palette);
-          },
-        );
-        const updatePalette = () => {
-          const property = model.get("colorPalette").get("property");
-          if (select.model.get("selected")[0] === property) return;
-          select.model.set("selected", [property], { silent: true });
-          select.showSelected();
-        };
-        updatePalette();
-        this.listenTo(model, "change:colorPalette", updatePalette);
       },
 
       /** Remove the layer's description and controls */
