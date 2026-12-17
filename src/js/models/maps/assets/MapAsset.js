@@ -18,8 +18,6 @@ define([
   dayjs,
 ) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
-  const IMAGERY_MODEL_TYPE = "CesiumImagery";
-  const TILESET_MODEL_TYPE = "Cesium3DTileset";
   const ERROR_STATUS = "error";
   const ZOOM_RANGE_STATUS = {
     PENDING: "pending",
@@ -1275,9 +1273,22 @@ define([
         return (
           !this.has("zoomRangeStatus") ||
           !!this.getZoomRectangle() ||
-          this.type === IMAGERY_MODEL_TYPE ||
-          this.type === TILESET_MODEL_TYPE
+          typeof this.loadZoomExtent === "function"
         );
+      },
+
+      /**
+       * Keep the camera inside the layer's zoom range. Leave up to a metre
+       * at each end so rounding can't hide the layer after the flight.
+       * @param {number} height Height in metres that fits the full extent
+       * @returns {number} Destination height in metres
+       * @since 0.0.0
+       */
+      getZoomHeight(height) {
+        const min = this.get("minCameraHeight") ?? -Infinity;
+        const max = this.get("maxCameraHeight") ?? Infinity;
+        const margin = Math.min(1, (max - min) / 2);
+        return Math.max(min + margin, Math.min(height, max - margin));
       },
 
       /**

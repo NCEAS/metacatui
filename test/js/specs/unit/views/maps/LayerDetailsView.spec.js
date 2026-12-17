@@ -383,6 +383,24 @@ define([
       expectControlsVisible(false);
     });
 
+    it("disables Zoom outside the layer's range when its extent is unknown", () => {
+      const zoomTo = sinon.stub();
+      const asset = new MapAsset({
+        visible: false,
+        maxCameraHeight: 100,
+        mapModel: { zoomTo },
+      });
+      asset.updateCameraHeight(100);
+      openPanel(asset);
+      const button = view.el.querySelector(zoomButton);
+      expect(button.disabled).to.be.true;
+      button.click();
+      asset.updateCameraHeight(50);
+      expect(button.disabled).to.be.false;
+      expect(asset.get("visible")).to.be.false;
+      expect(zoomTo.called).to.be.false;
+    });
+
     it("shows the layer and restores cleared filters when zooming to its extent", () => {
       const zoomTo = sinon.stub();
       const filters = new VectorFilters([

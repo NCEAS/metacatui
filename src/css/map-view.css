@@ -1446,6 +1446,15 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   text-align: center;
 }
 
+.layer-details__zoom[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.layer-details__zoom[aria-busy="true"] {
+  cursor: progress;
+}
+
 @container (max-width: 25rem) {
   /* Zoom is hidden when the layer has an error. */
   .layer-details__actions:has(> :nth-child(4 of :not([hidden]))) {

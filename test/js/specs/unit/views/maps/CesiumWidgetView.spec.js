@@ -1,5 +1,6 @@
 define([
   "views/maps/CesiumWidgetView",
+  "views/maps/LayerDetailsView",
   "collections/maps/MapAssets",
   "collections/maps/AssetCategories",
   "models/maps/assets/MapAsset",
@@ -7,6 +8,7 @@ define([
   "/test/js/specs/shared/clean-state.js",
 ], (
   CesiumWidgetView,
+  LayerDetailsView,
   MapAssets,
   AssetCategories,
   MapAsset,
@@ -33,6 +35,251 @@ define([
     describe("Initialization", () => {
       it("creates a CesiumWidgetView instance", () => {
         state.view.should.be.instanceof(CesiumWidgetView);
+      });
+    });
+
+    describe("Zoom to a layer with camera height limits", () => {
+      const { classes } = LayerDetailsView.prototype;
+
+      beforeEach(() => {
+        const { view } = state;
+        view.el.style.cssText = "width: 800px; height: 600px";
+        document.body.append(view.el);
+        view.renderWidget();
+      });
+      afterEach(() => {
+        state.view.onClose();
+        state.view.remove();
+      });
+
+      it("centres on a large rectangle below the maximum height without fetching GeoJSON", () => {
+        const { view } = state;
+        const layer = new MapAssets([
+          {
+            type: "GeoJsonDataSource",
+            maxCameraHeight: 20000,
+            cesiumOptions: {
+              data: "trees.geojson",
+              rectangle: [-124, 47, -122, 49],
+            },
+          },
+        ]).at(0);
+        layer.updateCameraHeight(100000);
+        const load = sinon.spy(layer, "createCesiumModel");
+        view.completeFlight(layer, { duration: 0 });
+        const position = view.camera.positionCartographic;
+        expect(Cesium.Math.toDegrees(position.longitude)).to.be.closeTo(
+          -123,
+          0.01,
+        );
+        expect(Cesium.Math.toDegrees(position.latitude)).to.be.closeTo(
+          48,
+          0.01,
+        );
+        expect(position.height).to.be.within(19998, 19999.999);
+        expect(load.called).to.be.false;
+      });
+
+      it("turns on the layer and fits the whole rectangle when the range allows", () => {
+        const { view } = state;
+        const rectangle = [-123, 48, -122.99, 48.01];
+        const layers = new MapAssets([
+          {
+            type: "OpenStreetMapImageryProvider",
+            visible: false,
+            maxCameraHeight: 20000,
+            cesiumOptions: { rectangle },
+          },
+        ]);
+        const layer = layers.at(0);
+        layers.setMapModel(view.model);
+        view.model.set("layers", layers);
+        view.addAsset(layer);
+        view.setNavigationListeners();
+        view.setCameraListeners();
+        view.updateCameraPosition();
+        const details = new LayerDetailsView({
+          model: layer,
+          isOpen: true,
+        }).render();
+        const fit = view.camera.getRectangleCameraCoordinates(
+          Cesium.Rectangle.fromDegrees(...rectangle),
+        );
+        expect(layer.get("zoomRangeStatus")).to.equal("tooHigh");
+        const button = details.el.querySelector("button." + classes.zoom);
+        expect(button.textContent).to.include("Zoom to layer");
+        button.click();
+        details.remove();
+        expect(layer.get("visible")).to.be.true;
+        expect(layer.isVisible()).to.be.false;
+        expect(view.zoomTarget).to.equal(layer);
+        expect(layer.has("cesiumModel")).to.be.false;
+        view.zoomOptions = { duration: 0 };
+        view.postRender();
+        view.camera.moveEnd.raiseEvent();
+        expect(layer.isVisible()).to.be.true;
+        expect(view.scene.imageryLayers.length).to.equal(1);
+        expect(
+          Cesium.Cartesian3.distance(view.camera.position, fit),
+        ).to.be.below(0.01);
+      });
+
+      it("zooms to hidden GeoJSON features without downloading them again", async () => {
+        const { view } = state;
+        const layer = new MapAssets([
+          {
+            type: "GeoJsonDataSource",
+            maxCameraHeight: 20000,
+            cesiumOptions: {
+              data: {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: [-123, 48] },
+              },
+            },
+          },
+        ]).at(0);
+        view.setUpDataSourceDisplay();
+        view.addAsset(layer);
+        const load = sinon.spy(layer, "createCesiumModel");
+        layer.updateCameraHeight(20000);
+        expect(layer.canZoomToExtent()).to.be.false;
+        layer.updateCameraHeight(1000);
+        await layer.whenDisplayReady();
+        layer.updateCameraHeight(20000);
+        expect(layer.getEntityCollection().show).to.be.false;
+        expect(layer.canZoomToExtent()).to.be.true;
+        view.completeFlight(layer, { duration: 0 });
+        const position = view.camera.positionCartographic;
+        expect(Cesium.Math.toDegrees(position.longitude)).to.be.closeTo(
+          -123,
+          0.01,
+        );
+        expect(Cesium.Math.toDegrees(position.latitude)).to.be.closeTo(
+          48,
+          0.01,
+        );
+        expect(position.height).to.be.below(20000);
+        expect(load.calledOnce).to.be.true;
+      });
+
+      it("uses the provider's bounds and waits to add imagery until it's in range", () => {
+        const { view } = state;
+        const layer = new MapAssets([
+          {
+            type: "OpenStreetMapImageryProvider",
+            maxCameraHeight: 20000,
+          },
+        ]).at(0);
+        layer.updateCameraHeight(20000);
+        view.addAsset(layer);
+        expect(layer.canZoomToExtent()).to.be.true;
+        view.completeFlight(layer, { duration: 0 });
+        expect(view.camera.positionCartographic.height).to.be.within(
+          19998,
+          19999.999,
+        );
+        expect(view.scene.imageryLayers.length).to.equal(0);
+        layer.updateCameraHeight(view.camera.positionCartographic.height);
+        expect(view.scene.imageryLayers.length).to.equal(1);
+      });
+
+      it("keeps focus on Zoom while loading bounds and zooms out before adding tiles", () => {
+        const { view } = state;
+        const layer = new MapAssets([
+          { type: "Cesium3DTileset", minCameraHeight: 20000 },
+        ]).at(0);
+        layer.updateCameraHeight(1000);
+        const load = sinon
+          .stub(layer, "createCesiumModel")
+          .callsFake(() => layer.resetStatus());
+        layer.set("mapModel", view.model);
+        view.add3DTileset = sinon.spy();
+        view.addAsset(layer);
+        view.setNavigationListeners();
+        const details = new LayerDetailsView({
+          model: layer,
+          isOpen: true,
+        }).render();
+        view.el.append(details.el);
+        const button = details.el.querySelector("button." + classes.zoom);
+        button.focus();
+        button.click();
+        view.completeFlight(view.zoomTarget, { duration: 0 });
+        expect(document.activeElement).to.equal(button);
+        expect(button.getAttribute("aria-disabled")).to.equal("true");
+        expect(button.getAttribute("aria-busy")).to.equal("true");
+        expect(button.querySelector(`.${classes.spinner}.${classes.spinning}`))
+          .to.exist;
+        expect(layer.toConfig()).not.to.have.property("loadingZoomExtent");
+        button.click();
+        expect(view.zoomTarget).to.be.null;
+        expect(load.calledOnce).to.be.true;
+        const boundingSphere = new Cesium.BoundingSphere(
+          Cesium.Cartesian3.fromDegrees(10, 50),
+          500,
+        );
+        layer.set({ cesiumModel: { boundingSphere }, status: "ready" });
+        expect(document.activeElement).to.equal(button);
+        expect(button.getAttribute("aria-disabled")).to.equal("false");
+        expect(button.getAttribute("aria-busy")).to.equal("false");
+        expect(button.querySelector(`.${classes.zoomIcon}`)).to.exist;
+        expect(button.querySelector(`.${classes.spinner}`)).not.to.exist;
+        details.remove();
+        view.completeFlight(view.zoomTarget, view.zoomOptions);
+        const position = view.camera.positionCartographic;
+        expect(Cesium.Math.toDegrees(position.longitude)).to.be.closeTo(
+          10,
+          0.01,
+        );
+        expect(position.height).to.be.within(20000, 20002);
+        expect(view.add3DTileset.called).to.be.false;
+        layer.updateCameraHeight(position.height);
+        expect(view.add3DTileset.calledOnce).to.be.true;
+      });
+
+      it("cancels Zoom if the layer is removed before the next frame", () => {
+        const { view } = state;
+        const layer = new MapAsset({
+          maxCameraHeight: 1000,
+          cesiumOptions: { rectangle: [-124, 47, -122, 49] },
+        });
+        const fly = sinon.spy(view.camera, "flyTo");
+        view.flyTo(layer);
+        view.removeAsset(layer);
+        view.postRender();
+        expect(fly.called).to.be.false;
+      });
+
+      it("cancels a pending flight when the camera moves or the layer we're zooming to fails to load", () => {
+        const { view } = state;
+        view.setCameraListeners();
+        const layer = new MapAssets([
+          { type: "Cesium3DTileset", maxCameraHeight: 1000 },
+        ]).at(0);
+        layer.updateCameraHeight(10000);
+        layer.resetStatus();
+        const details = new LayerDetailsView({
+          model: layer,
+          isOpen: true,
+        }).render();
+        const button = details.el.querySelector("button." + classes.zoom);
+        expect(button.disabled).to.be.false;
+        view.completeFlight(layer);
+        expect(button.getAttribute("aria-disabled")).to.equal("true");
+        view.camera.moveStart.raiseEvent();
+        expect(button.getAttribute("aria-disabled")).to.equal("false");
+        expect(button.querySelector(`.${classes.spinner}`)).not.to.exist;
+        layer.set("status", "ready");
+        expect(view.zoomTarget).to.be.null;
+        layer.resetStatus();
+        view.completeFlight(layer);
+        layer.set("status", "error");
+        expect(button.querySelector(`.${classes.spinner}`)).not.to.exist;
+        layer.set("status", "ready");
+        expect(button.disabled).to.be.false;
+        expect(view.zoomTarget).to.be.null;
+        details.remove();
       });
     });
 

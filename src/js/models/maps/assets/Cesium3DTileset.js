@@ -589,6 +589,23 @@ define([
       },
 
       /**
+       * Read the tileset manifest so Zoom can use its bounds.
+       * @since 0.0.0
+       */
+      loadZoomExtent() {
+        this.createCesiumModel();
+      },
+
+      /**
+       * Read the extent from the loaded tileset manifest.
+       * @returns {Cesium.BoundingSphere} The tileset bounds
+       * @since 0.0.0
+       */
+      getZoomBounds() {
+        return this.get("cesiumModel").boundingSphere;
+      },
+
+      /**
        * Gets a Cesium Bounding Sphere that can be used to navigate to view the full
        * extent of the tileset. See
        * {@link https://cesium.com/learn/cesiumjs/ref-doc/BoundingSphere.html}.
@@ -597,7 +614,7 @@ define([
        */
       getBoundingSphere: function () {
         return this.whenReady().then((model) =>
-          Cesium.BoundingSphere.clone(model.get("cesiumModel").boundingSphere),
+          Cesium.BoundingSphere.clone(model.getZoomBounds()),
         );
       },
     },

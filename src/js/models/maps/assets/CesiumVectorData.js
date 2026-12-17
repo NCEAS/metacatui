@@ -847,7 +847,7 @@ define([
        * features, or undefined if they have no geometry
        * @since 0.0.0
        */
-      getDataBoundingSphere(time) {
+      getZoomBounds(time) {
         const points = [];
         this.getEntities().forEach((entity) => {
           const vertices =
