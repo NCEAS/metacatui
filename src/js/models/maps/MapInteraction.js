@@ -120,8 +120,43 @@ define([
         this.listenTo(
           this,
           "moveStart change:zoomTarget",
-          this.cancelLayerZoom,
+          this.cancelPendingZoom,
         );
+      },
+
+      /**
+       * Wait for one zoom at a time, even if the viewer picks the same layer
+       * twice. Stop waiting if the layer is hidden or removed.
+       * @param {MapAsset} [layer] Layer associated with the zoom target
+       * @returns {AbortSignal} Signals when to release listeners and timers
+       * @since 0.0.0
+       */
+      beginPendingZoom(layer) {
+        this.cancelPendingZoom();
+        /**
+         * Cancels the wait for bounds without stopping the layer download.
+         * @type {AbortController|null}
+         * @since 0.0.0
+         */
+        this.pendingZoom = new AbortController();
+        const { signal } = this.pendingZoom;
+        if (layer) {
+          this.listenTo(layer, "change:visible remove", this.cancelPendingZoom);
+          signal.addEventListener("abort", () => {
+            this.stopListening(layer, null, this.cancelPendingZoom);
+          });
+        }
+        return signal;
+      },
+
+      /**
+       * Stop waiting for the current zoom target.
+       * @since 0.0.0
+       */
+      cancelPendingZoom() {
+        const pending = this.pendingZoom;
+        this.pendingZoom = null;
+        pending?.abort();
       },
 
       /**
@@ -133,42 +168,27 @@ define([
        * @since 0.0.0
        */
       prepareLayerZoom(layer, retry) {
-        this.cancelLayerZoom();
+        this.cancelPendingZoom();
         if (!layer.get("visible") || !layer.canZoomToExtent()) return false;
         if (layer.getZoomRectangle()) return true;
         if (!layer.get("status")) layer.loadZoomExtent?.();
         if (layer.get("status") === READY_STATUS) return true;
         if (layer.get("status") !== LOADING_STATUS) return false;
 
+        const signal = this.beginPendingZoom(layer);
         const onChange = () => {
-          this.cancelLayerZoom();
+          this.cancelPendingZoom();
           if (layer.get("visible") && layer.get("status") === READY_STATUS) {
             retry();
           }
         };
-        /**
-         * The layer and listener to release if the viewer moves away.
-         * @type {{layer: MapAsset, onChange: Function}|null}
-         * @since 0.0.0
-         */
-        this.pendingLayerZoom = { layer, onChange };
-        this.listenTo(layer, "change:status change:visible", onChange);
-        this.listenTo(layer, "remove", this.cancelLayerZoom);
+        this.listenTo(layer, "change:status", onChange);
+        signal.addEventListener("abort", () => {
+          this.stopListening(layer, "change:status", onChange);
+          layer.set("loadingZoomExtent", false);
+        });
         layer.set("loadingZoomExtent", true);
         return false;
-      },
-
-      /**
-       * Stop waiting for layer bounds when the map moves or the target changes.
-       * @since 0.0.0
-       */
-      cancelLayerZoom() {
-        if (!this.pendingLayerZoom) return;
-        const { layer, onChange } = this.pendingLayerZoom;
-        this.pendingLayerZoom = null;
-        this.stopListening(layer, null, onChange);
-        this.stopListening(layer, "remove", this.cancelLayerZoom);
-        layer.set("loadingZoomExtent", false);
       },
 
       /**
