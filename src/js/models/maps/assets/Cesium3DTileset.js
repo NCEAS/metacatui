@@ -88,10 +88,6 @@ define([
        */
       initialize: function (assetConfig) {
         try {
-          if (assetConfig?.filters) {
-            this.set("filters", new VectorFilters(assetConfig.filters));
-          }
-
           MapAsset.prototype.initialize.call(this, assetConfig);
           this.createCesiumModelWhenVisible();
         } catch (error) {
@@ -211,7 +207,7 @@ define([
 
           const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:filters`;
           this.stopListening(this, appearanceEvents);
-          this.listenTo(this, appearanceEvents, this.updateAppearance);
+          this.listenTo(this, appearanceEvents, this.requestAppearanceUpdate);
           const filters = this.get("filters");
           this.stopListening(filters, "update reset");
           this.listenTo(filters, "update reset", this.updateAppearance);

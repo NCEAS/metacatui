@@ -40,6 +40,7 @@ define([
     buttonStyle: Semantic.CLASS_NAMES.button.base,
     labeled: Semantic.CLASS_NAMES.button.labeled,
     compact: "compact",
+    clear: "remove icon",
   };
 
   // The placeholder element needs both to work properly
@@ -66,6 +67,12 @@ define([
 
   // The delimiter used to separate values in the dropdown
   const DELIMITER = ";";
+  // Fomantic treats the delimiter as a shortcut. Keep semicolons searchable.
+  const OPTION_ID_DELIMITER = "\n";
+  const CLEAR_LABEL = "Clear selected values";
+  const CLEAR_ICON = "×";
+
+  const selectionCountText = (count, total) => `${count} of ${total} selected`;
 
   /**
    * @class SearchSelectView
@@ -93,6 +100,21 @@ define([
        * @since 2.31.0
        */
       ModelType: SearchSelect,
+
+      /**
+       * Show a count in the field and keep selected options in the menu.
+       * @type {boolean}
+       * @since 0.0.0
+       */
+      showSelectionCount: false,
+
+      /**
+       * Use a listbox for a flat set of options. Keep focus in the search
+       * field when the user picks an option or presses Escape.
+       * @type {boolean}
+       * @since 0.0.0
+       */
+      useListbox: false,
 
       /**
        * Options and selected values for the search select interface show a
@@ -164,13 +186,15 @@ define([
 
       /** @inheritdoc */
       render() {
-        this.el.innerHTML = "";
+        this.destroySelectUI();
+        this.$el.empty();
 
         this.labelEl = this.createLabel();
         this.selectContainerEl = this.createSelectContainer();
         this.inputEl = this.createInput();
         this.iconEl = this.createIcon();
         this.placeholderEl = this.createPlaceholder();
+        this.clearButton = this.createClearButton();
         this.menu = this.createMenu();
         this.menuEl = this.menu.el;
 
@@ -179,6 +203,7 @@ define([
           this.inputEl || "",
           this.iconEl || "",
           this.placeholderEl || "",
+          this.clearButton || "",
           this.menuEl || "",
         );
 
@@ -186,7 +211,8 @@ define([
         this.inactivate();
         this.showLoading();
         this.renderSelectUI();
-        this.showSelected(true);
+        if (this.useListbox) this.setupListbox();
+        this.showSelected();
         this.listenToModel();
         this.listenToSelectUI();
         this.checkForInvalidSelections();
@@ -199,18 +225,14 @@ define([
       /** Initialize the dropdown interface */
       renderSelectUI() {
         const view = this;
+        const { $selectUI } = this;
+        const options = this.model.get("options");
 
-        // Destroy any previous dropdowns
-        if (typeof this.$selectUI.dropdown === "function") {
-          this.$selectUI.dropdown("destroy");
-        }
-
-        // Initialize the dropdown interface For explanations of settings, see:
-        // https://semantic-ui.com/modules/dropdown.html#/settings
-        this.$selectUI = this.$selectUI.dropdown({
-          delimiter: DELIMITER,
+        $selectUI.dropdown({
+          delimiter: view.showSelectionCount ? OPTION_ID_DELIMITER : DELIMITER,
           apiSettings: this.model.get("apiSettings"),
-          fullTextSearch: true,
+          // Don't let a search match across the label and its stored value.
+          fullTextSearch: view.showSelectionCount ? "exact" : true,
           duration: 90,
           forceSelection: false,
           ignoreDiacritics: true,
@@ -218,21 +240,174 @@ define([
           allowAdditions: view.model.get("allowAdditions"),
           hideAdditions: false,
           allowReselection: true,
-          onChange() {
-            if (view.enabled) {
-              // Update the model with the selected values
-              const selected = view.$selectUI.dropdown("get values");
-              view.model.setSelected(selected);
+          useLabels: !view.showSelectionCount,
+          onChange(value) {
+            if (view.showSelectionCount) {
+              if (!view.enabled) return;
+              // IDs keep 0, "0" and "" distinct in the hidden input.
+              const ids = $selectUI.dropdown("get values") || [];
+              const values = ids.map((id) => options.get(id).get("value"));
+              view.model.set("selected", values);
+              return;
             }
-            // ensure the DOM is updated before modifying the elements
+            if (view.enabled) {
+              // Fomantic escapes quotes in the hidden input. For single
+              // selections, onChange gets the original value.
+              const selected = view.model.get("allowMulti")
+                ? $selectUI.dropdown("get values")
+                : value;
+              view.model.setSelected(selected ?? []);
+            }
+            // Fomantic adds the labels after the change event.
             requestAnimationFrame(() => {
+              if (view.$selectUI !== $selectUI) return;
               view.addTooltipsToSelectionEls();
               view.addSeparators();
               view.addClickToTexts();
             });
           },
         });
-        view.$selectUI.data("view", view);
+        if (this.showSelectionCount) {
+          $selectUI.dropdown("setting", {
+            match: "text",
+            message: { count: selectionCountText("{count}", options.length) },
+            placeholder: selectionCountText(0, options.length),
+          });
+        }
+        $selectUI.data("view", view);
+      },
+
+      /**
+       * Link the search field to its listbox and current selection.
+       * @since 0.0.0
+       */
+      setupListbox() {
+        const { menuEl, placeholderEl, $selectUI } = this;
+        placeholderEl.id = this.cid;
+        this.$search = $selectUI.find(Semantic.DROPDOWN_SELECTORS.search);
+        this.$search.attr({
+          role: "combobox",
+          "aria-autocomplete": "list",
+          "aria-expanded": "false",
+          "aria-controls": menuEl.id,
+          "aria-describedby": placeholderEl.id,
+        });
+        if (this.labelEl) {
+          menuEl.setAttribute("aria-labelledby", this.labelEl.id);
+        }
+        if (this.model.get("allowMulti")) {
+          menuEl.setAttribute("aria-multiselectable", "true");
+        }
+        if (this.showSelectionCount) {
+          placeholderEl.setAttribute("role", "status");
+          // Fomantic would treat pasted search text as option IDs.
+          this.$search.on("paste", (event) => event.stopPropagation());
+        }
+        this.bindListboxEvents();
+
+        // Fomantic has no callback for changes to the keyboard highlight.
+        this.menuObserver = new MutationObserver((changes) =>
+          this.updateListbox(changes),
+        );
+        this.menuObserver.observe(menuEl, {
+          attributeFilter: ["class"],
+          subtree: true,
+        });
+      },
+
+      /**
+       * Sync changed options and identify the option Enter will choose.
+       * @param {MutationRecord[]} [changes] Changes to the menu's CSS classes
+       * @since 0.0.0
+       */
+      updateListbox(changes = []) {
+        // Fomantic calls chosen options "active" and the highlight "selected".
+        const { selected, active, filtered } = Semantic.CLASS_NAMES.dropdown;
+        changes.forEach(({ target }) => {
+          if (target.getAttribute("role") !== "option") return;
+          const chosen = String(target.classList.contains(active));
+          if (target.getAttribute("aria-selected") !== chosen) {
+            target.setAttribute("aria-selected", chosen);
+          }
+        });
+
+        if (this.$search.attr("aria-expanded") !== "true") return;
+        const highlighted =
+          this.menuEl.querySelector(`.${selected}:not(.${filtered})`) ||
+          this.menuEl.querySelector(`.${active}:not(.${filtered})`);
+        this.$search.attr("aria-activedescendant", highlighted?.id ?? null);
+      },
+
+      /**
+       * Track when the listbox opens and keep focus in the search field
+       * when the user selects an option or presses Escape.
+       * @since 0.0.0
+       */
+      bindListboxEvents() {
+        const { $selectUI, $search } = this;
+        $selectUI.dropdown("setting", {
+          onShow: () => {
+            if (this.showSelectionCount) {
+              $selectUI.dropdown("select first unfiltered");
+            }
+            $search.attr("aria-expanded", "true");
+            this.updateListbox();
+          },
+          onHide() {
+            $search
+              .attr("aria-expanded", "false")
+              .removeAttr("aria-activedescendant");
+          },
+          templates: {
+            message: (text) =>
+              `<span role="status">${Utilities.encodeHTML(text)}</span>`,
+          },
+        });
+
+        const closeMenu = () => {
+          // A pending search would reopen the menu after Escape.
+          clearTimeout($selectUI.dropdown("internal", "timer"));
+          $selectUI.dropdown("remove search term");
+          $selectUI.dropdown("remove filtered item");
+          $selectUI.dropdown("remove message");
+          $selectUI.dropdown("hide", null, true);
+        };
+        if (!this.model.get("allowMulti")) {
+          $selectUI.dropdown("setting", "action", (_text, value) => {
+            $selectUI.dropdown("set selected", value);
+            closeMenu();
+          });
+        }
+        $search.on("keydown", (event) => {
+          if (event.key !== "Escape" || !$selectUI.dropdown("is active")) {
+            return;
+          }
+          event.stopPropagation();
+          closeMenu();
+        });
+      },
+
+      /**
+       * Stop watching the menu and remove Fomantic's event handlers.
+       * @since 0.0.0
+       */
+      destroySelectUI() {
+        if (!this.$selectUI) return;
+        this.menuObserver?.disconnect();
+        this.$selectUI.dropdown("destroy");
+        this.menu.remove();
+        this.stopListening(this.menu.collection);
+        this.$selectUI = null;
+      },
+
+      /**
+       * Remove the dropdown and its view.
+       * @returns {SearchSelectView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.destroySelectUI();
+        return Backbone.View.prototype.remove.call(this);
       },
 
       /**
@@ -256,27 +431,26 @@ define([
       },
 
       /**
-       * Apply the model's selected values to the dropdown in order.
-       * @param {boolean} [silent] Skip the final dropdown selection update
+       * Show the model's selection without writing it back to the model.
        * @since 2.31.0
        */
-      showSelected(silent = false) {
+      showSelected() {
         const enabledBefore = this.enabled;
-        this.inactivate();
-
-        const selected = this.model.get("selected");
-        // Add one at a time so that labels appear in the correct order
-        selected.forEach((s) => {
-          this.$selectUI.dropdown("set selected", s);
-        });
-
-        if (!silent) {
-          // trigger once to ensure the model is updated
-          this.$selectUI.dropdown("set selected", selected);
-        }
-
-        if (enabledBefore) {
-          this.enable();
+        this.enabled = false;
+        try {
+          if (this.showSelectionCount) {
+            const ids = this.model
+              .getSelectedModels()
+              .map((option) => option.cid);
+            this.$selectUI.dropdown("set exactly", ids);
+          } else {
+            // Add one at a time so that labels appear in the correct order.
+            this.model.get("selected").forEach((value) => {
+              this.$selectUI.dropdown("set selected", value);
+            });
+          }
+        } finally {
+          this.enabled = enabledBefore;
         }
       },
 
@@ -346,17 +520,20 @@ define([
       listenToModel() {
         this.stopListening(this.model);
         const view = this;
+        const { $selectUI } = this;
         this.listenTo(this.model.get("options"), "add remove reset", () => {
-          // If pre-selected values were not in the options previously, then
-          // they would have been removed and/or shown as invalid selections.
-          // Re-add & check selections, after a timeout to ensure the DOM is
-          // updated.
+          if (view.showSelectionCount) {
+            // Refresh the option IDs and total count.
+            view.render();
+            return;
+          }
+          // A previously invalid selection may now be available.
           requestAnimationFrame(() => {
-            view.showSelected(true);
+            if (view.$selectUI !== $selectUI) return;
+            view.showSelected();
             view.checkForInvalidSelections();
-            // save defaults
-            view.$selectUI.dropdown("save defaults");
-            view.$selectUI.dropdown("refresh");
+            $selectUI.dropdown("save defaults");
+            $selectUI.dropdown("refresh");
           });
         });
         this.listenTo(this.model, "change:submenuStyle", this.updateMenuMode);
@@ -490,13 +667,13 @@ define([
       },
 
       /**
-       * Create the hidden input element that will store the selected values
-       * @returns {HTMLElement} The input element
+       * Store the selected values in a hidden form field.
+       * @returns {HTMLInputElement} The field
        * @since 2.31.0
        */
       createInput() {
         const inputEl = document.createElement("input");
-        inputEl.name = `search-select-${this.cid}`;
+        inputEl.name = `${BASE_CLASS}-${this.cid}`;
         inputEl.type = "hidden";
         return inputEl;
       },
@@ -512,6 +689,26 @@ define([
         const iconEl = document.createElement("i");
         iconEl.classList.add("icon", icon);
         return iconEl;
+      },
+
+      /**
+       * Give Fomantic a button for its clear action.
+       * @returns {HTMLButtonElement|null} The clear button for a listbox
+       * @since 0.0.0
+       */
+      createClearButton() {
+        if (!this.useListbox || !this.model.get("clearable")) return null;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = CLASS_NAMES.clear;
+        button.setAttribute("aria-label", CLEAR_LABEL);
+        button.textContent = CLEAR_ICON;
+        // Fomantic would also select the highlighted option on Enter.
+        button.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") event.stopPropagation();
+        });
+        button.addEventListener("click", () => this.$search.trigger("focus"));
+        return button;
       },
 
       /**
@@ -537,6 +734,8 @@ define([
           collection: this.model.get("options"),
           tooltipOptions: this.tooltipSettings,
           mode: this.model.get("submenuStyle"),
+          useListbox: this.useListbox,
+          useOptionId: this.showSelectionCount,
         });
         menu.render();
         return menu;
@@ -634,6 +833,8 @@ define([
       /** Visually indicate that the select interface is enabled */
       enable() {
         this.enabled = true;
+        this.$search?.attr("aria-disabled", "false");
+        if (this.clearButton) this.clearButton.disabled = false;
         this.selectContainerEl.classList.remove(
           Semantic.CLASS_NAMES.dropdown.disabled,
         );
@@ -642,6 +843,8 @@ define([
       /** Visually indicate that the select interface is inactive */
       inactivate() {
         this.enabled = false;
+        this.$search?.attr("aria-disabled", "true");
+        if (this.clearButton) this.clearButton.disabled = true;
         this.selectContainerEl.classList.add(
           Semantic.CLASS_NAMES.dropdown.disabled,
         );

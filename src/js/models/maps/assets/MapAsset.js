@@ -4,9 +4,10 @@ define([
   "underscore",
   "backbone",
   "models/maps/AssetColorPalette",
+  "collections/maps/VectorFilters",
   "common/IconUtilities",
   `${MetacatUI.root}/components/dayjs.min.js`,
-], (_, Backbone, AssetColorPalette, IconUtilities, dayjs) => {
+], (_, Backbone, AssetColorPalette, VectorFilters, IconUtilities, dayjs) => {
   const TERRAIN_MODEL_TYPE = "CesiumTerrain";
   const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
 
@@ -254,8 +255,8 @@ define([
        * custom properties can be used in the filters, colorPalette, or featureTemplate.
        * So far, custom strings and formatted dates are supported. Eventually, the
        * custom properties may be expanded to support formatted numbers and booleans.
-       * @property {MapConfig#VectorFilterConfig} [filters] - A set of conditions used
-       * to show or hide specific features of this tileset.
+       * @property {(MapConfig#VectorFilterConfig|MapConfig#VectorFilterConfig[])} [filters]
+       * A single filter or an array of filters that determine which features to show.
        * @property {MapConfig#Notification} [notification] A custom badge and message to
        * display about the layer in the Layer list. For example, this could highlight
        * the layer if it is new, give a warning if they layer is under development, etc.
@@ -434,6 +435,16 @@ define([
           );
         }
 
+        const { filters } = assetConfigCopy;
+        if (filters && !(filters instanceof VectorFilters)) {
+          this.set(
+            "filters",
+            new VectorFilters(filters, {
+              colorPalette: this.get("colorPalette"),
+            }),
+          );
+        }
+
         // Fetch the icon, if there is one
         if (assetConfigCopy.icon) {
           try {
@@ -510,9 +521,22 @@ define([
       },
 
       /**
-       * Show or hide the layer. A given opacity is always applied. Without
-       * one, a layer shown from 0% is raised to 50%.
-       * Failed layers stay hidden and take this visibility when they recover.
+       * Apply a selection from the filter dropdown or legend.
+       * @param {VectorFilter} filter The categorical filter being edited
+       * @param {(string[]|number[])} values The viewer's selected categories
+       * @since 0.0.0
+       */
+      setFilterValues(filter, values) {
+        // Hide before clearing because an empty filter matches every value.
+        if (!values.length) this.setVisibility(false);
+        filter.set("values", values);
+        if (values.length && !this.isVisible()) this.show();
+      },
+
+      /**
+       * Show or hide the layer. Restore cleared filter choices before showing it.
+       * When showing a layer at 0%, use 50% unless the caller supplies opacity.
+       * Failed layers apply the requested visibility when they recover.
        * @param {boolean} visible Whether the layer should be visible
        * @param {number} [opacity] The opacity to apply with the visibility
        * @since 0.0.0
@@ -529,15 +553,33 @@ define([
           attributes.visible = false;
           attributes.visibilityBeforeError = visible;
         }
+
+        const nextOpacity = _.has(attributes, "opacity")
+          ? attributes.opacity
+          : this.get("opacity");
+        if (attributes.visible && !this.get("visible") && nextOpacity > 0) {
+          this.get("filters")
+            ?.getCategoricalFiltersWithChoices()
+            .forEach((filter) => {
+              if (!filter.get("values").length) {
+                filter.set("values", [...filter.get("allValues")]);
+              }
+            });
+        }
         this.set(attributes);
       },
 
       /**
-       * Restore configured visibility and opacity.
+       * Restore the initial filter selections, visibility and opacity.
        * Failed layers stay hidden until they recover.
        * @since 0.0.0
        */
       resetVisibility() {
+        this.get("filters")
+          ?.getCategoricalFiltersWithChoices()
+          .forEach((filter) => {
+            filter.set("values", [...filter.get("defaultValues")]);
+          });
         this.setVisibility(
           this.get("configuredVisibility") && !this.startsTransparent(),
           this._configValues.opacity,
@@ -634,7 +676,10 @@ define([
         let errorListener = new Backbone.Model();
         errorListener.listenTo(this, "change:status", () => {
           if (this.get("status") !== "error") {
-            this.set("visible", this.get("visibilityBeforeError"));
+            this.setVisibility(
+              this.get("visibilityBeforeError"),
+              this.get("opacity"),
+            );
             this.setListeners();
             errorListener.stopListening(this);
             errorListener = null;
@@ -665,6 +710,16 @@ define([
         });
 
         this.listenToSelectedFeatures();
+      },
+
+      /**
+       * Redraw the layer now or once at the end of Reset.
+       * @since 0.0.0
+       */
+      requestAppearanceUpdate() {
+        const layersToRedraw = this.get("mapModel")?.layersToRedraw;
+        if (layersToRedraw) layersToRedraw.add(this);
+        else this.updateAppearance();
       },
 
       /**
@@ -702,7 +757,13 @@ define([
 
         if (selectedFeatures) {
           this.stopListening(selectedFeatures, "update");
-          this.listenTo(selectedFeatures, "update", this.updateAppearance);
+          this.listenTo(selectedFeatures, "update", (_features, options) => {
+            const { added, removed } = options.changes;
+            const inLayer = (feature) => feature.get("mapAsset") === this;
+            if (added.some(inLayer) || removed.some(inLayer)) {
+              this.requestAppearanceUpdate();
+            }
+          });
         }
 
         // Reset the listeners if the selectedFeatures collection or the

@@ -115,6 +115,42 @@ define([
         expectOpenFor(layerDetails, forests);
       });
 
+      it("closes the feature panel when Reset filters out the selected feature", () => {
+        const map = new MapModel({
+          showShareUrl: true,
+          layers: [
+            {
+              layerId: "surveys",
+              filters: [
+                { property: "year", allValues: [2019, 2020], values: [2019] },
+              ],
+            },
+          ],
+        });
+        const [layer] = map.getAllLayers();
+        const { toolbar, featureInfo } = renderMap({ model: map });
+        sinon.stub(featureInfo, "updateIFrameHeight");
+        layer.setFilterValues(layer.get("filters").at(0), [2019, 2020]);
+        map.selectFeatures([
+          { mapAsset: layer, properties: { id: "survey", year: 2020 } },
+        ]);
+        expect(featureInfo.isOpen).to.be.true;
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.have.length(
+          1,
+        );
+
+        const reset = toolbar.sectionElements.find(
+          ({ linkEl }) => linkEl.textContent === "Reset",
+        );
+        reset.linkEl.click();
+
+        expect(featureInfo.isOpen).to.be.false;
+        expect(map.getSelectedFeatures()).to.have.length(0);
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+          [],
+        );
+      });
+
       it("switches the open panel to the feature's layer when See layer details is clicked", () => {
         const map = new MapModel({
           layerCategories: [

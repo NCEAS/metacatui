@@ -367,6 +367,7 @@
   left: 0;
   bottom: 0;
   /* Don't allow the panel to expand beyond the map view */
+  max-width: 100%;
   max-height: 100%;
   overflow: auto;
   /* required to be placed above map widget in firefox: */
@@ -2049,17 +2050,36 @@ other class: .ui-slider-range */
  */
 
 .filter-by-attribute-controls__grid-container {
-  display: grid;
-  grid-template-columns: 150px 250px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 0.75rem 0;
-  align-items: start;
+  align-items: center;
+}
+
+.filter-by-attribute-controls__grid-container .search-select-label {
+  color: inherit;
+}
+
+/* Fomantic sizes menus to the viewport, so the panel can clip the first items. */
+.filter-by-attribute-controls__grid-container
+  .ui.search.selection.dropdown
+  > .menu {
+  max-height: 8rem;
+}
+
+.filter-by-attribute-controls__grid-container .ui.dropdown:focus-within,
+.filter-by-attribute-controls__grid-container button:focus-visible,
+.filter-by-attribute-controls__grid-container .menu .selected.item {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 
 .filter-by-attribute__attributes-container {
   display: inline-block; /* or inline-flex */
   vertical-align: top;
   width: 150px;
+  overflow-wrap: anywhere;
 }
 
 .filter-by-attribute__attributes-container .search {
@@ -2078,13 +2098,53 @@ other class: .ui-slider-range */
   width: auto;
 }
 
-.filter-by-attribute__values-container .search input {
-  font-size: 8px !important;
+/* Keep the count and search query side by side while filtering the menu. */
+.filter-by-attribute__values-container .ui.multiple.search.dropdown {
+  display: flex;
+  align-items: center;
+  padding-right: 4.5em;
 }
 
-.filter-by-attribute__values-container .item,
-.filter-by-attribute__values-container .ui.label {
+.filter-by-attribute__values-container .ui.dropdown > button.remove.icon {
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: 1.25em;
+  line-height: 1;
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+  width: 24px;
+  height: 24px;
+  right: 24px;
+  top: calc(50% - 12px);
+}
+
+.filter-by-attribute__values-container .ui.multiple.search.dropdown > .text {
+  order: -1;
+  position: static;
+  padding: 0;
+  z-index: auto;
+  visibility: visible;
+  color: inherit;
+}
+
+.filter-by-attribute__values-container
+  .ui.multiple.search.dropdown
+  > input.search {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  font-size: inherit;
+}
+
+.filter-by-attribute__values-container .item {
   font-size: 12px !important;
+}
+
+.filter-by-attribute__values-container .menu .active.item::after {
+  content: "✓" / "";
+  float: right;
 }
 
 /*****************************************************************************************
@@ -2672,6 +2732,10 @@ other class: .ui-slider-range */
 }
 
 .legend-container__header {
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--portal-col-primary-8, var(--map-col-text__deprecate));
   border-radius: var(--map-border-radius-big);
   background: var(
     --portal-col-primary-2,
@@ -2707,7 +2771,6 @@ other class: .ui-slider-range */
 
 .legend-container__header-name {
   flex-grow: 1;
-  color: var(--portal-col-primary-8, var(--map-col-text__deprecate));
   font-size: 0.8rem;
   font-weight: 500;
 }
@@ -2780,6 +2843,28 @@ other class: .ui-slider-range */
 
 .categorical-swatch__value {
   overflow-wrap: anywhere;
+}
+
+button.categorical-swatch {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+.categorical-swatch[aria-pressed="false"] .categorical-swatch__swatch {
+  opacity: 0.25;
+}
+
+.categorical-swatch[aria-pressed="false"] .categorical-swatch__value {
+  opacity: 0.75;
+}
+
+.legend-container button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .continuous-swatch {

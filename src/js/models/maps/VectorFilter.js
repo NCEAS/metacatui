@@ -1,6 +1,10 @@
 "use strict";
 
-define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
+define(["backbone", "common/ValueUtilities"], (Backbone, ValueUtilities) => {
+  const CATEGORICAL = "categorical";
+  const FILTER_EVENTS =
+    "change:values change:allValues change:min change:max change:filterType";
+
   /**
    * @classdesc A VectorFilter Model represents one condition used to show or hide
    * specific features of a vector layer on a map. The filter defines rules used to show
@@ -29,19 +33,15 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
        * 10km2. This configuration is passed to the {@link VectorFilter} model.
        * @typedef {Object} VectorFilterConfig
        * @name MapConfig#VectorFilterConfig
-       * @property {('categorical'|'numeric')} filterType If categorical, then a feature
-       * will be visible when its property value exactly matches one of those listed in
-       * the values attribute. If numeric, then a feature will be visible when its
-       * property value is between the min and max.
+       * @property {('categorical'|'numeric')} [filterType='categorical'] Match a
+       * selected value for categorical filters or a range for numeric filters
        * @property {string} property The property (attribute) of the {@link MapAsset}
        * feature to filter on.
-       * @property {(string[]|number[])} values Only used for categorical filters. If
-       * the property matches one of the values listed, the feature will be displayed.
-       * If the filter type is categorical and no values are set, then features will not
-       * be filtered on this property.
-       * @property {string[]} [allValues] Only used for categorical filters. The
-       * list of all possible values that can be set for the property. This is
-       * used to allow dynamic filtering of categorical properties.
+       * @property {(string[]|number[])} [values] Initial selection for a categorical
+       * filter. If none of the values are valid, all choices start selected.
+       * @property {(string[]|number[])} [allValues] Allowed categories. If the
+       * list is missing or empty, use the matching palette and any initial
+       * values. With no choices, the filter allows all features.
        * @property {number} max Only used for numeric filters. The property's value must
        * be less than the value set here for the feature to be visible. If the filter
        * type is numeric, and max is set, then the max is infinite.
@@ -90,7 +90,7 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
        */
       defaults: function () {
         return {
-          filterType: "categorical",
+          filterType: CATEGORICAL,
           property: null,
           values: [],
           max: null,
@@ -98,40 +98,80 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
         };
       },
 
-      /** @inheritdoc */
-      initialize(attributes, _options) {
-        if (attributes.filterType === "categorical") {
-          // Read filter model values
-          const allValues = attributes?.allValues || [];
-          const values = attributes?.values || [];
+      /**
+       * Set the choices and initial selection for a categorical filter.
+       * Keep the first occurrence of each value in both lists.
+       * @param {MapConfig#VectorFilterConfig} [config] The layer's filter config
+       * @param {object} [options] Options from the filters collection
+       * @param {AssetColorPalette} [options.colorPalette] The layer's palette
+       */
+      initialize(config, { colorPalette } = {}) {
+        if (this.get("filterType") !== CATEGORICAL) return;
 
-          // Check if filter model value exist and are are non-empty arrays
-          const hasValues = Array.isArray(values) && values.length;
-          const hasAllValues = Array.isArray(allValues) && allValues.length;
+        let choices = ValueUtilities.dedupeArray(config?.allValues);
+        let selection = ValueUtilities.dedupeArray(config?.values);
 
-          // If allValues is not defined in the filter model but values is, copy current values into allValues
-          if (!hasAllValues && hasValues) {
-            this.set("allValues", [...values]);
+        if (choices.length) {
+          const invalid = selection.filter((value) => !choices.includes(value));
+          if (invalid.length) {
+            console.warn(
+              `Map filter "${this.get("property")}" ignored values outside allValues (${invalid.join(", ")}).`,
+            );
+            selection = selection.filter((value) => choices.includes(value));
           }
-
-          // Assign values that is initially set in filter model to modelValues if hasValues is true,
-          // otherwise if hasAllValues is true, assign allValues to modelValues.
-          // If neither hasValues or hasAllValues is true, then set modelValues to an empty array.
-          let modelValues = hasValues ? values : null;
-          if (!modelValues) modelValues = hasAllValues ? allValues : [];
-          this.set("values", [...modelValues]);
-
-          // Store a copy of the initial value selection as a default
-          this.set("defaultValues", [...modelValues]);
-
-          // Active status is set conditionally based on whether any features are filtered
-          const filterEvents =
-            "change:values change:allValues change:min change:max change:filterType";
-          this.stopListening(this, filterEvents);
-          this.listenTo(this, filterEvents, this.setActiveState);
-          // Set the initial active state
-          this.setActiveState();
+        } else if (this.matchesPalette(colorPalette)) {
+          // The default colour doesn't represent a specific category.
+          const categories = colorPalette
+            .get("colors")
+            .pluck("value")
+            .filter((value) => value != null);
+          choices = ValueUtilities.dedupeArray([...categories, ...selection]);
+        } else {
+          choices = selection;
         }
+
+        if (!selection.length) selection = choices;
+        this.set({
+          allValues: choices,
+          values: [...selection],
+          defaultValues: [...selection],
+        });
+        this.listenTo(this, FILTER_EVENTS, this.setActiveState);
+        this.setActiveState();
+      },
+
+      /**
+       * Count the categories available for this filter.
+       * @returns {number} The number of choices, or 0 for a numeric filter
+       * @since 0.0.0
+       */
+      getChoiceCount() {
+        return this.get("filterType") === CATEGORICAL
+          ? this.get("allValues").length
+          : 0;
+      },
+
+      /**
+       * Check whether the viewer can choose between categories.
+       * @returns {boolean} True for a categorical filter with at least two choices
+       * @since 0.0.0
+       */
+      isEditable() {
+        return this.getChoiceCount() > 1;
+      },
+
+      /**
+       * Check whether the palette defines categories for this property.
+       * @param {AssetColorPalette} [palette] The layer's colour palette
+       * @returns {boolean} True if the palette matches this filter
+       * @since 0.0.0
+       */
+      matchesPalette(palette) {
+        return (
+          this.has("property") &&
+          palette?.get("paletteType") === CATEGORICAL &&
+          palette.get("property") === this.get("property")
+        );
       },
 
       /**
@@ -155,10 +195,10 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
             properties = {};
           }
           var visible = true;
-          if (this.get("filterType") === "categorical") {
+          if (this.get("filterType") === CATEGORICAL) {
             var values = this.get("values");
             if (values.length > 0) {
-              visible = _.contains(values, properties[this.get("property")]);
+              visible = values.includes(properties[this.get("property")]);
             }
           } else if (this.get("filterType") === "numeric") {
             var max = this.get("max");
@@ -181,23 +221,21 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /**
-       * This function checks if the filter is active based on its configuration.
-       * A filter is considered active if it has values set (for categorical filters)
-       * or if it has a min or max set (for numeric filters).
-       * @returns {boolean} Returns true if the filter is active, false otherwise.
+       * A categorical filter is active when the selection includes at least one
+       * choice and leaves at least one out.
+       * A numeric filter is active when it has a min or max set.
+       * @returns {boolean} Whether the filter is active
        * @since 2.34.0
        */
       isActive() {
         const isDefinedNumber = (num) => num && num !== 0;
         const type = this.get("filterType");
-        if (type === "categorical") {
-          // A filter is active if it has values set, or if it has a min or max set
+        if (type === CATEGORICAL) {
           const values = this.get("values");
-          const allValues = this.get("allValues");
           return (
             Array.isArray(values) &&
-            values.length &&
-            values.length < allValues.length
+            values.length > 0 &&
+            values.length < this.getChoiceCount()
           );
         }
         if (type === "numeric") {

@@ -1,15 +1,18 @@
 "use strict";
 
-define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
-  Backbone,
-  Semantic,
-  OptionModel,
-) => {
+define([
+  "backbone",
+  "semantic",
+  "models/searchSelect/SearchSelectOption",
+  "common/Utilities",
+], (Backbone, Semantic, OptionModel, Utilities) => {
   const CLASS_NAMES = {
     icon: "icon",
     iconOnLeft: "icon-on-left",
     iconOnRight: "icon-on-right",
   };
+  const VALUE_ATTRIBUTE = "data-value";
+  const TEXT_ATTRIBUTE = "data-text";
 
   /**
    * @class
@@ -57,25 +60,47 @@ define(["backbone", "semantic", "models/searchSelect/SearchSelectOption"], (
         exclusive: true,
       },
 
-      /** @inheritdoc */
+      /**
+       * Set up the option and redraw it when its label or value changes.
+       * @param {object} [opts] Options for the view
+       * @param {SearchSelectOption} [opts.model] The option to display
+       * @param {boolean} [opts.useListbox] Render a listbox option
+       * @param {boolean} [opts.useOptionId] Use the option ID as the dropdown value
+       */
       initialize(opts = {}) {
         this.model = opts?.model || new OptionModel();
+        this.useOptionId = opts.useOptionId;
+        if (opts.useListbox) {
+          this.el.id = this.cid;
+          this.el.setAttribute("role", "option");
+          this.el.setAttribute("aria-selected", "false");
+        }
         this.listenTo(this.model, "change", this.render);
       },
 
       /** @inheritdoc */
       render() {
-        this.el.innerHTML = "";
         this.removeTooltip();
 
         const label = this.model.get("label");
-        const value = this.model.get("value") || label;
-        this.el.setAttribute("data-value", value);
+        const value = this.model.get("value") ?? "";
+        if (this.model.get("allowLabelFormatting")) {
+          Utilities.setInlineLabel(this.el, label, value);
+        } else {
+          this.el.textContent = label;
+        }
 
-        const decorEl = this.createIconEl() || this.createImageEl() || "";
-        const labelEl = document.createTextNode(label);
+        const text = this.el.textContent;
+        if (this.useOptionId) {
+          this.el.setAttribute(VALUE_ATTRIBUTE, this.model.cid);
+          // Keep both the label and the original value searchable.
+          this.el.setAttribute(TEXT_ATTRIBUTE, `${text}\n${value}`);
+        } else {
+          this.el.setAttribute(VALUE_ATTRIBUTE, value === "" ? text : value);
+        }
 
-        this.el.append(decorEl, labelEl);
+        const decorEl = this.createIconEl() || this.createImageEl();
+        if (decorEl) this.el.prepend(decorEl);
         return this;
       },
 
