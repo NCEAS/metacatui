@@ -271,6 +271,21 @@ define([
     });
   });
 
+  describe("MapAsset getProviderCredit", () => {
+    it("returns the imagery provider's credit, or an empty string", () => {
+      const credited = new MapAsset({
+        cesiumModel: { imageryProvider: { credit: { html: "<b>Credit</b>" } } },
+      });
+      expect(credited.getProviderCredit()).to.equal("<b>Credit</b>");
+      expect(new MapAsset({}).getProviderCredit()).to.equal("");
+      expect(
+        new MapAsset({
+          cesiumModel: { imageryProvider: {} },
+        }).getProviderCredit(),
+      ).to.equal("");
+    });
+  });
+
   describe("MapAsset visibility", () => {
     it("leaves a transparent layer hidden without emitting a visibility change", () => {
       const asset = new MapAsset({ opacity: 0, visible: true });
@@ -309,7 +324,10 @@ define([
       transparent.setVisibility(true);
       faint.setVisibility(true);
 
-      expect(transparent.attributes).to.include({ visible: true, opacity: 0.5 });
+      expect(transparent.attributes).to.include({
+        visible: true,
+        opacity: 0.5,
+      });
       expect(faint.attributes).to.include({ visible: true, opacity: 0.01 });
     });
 

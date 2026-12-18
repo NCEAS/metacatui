@@ -13,6 +13,8 @@ toc: true
   <p>For information on how to configure the Cesium map in portals, see <a href="{{site.url}}/guides/maps/cesium-for-portals">Cesium map for Portals</a>.</p>
   
   <p>For information on how to configure the Cesium map in the Catalog Search, see <a href="{{site.url}}/guides/catalog-view-config">Catalog Search View Guide</a>.</p>
+
+  <p>For information on how to let users download an image of the map, see <a href="{{site.url}}/guides/maps/map-export">Map export</a>.</p>
   </div>
   <figure style="margin-top:-50px; ">
     <img src="{{site.url}}/screenshots/views/maps/MapView.png" style="width:100%; max-width:800px;"/>

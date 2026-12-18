@@ -5,6 +5,7 @@
  * through methods that use PIDs instead of exact RDF nodes.
  * @since 2.39.0
  * @module ProvenanceValidation
+ * @classcategory Models/ResourceMap
  */
 
 define([
