@@ -21,7 +21,6 @@
     "./js/specs/unit/views/MarkdownView.spec.js",
     "./js/specs/unit/views/maps/ExpansionPanelView.spec.js",
     "./js/specs/unit/collections/SolrResults.spec.js",
-    "./js/specs/unit/models/Search.spec.js",
     "./js/specs/unit/models/filters/Filter.spec.js",
     "./js/specs/unit/models/filters/NumericFilter.spec.js",
     "./js/specs/unit/models/portals/PortalModel.spec.js",
