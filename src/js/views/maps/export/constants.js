@@ -85,6 +85,9 @@ define([], () => {
       attributionGap: 8,
       // Height (CSS px) of the logo; the width follows its aspect ratio.
       logoHeight: 48,
+      // The largest share of the band's width, less padding, that the logo
+      // may take when there is text beside it. A wider logo is scaled down.
+      logoMaxWidthShare: 0.5,
     },
     legendBand: {
       padding: 12,

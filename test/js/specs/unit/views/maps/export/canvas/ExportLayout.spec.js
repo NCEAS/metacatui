@@ -211,6 +211,47 @@ define([
           c.logo.height + 2 * c.padding,
         );
       });
+
+      it("scales a wide logo down to leave room for the citations", () => {
+        const narrow = { width: 320, height: 320 };
+        const logo = { naturalWidth: 800, naturalHeight: 100 };
+        const layout = ExportLayout.compute({
+          frame: narrow,
+          entries: [],
+          citations: ["Layer A: Source A", "Layer B: Source B"],
+          measure,
+          logo,
+          attribution: "This map was generated in Test Repository",
+        });
+        const { layout: c } = layout.citationsBand;
+        const innerWidth = narrow.width - 2 * c.padding;
+        expect(c.logo.width).to.be.at.most((innerWidth - c.padding) / 2);
+        expect(c.logo.width / c.logo.height).to.be.closeTo(8, 1e-9);
+        // The painter draws the logo at the right, so it must not reach past
+        // the left padding or into the text column.
+        const logoLeft = narrow.width - c.padding - c.logo.width;
+        expect(logoLeft).to.be.at.least(c.padding);
+        c.lines.concat(c.attributionLines).forEach((line) => {
+          expect(c.padding + measure(line, c.fontPx)).to.be.at.most(
+            logoLeft - c.padding,
+          );
+        });
+      });
+
+      it("lets a logo on its own use the band's full width", () => {
+        const narrow = { width: 320, height: 320 };
+        const logo = { naturalWidth: 1000, naturalHeight: 100 };
+        const layout = ExportLayout.compute({
+          frame: narrow,
+          entries: [],
+          citations: [],
+          measure,
+          logo,
+        });
+        const { layout: c } = layout.citationsBand;
+        expect(c.logo.width).to.equal(narrow.width - 2 * c.padding);
+        expect(c.logo.height).to.be.closeTo(c.logo.width / 10, 1e-9);
+      });
     });
 
     describe("layoutLegend", () => {

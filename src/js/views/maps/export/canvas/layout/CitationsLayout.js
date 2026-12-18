@@ -43,15 +43,28 @@ define(["common/CanvasTextUtilities", "views/maps/export/constants"], (
     const hasLogo = !!(logo?.naturalWidth && logo?.naturalHeight);
     if (!hasCitations && !attribution && !hasLogo) return null;
 
-    const logoLayout = hasLogo
-      ? {
-          image: logo,
-          height: C.logoHeight,
-          width: (C.logoHeight * logo.naturalWidth) / logo.naturalHeight,
-        }
-      : null;
+    const innerWidth = width - 2 * C.padding;
+    let logoLayout = null;
+    if (hasLogo) {
+      const aspect = logo.naturalWidth / logo.naturalHeight;
+      // A wide logo is scaled down so that it leaves room for the text and
+      // stays inside the band.
+      const maxLogoWidth =
+        hasCitations || attribution
+          ? (innerWidth - C.padding) * C.logoMaxWidthShare
+          : innerWidth;
+      const logoWidth = Math.max(
+        0,
+        Math.min(C.logoHeight * aspect, maxLogoWidth),
+      );
+      logoLayout = {
+        image: logo,
+        width: logoWidth,
+        height: logoWidth / aspect,
+      };
+    }
     const textWidth =
-      width - 2 * C.padding - (logoLayout ? logoLayout.width + C.padding : 0);
+      innerWidth - (logoLayout ? logoLayout.width + C.padding : 0);
     const maxWidth = Math.max(textWidth, C.fontPx * 4);
     const wrap = (text) =>
       wrapText(text, maxWidth, (t) => measure(t, C.fontPx, false));
