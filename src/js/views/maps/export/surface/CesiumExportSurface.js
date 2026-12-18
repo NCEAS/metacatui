@@ -355,7 +355,8 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
      * Saves the render loop settings and hides Cesium's error panel, so that
      * a render error during an export does not leave the map stopped.
      * @returns {function(): void} A function that restores the settings and
-     * restarts the render loop if an error stopped it.
+     * restarts the render loop if an error stopped it. It does nothing once
+     * the map has been destroyed.
      */
     guardRenderLoop() {
       const { scene, widget } = this.view;
@@ -369,6 +370,8 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
       // The panel flag is private; the widget has no public accessor.
       widget._showRenderLoopErrors = false;
       return () => {
+        // The map may have been closed while the export was waiting.
+        if (scene.isDestroyed() || widget.isDestroyed()) return;
         scene.rethrowRenderErrors = saved.rethrow;
         widget._showRenderLoopErrors = saved.panel;
         widget.useDefaultRenderLoop = saved.loop;

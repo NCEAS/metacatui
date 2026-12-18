@@ -139,6 +139,22 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       expect(widget._showRenderLoopErrors).to.equal(true);
     });
 
+    it("guardRenderLoop does nothing once the map has been destroyed", () => {
+      const view = makeView();
+      const { scene, widget } = view;
+      const surface = new CesiumExportSurface(view);
+
+      const restore = surface.guardRenderLoop();
+      // Like Cesium's destroyObject, which makes every method throw.
+      scene.isDestroyed = () => true;
+      widget.isDestroyed = () => true;
+      scene.requestRender = () => {
+        throw new Error("This object was destroyed");
+      };
+
+      expect(restore).to.not.throw();
+    });
+
     it("ignores hidden tilesets when looking for loading progress", () => {
       const tileset = (show, visible) => ({
         show,
