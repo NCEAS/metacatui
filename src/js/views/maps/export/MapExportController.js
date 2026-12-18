@@ -123,6 +123,27 @@ define([
   }
 
   /**
+   * @param {KeyboardEvent} event A keydown event.
+   * @param {HTMLElement} rootEl The map view's element.
+   * @returns {boolean} True when the key is for another control: one that has
+   * already handled it, a form field (e.g. to close search suggestions), or a
+   * dialog outside the map (e.g. a modal opened over the portal).
+   * @since 0.0.0
+   */
+  function isKeyForOtherControl(event, rootEl) {
+    if (event.defaultPrevented) return true;
+    const { target } = event;
+    if (!(target instanceof Element)) return false;
+    if (target.matches("input, textarea, select") || target.isContentEditable) {
+      return true;
+    }
+    const dialog = target.closest(
+      "dialog, [role='dialog'], [role='alertdialog'], .modal",
+    );
+    return Boolean(dialog && !rootEl?.contains(dialog));
+  }
+
+  /**
    * @class MapExportController
    * @classdesc Runs the "Export Map" tool. When the toolbar's export section is
    * pinned, it puts the map in export mode: the camera is locked to a top-down
@@ -185,7 +206,9 @@ define([
       this.panel = this.toolbar.getSectionByKey(SECTION_KEY)?.sectionView;
 
       this.handleKeydown = (event) => {
-        if (event.key === "Escape") this.cancel();
+        if (event.key !== "Escape") return;
+        if (isKeyForOtherControl(event, this.rootEl)) return;
+        this.cancel();
       };
       this.handleResize = _.debounce(() => this.updateFrame(), 100);
 

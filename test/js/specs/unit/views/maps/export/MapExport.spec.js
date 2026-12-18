@@ -427,6 +427,61 @@ define([
         expect(surface.exitTopDown.callCount).to.equal(2);
       });
 
+      describe("Escape meant for another control", () => {
+        let other;
+
+        const pressEscapeOn = (el) => {
+          el.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        };
+
+        afterEach(() => {
+          other?.remove();
+          other = null;
+        });
+
+        it("is ignored in a text field, such as a search box", () => {
+          toolbar.pinSection("export");
+          other = document.createElement("input");
+          rootEl.appendChild(other);
+          pressEscapeOn(other);
+          expect(controller.state).to.equal("active");
+        });
+
+        it("is ignored when another control has handled it", () => {
+          toolbar.pinSection("export");
+          other = document.createElement("button");
+          other.addEventListener("keydown", (event) => event.preventDefault());
+          rootEl.appendChild(other);
+          pressEscapeOn(other);
+          expect(controller.state).to.equal("active");
+        });
+
+        it("is ignored in a dialog outside the map", () => {
+          toolbar.pinSection("export");
+          other = document.createElement("div");
+          other.className = "modal";
+          const button = document.createElement("button");
+          other.appendChild(button);
+          document.body.appendChild(other);
+          pressEscapeOn(button);
+          expect(controller.state).to.equal("active");
+        });
+
+        it("still leaves export mode from a button in the map", () => {
+          toolbar.pinSection("export");
+          other = document.createElement("button");
+          rootEl.appendChild(other);
+          pressEscapeOn(other);
+          expect(controller.state).to.equal("idle");
+        });
+      });
+
       it("does not save when the frame is too small", async () => {
         surface = makeSurface(300, 200);
         controller.onClose();
