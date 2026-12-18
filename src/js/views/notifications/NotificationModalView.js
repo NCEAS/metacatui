@@ -452,9 +452,13 @@ define([
         }
       },
 
-      /** Reset unsaved form edits after the modal closes */
+      /** Reset unsaved edits and return focus to Watch */
       handleHidden() {
         this.resetFormToSavedState();
+        const focused = document.activeElement;
+        if (focused === document.body || this.el.contains(focused)) {
+          this.options.buttonEl?.focus();
+        }
       },
 
       /** Re-render after model configuration or auth changes */
@@ -750,15 +754,21 @@ define([
       },
 
       /**
-       * Cleanup listeners when the view is removed.
-       * @returns {NotificationModalView} View instance.
+       * Close the dialog and release its listeners and backdrop.
+       * @returns {NotificationModalView} This view
        */
       onClose() {
         this.stopListening();
+        if (!this.options.model) {
+          this.model.stopListening();
+          this.model.resetClient();
+        }
         this.$el.off(".notificationSubscriptionModal");
         if (this.modalInitialized) {
-          this.$el.modal("hide");
-          this.$el.data("modal", null);
+          // Skip the transition when removing the dialog.
+          this.$el.removeClass(BOOTSTRAP_CLASS_NAMES.fade).modal("hide");
+          // Bootstrap skips hide if the dialog is already closing.
+          this.$el.data("modal")?.removeBackdrop();
         }
         return Backbone.View.prototype.remove.call(this);
       },

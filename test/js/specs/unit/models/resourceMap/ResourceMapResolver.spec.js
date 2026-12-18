@@ -334,22 +334,29 @@ define([
     });
 
     describe("guessPid()", () => {
-      it("returns the guessed PID when verify resolves true", async () => {
+      it("returns the guessed PID and fetch status when the map contains the PID", async () => {
         const { sandbox, rmr } = state;
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
 
         const guessed = await rmr.guessPid("myObjPid");
-        guessed.should.equal("resource_map_myObjPid");
+        guessed.should.deep.equal({
+          rm: "resource_map_myObjPid",
+          fetchStatus: 200,
+        });
         rmr.verify.calledOnceWith("resource_map_myObjPid", "myObjPid").should.be
           .true;
       });
 
-      it("returns null when verify resolves false", async () => {
+      it("reports the fetch status when the guessed map is missing", async () => {
         const { sandbox, rmr } = state;
-        sandbox.stub(rmr, "verify").resolves(false);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: false, fetchStatus: 404 });
 
         const guessed = await rmr.guessPid("anotherPid");
-        should.equal(guessed, null);
+        guessed.should.deep.equal({ rm: null, fetchStatus: 404 });
       });
     });
 
@@ -517,7 +524,7 @@ define([
           .rejects(new Error("index unavailable"));
         sandbox.stub(rmr, "checkStorage").resolves(null);
         sandbox.stub(rmr, "walkSysmeta").resolves({ rm: null, meta: {} });
-        sandbox.stub(rmr, "guessPid").resolves(null);
+        sandbox.stub(rmr, "guessPid").resolves({ rm: null, fetchStatus: 404 });
         sandbox.stub(rmr.eventLog, "consoleLog");
         const events = [];
         rmr.events.on("update:meta.1", (event) => events.push(event));
@@ -607,7 +614,9 @@ define([
         const indexError = new Error("index unavailable");
         sandbox.stub(ResourceMapResolver, "searchIndex").rejects(indexError);
         sandbox.stub(rmr, "checkStorage").resolves("rmFromStorage");
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
         const statusStub = sandbox
           .stub(rmr, "status")
           .callsFake((pid, _s, rm) => ({
@@ -660,7 +669,9 @@ define([
         sandbox
           .stub(rmr, "status")
           .returns({ success: true, rm: "rmFromStorage" });
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
 
         const result = await rmr.resolve("objPid");
         result.should.deep.equal({
@@ -684,7 +695,9 @@ define([
         sandbox
           .stub(rmr, "status")
           .returns({ success: true, rm: "rmFromSysmeta" });
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
 
         const result = await rmr.resolve("objPid");
         result.should.deep.equal({
@@ -708,7 +721,9 @@ define([
         sandbox
           .stub(rmr, "status")
           .returns({ success: true, rm: "rmFromSysmeta" });
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
         const logStub = sandbox.stub(rmr.eventLog, "consoleLog");
 
         const result = await rmr.resolve("objPid");
@@ -729,7 +744,9 @@ define([
           .resolves({ rm: null, meta: { isSid: false } });
         sandbox.stub(rmr, "checkStorage").resolves(null);
         sandbox.stub(rmr, "walkSysmeta").resolves({ rm: null, meta: {} });
-        sandbox.stub(rmr, "guessPid").resolves("guessedRM");
+        sandbox
+          .stub(rmr, "guessPid")
+          .resolves({ rm: "guessedRM", fetchStatus: 200 });
         sandbox.stub(rmr, "status").returns({ success: true, rm: "guessedRM" });
 
         const result = await rmr.resolve("objPid");
@@ -749,7 +766,7 @@ define([
           .resolves({ rm: null, meta: { isSid: false } });
         sandbox.stub(rmr, "checkStorage").resolves(null);
         sandbox.stub(rmr, "walkSysmeta").resolves({ rm: null, meta: {} });
-        sandbox.stub(rmr, "guessPid").resolves(null);
+        sandbox.stub(rmr, "guessPid").resolves({ rm: null, fetchStatus: 404 });
         sandbox.stub(rmr, "status").returns({ success: false, rm: null });
 
         const result = await rmr.resolve("objPid");
@@ -854,7 +871,9 @@ define([
         const walkSysmeta = sandbox
           .stub(rmr, "walkSysmeta")
           .resolves({ rm: null, meta: {} });
-        const guessPid = sandbox.stub(rmr, "guessPid").resolves(null);
+        const guessPid = sandbox
+          .stub(rmr, "guessPid")
+          .resolves({ rm: null, fetchStatus: 404 });
         rmr.events.on("update:data.1", (event) => events.push(event));
 
         const result = await rmr.resolve("data.1");
@@ -894,7 +913,9 @@ define([
           rm: "rm.2",
           meta: { rms: ["rm.2"] },
         });
-        const verify = sandbox.stub(rmr, "verify").resolves(false);
+        const verify = sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: false, fetchStatus: 200 });
         sandbox.stub(rmr, "multiRMCheck").resolves({
           rm: "rm.2",
           meta: {
@@ -963,7 +984,9 @@ define([
         const walkSysmeta = sandbox
           .stub(rmr, "walkSysmeta")
           .resolves({ rm: null, meta: {} });
-        const guessPid = sandbox.stub(rmr, "guessPid").resolves(null);
+        const guessPid = sandbox
+          .stub(rmr, "guessPid")
+          .resolves({ rm: null, fetchStatus: 404 });
 
         const result = await rmr.resolve("objPid");
 
@@ -1007,7 +1030,9 @@ define([
           pid,
           rm: rm || null,
         }));
-        sandbox.stub(rmr, "verify").resolves(true);
+        sandbox
+          .stub(rmr, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
 
         const result = await rmr.resolve("data.1");
         result.should.deep.equal({
@@ -1104,7 +1129,7 @@ define([
         sandbox.stub(rmr, "reducePidsToLatest").callsFake(async (pids) => pids);
         sandbox.stub(rmr, "checkStorage").resolves(null);
         sandbox.stub(rmr, "walkSysmeta").resolves({ rm: null, meta: {} });
-        sandbox.stub(rmr, "guessPid").resolves(null);
+        sandbox.stub(rmr, "guessPid").resolves({ rm: null, fetchStatus: 404 });
 
         const result = await rmr.resolve("meta.1");
 
@@ -1153,6 +1178,135 @@ define([
         ]);
 
         result.should.deep.equal(["meta.1.latest", "meta.2", "meta.3"]);
+      });
+    });
+
+    describe("metadata only resolution", () => {
+      const metadataPid = "meta.2";
+      const earlierPid = "meta.1";
+      const seriesId = "meta.series";
+      const metadata = {
+        id: metadataPid,
+        seriesId,
+        formatType: "METADATA",
+      };
+      let query;
+
+      beforeEach(() => {
+        const { sandbox, rmr } = state;
+        query = sandbox.stub(QueryService, "queryWithFetch");
+        query
+          .withArgs(sinon.match({ q: QueryService.buildIdQuery(metadataPid) }))
+          .resolves({
+            response: { docs: [metadata] },
+          });
+        sandbox.stub(rmr, "checkStorage").resolves(null);
+        sandbox.stub(rmr.versionTracker, "getPrev").resolves(null);
+        sandbox.stub(rmr, "fetchResourceMap").resolves({
+          model: null,
+          status: 404,
+        });
+      });
+
+      it("marks indexed metadata with no resource map as metadata-only", async () => {
+        const result = await state.rmr.resolve(metadataPid);
+
+        expect(result.success).to.equal(false);
+        expect(result.meta.metadataOnly).to.equal(true);
+      });
+
+      it("uses the metadata PID when the route contains a series ID", async () => {
+        const { sandbox, rmr } = state;
+        query
+          .withArgs(sinon.match({ q: QueryService.buildIdQuery(seriesId) }))
+          .resolves({
+            response: { docs: [metadata] },
+          });
+        sandbox
+          .stub(rmr, "getPidForSid")
+          .withArgs(seriesId)
+          .resolves(metadataPid);
+
+        const result = await rmr.resolve(seriesId);
+
+        expect(result.pid).to.equal(metadataPid);
+        expect(result.meta.metadataOnly).to.equal(true);
+      });
+
+      it("marks metadata-only when earlier versions have no map and the guessed map omits the PID", async () => {
+        const { rmr } = state;
+        rmr.versionTracker.getPrev.withArgs(metadataPid).resolves(earlierPid);
+        query
+          .withArgs(sinon.match({ q: QueryService.buildIdQuery(earlierPid) }))
+          .resolves({
+            response: { docs: [{ id: earlierPid, formatType: "METADATA" }] },
+          });
+        rmr.fetchResourceMap.resolves({
+          model: { getMemberPids: () => ["unrelated.1"] },
+          status: 200,
+        });
+
+        const result = await rmr.resolve(metadataPid);
+
+        expect(result.meta.metadataOnly).to.equal(true);
+      });
+
+      [403, 500].forEach((status) => {
+        it(`leaves metadata-only unconfirmed when the guessed map fetch returns ${status}`, async () => {
+          const { rmr } = state;
+          rmr.fetchResourceMap.resolves({ model: null, status });
+
+          const result = await rmr.resolve(metadataPid);
+
+          expect(result.meta.metadataOnly).not.to.equal(true);
+        });
+      });
+
+      it("leaves metadata-only unconfirmed when the storage lookup fails", async () => {
+        const { rmr } = state;
+        rmr.checkStorage.rejects(new Error("storage unavailable"));
+
+        const result = await rmr.resolve(metadataPid);
+
+        expect(result.meta.metadataOnly).not.to.equal(true);
+      });
+
+      it("leaves metadata-only unconfirmed when a cached map cannot be fetched", async () => {
+        const { rmr } = state;
+        rmr.checkStorage.resolves("rm.cached");
+
+        const result = await rmr.resolve(metadataPid);
+
+        expect(result.meta.metadataOnly).not.to.equal(true);
+      });
+
+      it("leaves metadata-only unconfirmed when the version lookup fails", async () => {
+        const { rmr } = state;
+        rmr.versionTracker.getPrev.rejects(new Error("network timeout"));
+
+        const result = await rmr.resolve(metadataPid);
+
+        expect(result.meta.metadataOnly).not.to.equal(true);
+      });
+
+      [
+        { label: "is missing from the index", docs: [] },
+        {
+          label: "has multiple candidate maps",
+          docs: [{ id: earlierPid, resourceMap: ["rm.1", "rm.2"] }],
+        },
+      ].forEach(({ label, docs }) => {
+        it(`leaves metadata-only unconfirmed when the earlier PID ${label}`, async () => {
+          const { rmr } = state;
+          rmr.versionTracker.getPrev.withArgs(metadataPid).resolves(earlierPid);
+          query
+            .withArgs(sinon.match({ q: QueryService.buildIdQuery(earlierPid) }))
+            .resolves({ response: { docs } });
+
+          const result = await rmr.resolve(metadataPid);
+
+          expect(result.meta.metadataOnly).not.to.equal(true);
+        });
       });
     });
 
@@ -1224,7 +1378,7 @@ define([
     });
 
     describe("verify()", () => {
-      it("returns true when the resource map model contains the PID", async () => {
+      it("reports membership and fetch status when the map contains the PID", async () => {
         const { sandbox, rmr } = state;
         const model = { getMemberPids: () => ["pidTrue"] };
 
@@ -1232,13 +1386,13 @@ define([
         sandbox.stub(rmr, "status"); // we just assert it was called
 
         const result = await rmr.verify("rm123", "pidTrue");
-        result.should.be.true;
+        result.should.deep.equal({ isMember: true, fetchStatus: 200 });
 
         rmr.fetchResourceMap.calledOnceWith("rm123").should.be.true;
         rmr.status.calledOnce.should.be.true;
       });
 
-      it("returns false when the model does not list the PID as a member", async () => {
+      it("reports a nonmember when the map leaves out the PID", async () => {
         const { sandbox, rmr } = state;
         const model = { getMemberPids: () => [] };
 
@@ -1246,7 +1400,7 @@ define([
         sandbox.stub(rmr, "status");
 
         const result = await rmr.verify("rm123", "missingPid");
-        result.should.be.false;
+        result.should.deep.equal({ isMember: false, fetchStatus: 200 });
 
         rmr.status.calledOnce.should.be.true;
       });
@@ -1259,7 +1413,7 @@ define([
         sandbox.stub(rmr, "status");
 
         const result = await rmr.verify("rm123", "data.1");
-        result.should.be.false;
+        result.isMember.should.be.false;
 
         rmr.status.calledOnce.should.be.true;
         should.not.exist(rmr.status.firstCall.args[3].matchedPid);

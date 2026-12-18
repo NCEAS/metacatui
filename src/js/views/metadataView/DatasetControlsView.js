@@ -246,16 +246,15 @@ define([
       },
 
       /**
-       * Initialize the DatasetControls view.
-       * @param {object} [options] - Options to configure the view.
-       * @param {string} [options.pid] - Dataset identifier for this view.
-       * @param {SolrResults|EML211} [options.metadataModel] - Associated
-       * metadata model.
-       * @param {boolean} [options.hasWritePermission] - Whether the current
-       * user has write permission for the dataset.
-       * @param {Function} [options.publishMethod] - Function to publish the
-       * dataset. It must return a Promise that resolves when publishing is
-       * complete, throwing an error if publishing fails.
+       * Initialize the dataset controls.
+       * @param {object} [options] View options
+       * @param {string} [options.pid] Dataset page PID
+       * @param {string|null} [options.notificationPid] PID to watch for changes
+       * @param {SolrResults|EML211} [options.metadataModel] Dataset metadata
+       * @param {boolean} [options.hasWritePermission] Whether the user can edit
+       * the dataset
+       * @param {Function} [options.publishMethod] Function that resolves when
+       * publishing succeeds and rejects when it fails
        */
       initialize(options = {}) {
         const { metadataModel } = options;
@@ -265,8 +264,7 @@ define([
           metadataModel?.get("id") ||
           MetacatUI.appModel.get("pid");
 
-        // Immediately create the metricsModel so external views like the
-        // CanoncialDatasetHandlerView can access it.
+        // The canonical dataset handler reads the metrics model after render.
         const metricsModel =
           options.metricsModel ||
           new MetricsModel({
@@ -276,18 +274,18 @@ define([
 
         /**
          * @typedef {object} DatasetControlsViewModel
-         * @property {string} [pid] - The dataset identifier for this page.
-         * @property {SolrResults|EML211} [metadataModel] - The associated
-         * metadata model.
-         * @property {Function} [publishMethod] - Method to publish the dataset.
-         * @property {boolean} [hasWritePermission] - Whether the current user
-         * has write permission for the dataset.
-         * @property {MetricsModel} [metricsModel] - The metrics model for this
-         * dataset.
+         * @property {string} [pid] Dataset page PID
+         * @property {string|null} notificationPid PID to watch for changes
+         * @property {SolrResults|EML211} [metadataModel] Dataset metadata
+         * @property {Function} [publishMethod] Function to publish the dataset
+         * @property {boolean} [hasWritePermission] Whether the user can edit
+         * the dataset
+         * @property {MetricsModel} [metricsModel] Dataset metrics
          */
         this.viewModel = new Backbone.Model({
           pid,
-          metadataModel: options.metadataModel,
+          notificationPid: options.notificationPid ?? null,
+          metadataModel,
           publishMethod: options.publishMethod,
           hasWritePermission: options.hasWritePermission === true,
           metricsModel,
@@ -300,10 +298,13 @@ define([
        * @returns {this} This view instance for chaining.
        */
       render() {
+        const focused = document.activeElement;
+        const restoreWatchFocus =
+          focused === this.getExistingButtonEl("notifications") ||
+          this.notificationsModal?.el.contains(focused);
         this.el.innerHTML = this.template();
         this.reset();
 
-        // Re-render when the metadata model or pid changes
         this.listenTo(this.viewModel, "change", this.render);
 
         if (!this.viewModel.get("pid")) return this;
@@ -317,6 +318,10 @@ define([
             console.error(`Error rendering the ${name} button:`, error);
           }
         });
+        if (restoreWatchFocus)
+          this.getExistingButtonEl("notifications")?.focus({
+            preventScroll: true,
+          });
         return this;
       },
 
@@ -581,32 +586,17 @@ define([
       },
 
       /**
-       * Render the notifications button when the feature is enabled.
-       * @returns {HTMLElement|null} The rendered button, or null if skipped.
+       * Render Watch when notifications are enabled and a PID is available.
+       * @returns {HTMLElement|null} Watch button or null if skipped
        */
       renderNotifications() {
-        if (!APP_GET("enableNotificationService")) return null;
+        if (
+          !APP_GET("enableNotificationService") ||
+          !this.viewModel.get("notificationPid")
+        )
+          return null;
 
-        const button = this.renderButton("notifications");
-        if (!button) return null;
-
-        if (!this.notificationsModal) {
-          const notificationView = new NotificationModalView({
-            pid: this.viewModel.get("pid"),
-            metadataModel: this.viewModel.get("metadataModel"),
-            buttonEl: button,
-          }).render();
-          this.subviews.push(notificationView);
-          this.notificationsModal = notificationView;
-          this.stopListening(notificationView);
-          this.listenTo(
-            notificationView,
-            "subscriptions:saved",
-            this.showNotificationsSavedIndicator,
-          );
-        }
-
-        return button;
+        return this.renderButton("notifications");
       },
 
       /**
@@ -639,7 +629,9 @@ define([
         const opts = { ...configedButton, ...options };
 
         // Create the button element
-        let button = document.createElement("a");
+        const isWatch = name === "notifications";
+        let button = document.createElement(isWatch ? "button" : "a");
+        if (isWatch) button.type = "button";
         const classes = Array.isArray(opts.classes) ? opts.classes : [];
         button.classList.add(...["btn", ...classes]);
         if (opts.id) button.id = opts.id;
@@ -791,9 +783,27 @@ define([
         this.citationModal?.show();
       },
 
+      /** Open the Watch dialog, creating it on first use */
       openNotificationsModal() {
+        const button = this.getExistingButtonEl("notifications");
+        if (!button) return;
+
+        if (!this.notificationsModal) {
+          this.notificationsModal = new NotificationModalView({
+            pid: this.viewModel.get("notificationPid"),
+            metadataModel: this.viewModel.get("metadataModel"),
+            buttonEl: button,
+          });
+          this.subviews.push(this.notificationsModal);
+          this.listenTo(
+            this.notificationsModal,
+            "subscriptions:saved",
+            this.showNotificationsSavedIndicator,
+          );
+        }
+
         this.clearNotificationsSavedIndicator(true);
-        this.notificationsModal?.show();
+        this.notificationsModal.show();
       },
 
       // --------------------------------------------------------

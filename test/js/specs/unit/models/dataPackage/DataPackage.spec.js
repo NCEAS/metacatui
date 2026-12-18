@@ -1024,7 +1024,9 @@ define([
         sandbox
           .stub(ResourceMapResolver.prototype, "checkStorage")
           .resolves("rm.old");
-        sandbox.stub(ResourceMapResolver.prototype, "verify").resolves(true);
+        sandbox
+          .stub(ResourceMapResolver.prototype, "verify")
+          .resolves({ isMember: true, fetchStatus: 200 });
         sandbox.stub(ResourceMapResolver.prototype, "addToStorage").resolves();
         const getLatestVersions = sandbox.stub().resolves(["rm.current"]);
         pkg.versionTracker = { getLatestVersions };
@@ -1123,7 +1125,9 @@ define([
         sandbox
           .stub(ResourceMapResolver.prototype, "walkSysmeta")
           .resolves({ rm: null, meta: {} });
-        sandbox.stub(ResourceMapResolver.prototype, "guessPid").resolves(null);
+        sandbox
+          .stub(ResourceMapResolver.prototype, "guessPid")
+          .resolves({ rm: null, fetchStatus: 404 });
         sandbox.stub(ResourceMapResolver.prototype, "getSysMeta").resolves(
           new SystemMetadata({
             identifier: "rm.old",
@@ -3871,6 +3875,26 @@ define([
         pkg.primaryMetadataPid.should.equal("meta.1");
       });
 
+      it("preserves the metadata-only result and concrete PID from the resolver", async () => {
+        const pkg = new DataPackage({ resolverOptions: RESOLVER_OPTIONS });
+        sandbox.stub(ResourceMapResolver.prototype, "resolve").resolves({
+          pid: "meta.1",
+          meta: {
+            formatType: "METADATA",
+            isMetadata: true,
+            metadataOnly: true,
+            indexMatch: { id: "meta.1", formatType: "METADATA" },
+          },
+        });
+
+        const result = await pkg.resolveFromPid("series.1");
+
+        expect(result.success).to.equal(false);
+        expect(pkg.resolutionResult.metadataOnly).to.equal(true);
+        expect(pkg.rootResourceMapPid).to.equal(null);
+        expect(pkg.getPrimaryMetadataMember().pid).to.equal("meta.1");
+      });
+
       it("preserves multiple-ResourceMap resolver details", async () => {
         const pkg = new DataPackage({ resolverOptions: RESOLVER_OPTIONS });
         sandbox.stub(ResourceMapResolver.prototype, "resolve").resolves({
@@ -4064,6 +4088,7 @@ define([
           pkg.getMember(`${label}.1`).formatType.should.equal(formatType);
           if (label === "metadata") {
             pkg.primaryMetadataPid.should.equal("metadata.1");
+            expect(result.metadataOnly).not.to.equal(true);
           }
         });
       });

@@ -176,5 +176,92 @@ define([
         "Enter an email address on your account settings page before managing notifications.",
       );
     });
+
+    it("ignores a pending lookup and stops listening when its own model is closed", async () => {
+      view.remove();
+      view = new NotificationModalView({ pid: "rm.1" }).render();
+      const response = defer();
+      sinon.stub(view.model, "ensureClient").resolves({
+        getResourceTypesByPid: () => response.promise,
+      });
+      const lookup = view.loadSubscriptions();
+
+      view.onClose();
+      response.resolve(["datasetChanges"]);
+      await lookup;
+
+      expect(view.model.get("savedResourceTypes")).to.deep.equal([]);
+      expect(view.model.get("loadedSubscriptions")).to.equal(false);
+
+      const reset = sinon.spy();
+      view.model.on("notifications:reset", reset);
+      userModel.set("email", "new@example.com");
+      sinon.assert.notCalled(reset);
+    });
+
+    it("keeps an injected model active after closing the dialog", () => {
+      const reset = sinon.spy();
+      model.on("notifications:reset", reset);
+
+      view.onClose();
+      expect(model.get("savedResourceTypes")).to.deep.equal(["citations"]);
+      sinon.assert.notCalled(reset);
+
+      userModel.set("email", "new@example.com");
+      sinon.assert.calledOnce(reset);
+    });
+
+    it("returns focus to Watch after Escape closes the dialog", () => {
+      $.fn.modal = originalModal;
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      view.options.buttonEl = opener;
+      view.render();
+      view.$el.modal("show");
+      const backdrop = [...document.querySelectorAll(".modal-backdrop")].at(-1);
+      const transitionEnd = $.support.transition.end;
+
+      try {
+        $(backdrop).trigger(transitionEnd);
+        view.$el.trigger(transitionEnd);
+        expect(document.activeElement).to.equal(view.el);
+
+        view.$el.trigger($.Event("keyup", { which: 27 }));
+        view.$el.trigger(transitionEnd);
+        $(backdrop).trigger(transitionEnd);
+
+        expect(document.activeElement).to.equal(opener);
+      } finally {
+        view.onClose();
+        opener.remove();
+        $(backdrop).remove();
+      }
+    });
+
+    ["opening", "open", "closing"].forEach((state) => {
+      it(`removes the backdrop when the dialog is disposed while ${state}`, () => {
+        $.fn.modal = originalModal;
+        view.render();
+        view.$el.modal("show");
+        const backdrop = [...document.querySelectorAll(".modal-backdrop")].at(
+          -1,
+        );
+        const transitionEnd = $.support.transition.end;
+
+        try {
+          if (state !== "opening") $(backdrop).trigger(transitionEnd);
+          if (state === "closing") view.hide();
+
+          view.onClose();
+          $(backdrop).trigger(transitionEnd);
+
+          expect(backdrop.isConnected).to.equal(false);
+          expect(view.el.isConnected).to.equal(false);
+        } finally {
+          $(backdrop).remove();
+          $(document).off("focusin.modal");
+        }
+      });
+    });
   });
 });

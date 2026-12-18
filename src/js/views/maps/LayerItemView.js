@@ -310,6 +310,7 @@ define([
        */
       toggleVisibility(event) {
         if (
+          this.model.get("status") === "error" ||
           this.$(`.${CLASS_NAMES.SETTINGS}`).is(event.target) ||
           this.$(`.${CLASS_NAMES.SETTINGS}`).has(event.target).length > 0
         ) {
@@ -319,7 +320,7 @@ define([
         const layerModel = this.model;
         // Hide if visible
         if (layerModel.get("visible")) {
-          layerModel.set("visible", false);
+          layerModel.setVisibility(false);
           // Show if hidden
         } else {
           layerModel.show();
@@ -430,6 +431,11 @@ define([
         const { status, isLoading, badge, notice, errorMessage } =
           this.getStatusState();
 
+        // aria-disabled keeps the eye focusable; toggleVisibility ignores it.
+        this.el
+          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
+          .setAttribute("aria-disabled", status === "error");
+
         if (status === "error") {
           this.showError(errorMessage);
           return;
@@ -459,6 +465,9 @@ define([
           this.badge.remove();
           this.badge = null;
         }
+        this.el
+          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
+          ?.removeAttribute("aria-describedby");
         this.$el.tooltip("destroy");
       },
 
@@ -502,6 +511,16 @@ define([
         if (message) {
           fullMessage = `${fullMessage} Error details: ${message}`;
         }
+
+        // The tooltip is hover-only, so also describe the eye with the message.
+        const errorText = document.createElement("span");
+        errorText.id = `${this.cid}-error`;
+        errorText.hidden = true;
+        errorText.textContent = fullMessage;
+        this.statusIconSlot.append(errorText);
+        this.el
+          .querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`)
+          .setAttribute("aria-describedby", errorText.id);
         this.$el.tooltip({
           placement: "top",
           trigger: "hover",

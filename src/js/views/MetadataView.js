@@ -67,6 +67,7 @@ define([
 
   const { isAbortError } = ErrorUtilities;
   const { MESSAGES: FILE_TABLE_MESSAGES } = DataPackageFileTableAdapter;
+  const PORTAL_OBJECT_TYPE = "portal";
 
   const CLASS_NAMES = {
     alertError: "alert-error",
@@ -323,6 +324,8 @@ define([
         }
         this.stopListening();
         this.closeFileTableView();
+        this.controls?.onClose();
+        this.controls = null;
 
         MetacatUI.appModel.set("headerType", "default");
         this.showLoading(MESSAGES.loading);
@@ -1263,6 +1266,7 @@ define([
             {
               metadataModel: this.metadataSolrResult,
               hasWritePermission: this.canWrite === true,
+              notificationPid: this.getNotificationPid(dataPackage),
             },
             { silent: true },
           );
@@ -1608,14 +1612,34 @@ define([
       },
 
       /**
+       * Get the PID to watch for changes to the dataset
+       * @param {DataPackage} [dataPackage] Package to read
+       * @returns {string|null} Resource map or standalone metadata PID
+       */
+      getNotificationPid(dataPackage = this.dataPackage) {
+        const rootPid = dataPackage?.rootResourceMapPid;
+        if (rootPid) {
+          // The root PID can change before an upload is confirmed.
+          return dataPackage.getMember(rootPid)?.remotePid ?? rootPid;
+        }
+        if (dataPackage?.resolutionResult?.metadataOnly !== true) return null;
+
+        const metadata = dataPackage.getPrimaryMetadataMember();
+        if (!metadata?.pid) return null;
+        const formatId = metadata.getFormatId();
+        const objectType = dataPackage.objectFormats.getType({ formatId });
+        return objectType === PORTAL_OBJECT_TYPE ? null : metadata.pid;
+      },
+
+      /**
        * Render controls for the current metadata object
-       * @returns {void}
        * @since 2.39.0
        */
       renderControls() {
         if (!this.metadataSolrResult) return;
         this.controls = new ControlsView({
           pid: this.pid,
+          notificationPid: this.getNotificationPid(),
           metadataModel: this.metadataSolrResult,
           publishMethod: () => this.publish.call(this),
           hasWritePermission: this.canWrite === true,
@@ -2958,13 +2982,16 @@ define([
 
       /** When the data package collection saves successfully, tell the user */
       saveSuccess() {
-        // The saved resource map has a new PID; reflect it in the package
-        // state, the URL, and the displayed package identifier.
-        const packageId = this.dataPackage.getRootResourceMapMember()?.pid;
+        const resourceMap = this.dataPackage.getRootResourceMapMember();
+        const packageId = resourceMap?.pid;
         if (packageId) {
           this.dataPackage.rootResourceMapPid = packageId;
-          this.resourceMap = this.dataPackage.getRootResourceMapMember();
+          this.resourceMap = resourceMap;
         }
+        this.controls?.viewModel.set(
+          "notificationPid",
+          this.getNotificationPid(),
+        );
         MetacatUI.uiRouter.navigate(`view/${packageId}`, {
           trigger: false,
           replace: true,
@@ -3098,7 +3125,9 @@ define([
           .html(MESSAGES.savingHtml)
           .addClass(CLASS_NAMES.btnDisabled);
 
-        this.$("input, textarea, select, button").prop("disabled", true);
+        this.$("input, textarea, select, button")
+          .not(this.controls?.getExistingButtonEl("notifications"))
+          .prop("disabled", true);
       },
 
       /** Activate the save button after the save process */
@@ -3544,6 +3573,7 @@ define([
           if (subview.onClose) subview.onClose();
         });
         this.subviews = [];
+        this.controls = null;
         this.pid = null;
         this.dataPackage = null;
         this.seriesId = null;

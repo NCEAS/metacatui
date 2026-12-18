@@ -352,50 +352,17 @@ define([
     });
 
     describe("selecting a viewfinder card", () => {
-      it("shows all enabled layers", () => {
-        const setSpy = state.sandbox.spy(
-          state.model.mapModel.getAllLayers()[0],
-          "set",
-        );
+      it("shows only the card's enabled layers, raising one at 0% to 50%", () => {
+        const [enabled, excluded] = state.model.mapModel.getAllLayers();
+        enabled.set("opacity", 0);
+        excluded.set("visible", true);
+
         state.model.selectViewfinderCard(
-          new ViewfinderCardModel(
-            {
-              position: {
-                latitude: 55,
-                longitude: 66,
-                height: 72,
-              },
-              enabledLayerIds: ["layer1"],
-            },
-            { parse: true },
-          ),
+          new ViewfinderCardModel({ enabledLayerIds: ["layer1"] }),
         );
 
-        expect(setSpy.callCount).to.equal(1);
-        expect(setSpy.getCall(0).args).to.eql(["visible", true]);
-      });
-
-      it("hides all layers not inlcluded in enabled layers", () => {
-        const setSpy = state.sandbox.spy(
-          state.model.mapModel.getAllLayers()[1],
-          "set",
-        );
-        state.model.selectViewfinderCard(
-          new ViewfinderCardModel(
-            {
-              position: {
-                latitude: 55,
-                longitude: 66,
-                height: 72,
-              },
-              enabledLayerIds: ["layer1"],
-            },
-            { parse: true },
-          ),
-        );
-
-        expect(setSpy.callCount).to.equal(1);
-        expect(setSpy.getCall(0).args).to.eql(["visible", false]);
+        expect(enabled.attributes).to.include({ visible: true, opacity: 0.5 });
+        expect(excluded.get("visible")).to.be.false;
       });
 
       it("zooms to the location on the map", () => {

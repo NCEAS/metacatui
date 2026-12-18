@@ -1,4 +1,5 @@
 define([
+  "jquery",
   "views/MetadataView",
   "models/AppModel",
   "views/MetadataDocumentView",
@@ -8,9 +9,12 @@ define([
   "models/fileTable/DataPackageFileTableAdapter",
   "models/fileTable/FileTableViewModel",
   "models/fileTable/FileItemActionViewModel",
+  "models/notifications/ObjectNotification",
+  "views/notifications/NotificationModalView",
   "views/schemaOrg/SchemaOrgView",
   "common/DateUtilities",
 ], (
+  $,
   MetadataView,
   AppModel,
   MetadataDocumentView,
@@ -20,6 +24,8 @@ define([
   DataPackageFileTableAdapter,
   FileTableViewModel,
   FileItemActionViewModel,
+  ObjectNotification,
+  NotificationModalView,
   SchemaOrgView,
   DateUtilities,
 ) => {
@@ -2699,7 +2705,7 @@ define([
     });
 
     describe("refreshMetadataHeaderFromPackage()", () => {
-      it("updates the citation source and rerenders controls", () => {
+      it("updates the citation and Watch when refreshing the active package", () => {
         setPackageAppModel();
         globalThis.MetacatUI.appView = {
           schemaOrg: { setSchema: sandbox.stub() },
@@ -2736,6 +2742,7 @@ define([
           metadata: dataPackage.getPrimaryMetadataMember(),
           controls,
           canWrite: true,
+          getNotificationPid: MetadataView.prototype.getNotificationPid,
           isCurrentDataPackage: MetadataView.prototype.isCurrentDataPackage,
           insertCitation: sandbox.stub(),
           insertCitationMetaTags: sandbox.stub(),
@@ -2762,6 +2769,9 @@ define([
         controls.viewModel.set.firstCall.args[0].hasWritePermission.should.equal(
           true,
         );
+        expect(
+          controls.viewModel.set.firstCall.args[0].notificationPid,
+        ).to.equal("rm.1");
         controls.viewModel.set.firstCall.args[1].should.deep.equal({
           silent: true,
         });
@@ -2770,6 +2780,270 @@ define([
         context.metricsModel.should.equal("metrics");
         context.insertCitation.calledOnce.should.equal(true);
         context.insertCitationMetaTags.calledOnce.should.equal(true);
+
+        for (const [pkg, renderId] of [
+          [dataPackage, "earlier-render"],
+          [createViewerDataPackage(), "render-test"],
+        ]) {
+          expect(
+            MetadataView.prototype.refreshMetadataHeaderFromPackage.call(
+              context,
+              pkg,
+              { renderId },
+            ),
+          ).to.equal(false);
+        }
+        sinon.assert.calledOnce(controls.viewModel.set);
+      });
+    });
+
+    describe("dataset Watch", () => {
+      const metadataPid = "urn:uuid:f6827436-ca3c-4391-97d2-3c43feb03a14";
+      const rootPid =
+        "resource_map_urn:uuid:8691b83e-414a-463c-9f26-8ce7c00e27f6";
+      const emlFormatId = "https://eml.ecoinformatics.org/eml-2.2.0";
+      let view;
+      let service;
+      let loadSubscriptions;
+      let originalModal;
+
+      beforeEach(() => {
+        const appModel = new Backbone.Model({
+          enableNotificationService: true,
+          notificationServiceResourceTypes: [
+            { type: "datasetChanges", label: "Dataset Changes" },
+          ],
+          notificationServiceUrl: "https://notifications.test/",
+          displayDatasetEditButton: true,
+          editableFormats: [emlFormatId],
+        });
+        appModel.addCSS = sandbox.stub();
+        appModel.resetTitle = sandbox.stub();
+        appModel.getDataPackageServiceOptions = () => ({});
+        globalThis.MetacatUI.appModel = appModel;
+        globalThis.MetacatUI.appUserModel = new Backbone.Model({
+          loggedIn: true,
+          email: "user@example.org",
+        });
+        globalThis.MetacatUI.uiRouter = { navigate: sandbox.stub() };
+
+        originalModal = $.fn.modal;
+        $.fn.modal = sandbox.stub().returnsThis();
+        service = {
+          getResourceTypesByPid: sandbox.stub().resolves([]),
+          subscribe: sandbox.stub().resolves(),
+          unsubscribe: sandbox.stub().resolves(),
+        };
+        sandbox
+          .stub(ObjectNotification.prototype, "ensureClient")
+          .resolves(service);
+        loadSubscriptions = sandbox.spy(
+          NotificationModalView.prototype,
+          "loadSubscriptions",
+        );
+      });
+
+      afterEach(() => {
+        view?.onClose();
+        view = null;
+        $.fn.modal = originalModal;
+      });
+
+      function renderWatch({
+        pid = metadataPid,
+        packagePid = rootPid,
+        metadataOnly = false,
+        formatId = emlFormatId,
+      } = {}) {
+        const members = [
+          {
+            pid: metadataPid,
+            formatType: "METADATA",
+            formatId,
+            title: "Weather stations",
+          },
+        ];
+        if (packagePid) {
+          members.push({ pid: packagePid, formatId: RESOURCE_MAP_FORMAT_ID });
+        }
+        const el = document.createElement("div");
+        el.innerHTML = '<div id="metadata-controls-container"></div>';
+        view = new MetadataView({ el, pid });
+        view.subviews = [];
+        view.canWrite = true;
+        view.dataPackage = new DataPackage({
+          members,
+          rootResourceMapPid: packagePid,
+        });
+        view.dataPackage.resolutionResult = { metadataOnly };
+        view.metadata = view.dataPackage.getPrimaryMetadataMember();
+        view.prepareCitationModel();
+        view.renderControls();
+      }
+
+      function openWatch() {
+        view.el.querySelector("#notifications-btn").click();
+        return loadSubscriptions.lastCall.returnValue;
+      }
+
+      it("looks up, saves, and removes a watch using the root resource map PID", async () => {
+        service.getResourceTypesByPid
+          .onSecondCall()
+          .resolves(["datasetChanges"]);
+        renderWatch();
+
+        expect(view.el.querySelector("button#notifications-btn[type='button']"))
+          .to.exist;
+        expect(view.controls.notificationsModal).to.equal(null);
+        await openWatch();
+        const modal = view.controls.notificationsModal;
+        modal.checkboxes.datasetChanges.checked = true;
+        await modal.saveChanges();
+        await openWatch();
+        expect(modal.checkboxes.datasetChanges.checked).to.equal(true);
+        modal.checkboxes.datasetChanges.checked = false;
+        await modal.saveChanges();
+
+        const subscription = { pid: rootPid, resourceType: "datasetChanges" };
+        expect(service.getResourceTypesByPid.args).to.deep.equal([
+          [{ pid: rootPid }],
+          [{ pid: rootPid }],
+        ]);
+        sinon.assert.calledOnceWithExactly(service.subscribe, subscription);
+        sinon.assert.calledOnceWithExactly(service.unsubscribe, subscription);
+        expect(view.metricsModel.get("pid_list")).to.deep.equal([metadataPid]);
+        expect(
+          view.el
+            .querySelector(".dataset-edit-metadata-container a")
+            .getAttribute("href"),
+        ).to.equal(`/submit/${encodeURIComponent(metadataPid)}`);
+        expect(modal.el.textContent).to.include("Weather stations");
+      });
+
+      it("uses the resolved EML PID when a SID opens a standalone record", async () => {
+        renderWatch({
+          pid: "doi:10.1234/weather",
+          packagePid: null,
+          metadataOnly: true,
+        });
+
+        await openWatch();
+
+        sinon.assert.calledOnceWithExactly(service.getResourceTypesByPid, {
+          pid: metadataPid,
+        });
+      });
+
+      [
+        {
+          condition: "the package lookup is inconclusive",
+          options: { packagePid: null },
+        },
+        {
+          condition: "the record is portal metadata",
+          options: {
+            packagePid: null,
+            metadataOnly: true,
+            formatId: "https://purl.dataone.org/portals-1.1.0",
+          },
+        },
+        { condition: "notifications are disabled", enabled: false },
+      ].forEach(({ condition, options, enabled = true }) => {
+        it(`omits Watch when ${condition}`, () => {
+          globalThis.MetacatUI.appModel.set(
+            "enableNotificationService",
+            enabled,
+          );
+          renderWatch(options);
+
+          expect(view.el.querySelector("#notifications-btn")).to.equal(null);
+          expect(view.controls.notificationsModal).to.equal(null);
+          sinon.assert.notCalled(service.getResourceTypesByPid);
+        });
+      });
+
+      it("keeps Watch on the stored root until the replacement is uploaded", async () => {
+        const oldLookup = deferred();
+        const replacementAssigned = deferred();
+        const finishUpload = deferred();
+        const savedPid =
+          "resource_map_urn:uuid:db987786-09e2-4b7b-a76d-5b01d1bdfae9";
+        service.getResourceTypesByPid.onFirstCall().returns(oldLookup.promise);
+        renderWatch();
+
+        const firstLoad = openWatch();
+        view.renderId = "render-save";
+        const { dataPackage } = view;
+        dataPackage.initializeLoadedMembersForEditing();
+        const rootMember = dataPackage.getRootResourceMapMember();
+        sandbox.stub(dataPackage, "allocatePid").resolves(savedPid);
+        sandbox
+          .stub(dataPackage, "getResourceMapModel")
+          .returns({ hasUnsavedChanges: () => true });
+        sandbox.stub(dataPackage, "upload").callsFake(async () => {
+          await dataPackage.assignReplacementPid(rootMember, {
+            resourceMap: true,
+          });
+          replacementAssigned.resolve();
+          await finishUpload.promise;
+          rootMember.markRemoteSuccess({ pid: savedPid });
+          return { outcome: "success" };
+        });
+        globalThis.MetacatUI.appView = {
+          schemaOrg: { setSchema: sandbox.stub() },
+        };
+        sandbox.stub(view, "showViewAlert");
+        sandbox.stub(view, "hideSaving");
+        sandbox.stub(view, "hideEditorControls");
+        sandbox.stub(view, "insertPackageTable");
+
+        const saving = view.saveProv();
+        expect(view.el.querySelector("#notifications-btn").disabled).to.equal(
+          false,
+        );
+        await replacementAssigned.promise;
+        expect(view.refreshMetadataHeaderFromPackage()).to.equal(true);
+        await openWatch();
+        finishUpload.resolve();
+        await saving;
+        expect(view.controls.notificationsModal).to.equal(null);
+        await openWatch();
+        oldLookup.resolve(["datasetChanges"]);
+        await firstLoad;
+
+        const modal = view.controls.notificationsModal;
+        expect(modal.checkboxes.datasetChanges.checked).to.equal(false);
+        expect(
+          view.el.querySelector("#notifications-btn").textContent,
+        ).to.include("Watch");
+        expect(service.getResourceTypesByPid.args).to.deep.equal([
+          [{ pid: rootPid }],
+          [{ pid: rootPid }],
+          [{ pid: savedPid }],
+        ]);
+        modal.checkboxes.datasetChanges.checked = true;
+        await modal.saveChanges();
+        sinon.assert.calledOnceWithExactly(service.subscribe, {
+          pid: savedPid,
+          resourceType: "datasetChanges",
+        });
+      });
+
+      it("closes the previous Watch modal before resolving the next package", async () => {
+        renderWatch();
+        await openWatch();
+        const onClose = sandbox.spy(
+          view.controls.notificationsModal,
+          "onClose",
+        );
+        sandbox.stub(view, "showLoading");
+        const resolveInput = sandbox.stub(view, "resolveInput").resolves(null);
+
+        await view.render({ pid: "another-record" });
+
+        sinon.assert.calledOnce(onClose);
+        sinon.assert.callOrder(onClose, resolveInput);
+        expect(view.controls).to.equal(null);
       });
     });
 
@@ -3737,12 +4011,14 @@ define([
             upload: sandbox.stub().rejects(error),
           },
           showSaving: sandbox.stub(),
+          saveSuccess: sandbox.stub(),
           saveError: sandbox.stub(),
         });
 
         await MetadataView.prototype.saveProv.call(context);
 
         sinon.assert.calledOnceWithExactly(context.saveError, mismatchMessage);
+        sinon.assert.notCalled(context.saveSuccess);
       });
 
       it("does not update the reused view after an earlier package saves", async () => {
