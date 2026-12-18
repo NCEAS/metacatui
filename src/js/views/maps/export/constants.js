@@ -83,7 +83,9 @@ define([], () => {
       title: "DATA CITATIONS",
       // Space (CSS px) between the last citation and the attribution.
       attributionGap: 8,
-      // Height (CSS px) of the logo; the width follows its aspect ratio.
+      // Height (CSS px) of the logo; the width follows its aspect ratio. A
+      // logo wider than logoMaxWidthShare allows is scaled down, so it is
+      // shorter than this.
       logoHeight: 48,
       // The largest share of the band's width, less padding, that the logo
       // may take when there is text beside it. A wider logo is scaled down.
