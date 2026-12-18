@@ -123,10 +123,42 @@ define([
   }
 
   /**
+   * Input types that are typed into or open a picker, so may use Escape (e.g.
+   * to close search suggestions). Checkboxes, buttons and the like do not.
+   */
+  const TEXT_INPUT_TYPES = [
+    "text",
+    "search",
+    "email",
+    "url",
+    "tel",
+    "password",
+    "number",
+    "date",
+    "datetime-local",
+    "month",
+    "time",
+    "week",
+  ];
+
+  /**
+   * @param {Element} el An element.
+   * @returns {boolean} True when the element is a field that is typed into
+   * or opens a picker.
+   * @since 0.0.0
+   */
+  function isTextEntry(el) {
+    if (el instanceof HTMLInputElement) {
+      return TEXT_INPUT_TYPES.includes(el.type);
+    }
+    return el.matches("textarea, select") || el.isContentEditable;
+  }
+
+  /**
    * @param {KeyboardEvent} event A keydown event.
    * @param {HTMLElement} rootEl The map view's element.
    * @returns {boolean} True when the key is for another control: one that has
-   * already handled it, a form field (e.g. to close search suggestions), or a
+   * already handled it, a text field (e.g. to close search suggestions), or a
    * dialog outside the map (e.g. a modal opened over the portal).
    * @since 0.0.0
    */
@@ -134,9 +166,7 @@ define([
     if (event.defaultPrevented) return true;
     const { target } = event;
     if (!(target instanceof Element)) return false;
-    if (target.matches("input, textarea, select") || target.isContentEditable) {
-      return true;
-    }
+    if (isTextEntry(target)) return true;
     const dialog = target.closest(
       "dialog, [role='dialog'], [role='alertdialog'], .modal",
     );

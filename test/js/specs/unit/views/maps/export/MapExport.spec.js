@@ -473,6 +473,15 @@ define([
           expect(controller.state).to.equal("active");
         });
 
+        it("still leaves export mode from a checkbox, which does not use Escape", () => {
+          toolbar.pinSection("export");
+          other = document.createElement("input");
+          other.type = "checkbox";
+          document.body.appendChild(other);
+          pressEscapeOn(other);
+          expect(controller.state).to.equal("idle");
+        });
+
         it("still leaves export mode from a button in the map", () => {
           toolbar.pinSection("export");
           other = document.createElement("button");
