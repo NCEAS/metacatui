@@ -221,8 +221,8 @@ define([
    * `EXPORT_RESOLUTION_MULTIPLIER` times its on-screen resolution, less if
    * the GPU or memory limits require. If rendering fails, it is retried at a
    * lower resolution: 75% of the last, or less if the surface reports a
-   * lower scale it can draw (`maxResolutionScale` on the error). The map's resolution and render loop settings are
-   * always restored.
+   * lower scale it can draw (`maxResolutionScale` on the error). The map's
+   * resolution and render loop settings are always restored.
    * @param {object} options Options.
    * @param {ExportSurface} options.surface The map.
    * @param {Map} [options.model] The map model, whose layers are checked

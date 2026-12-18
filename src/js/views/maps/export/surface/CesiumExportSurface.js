@@ -403,9 +403,9 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
      * Checks that WebGL has a drawing buffer as large as the canvas. The
      * browser may give a large canvas a smaller buffer and stretch it to the
      * canvas size, which would save a blurry image at the full size.
-     * @throws {Error} When the buffer is smaller than the canvas. The error's
-     * `maxResolutionScale` is the largest resolution scale that fits the
-     * buffer.
+     * @throws {Error} When the buffer is smaller than the canvas but not
+     * empty. The error's `maxResolutionScale` is the largest resolution scale
+     * that fits the buffer.
      * @since 0.0.0
      */
     assertFullDrawingBuffer() {
@@ -415,8 +415,9 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
         scene.drawingBufferWidth / canvas.width,
         scene.drawingBufferHeight / canvas.height,
       );
-      // NaN when the sizes are unknown.
-      if (!(ratio < 1)) return;
+      // NaN when the sizes are unknown, and 0 when the WebGL context is lost,
+      // which no smaller scale would fix.
+      if (!(ratio > 0 && ratio < 1)) return;
       const error = new Error(
         `The drawing buffer (${scene.drawingBufferWidth}x${scene.drawingBufferHeight}) is smaller than the canvas (${canvas.width}x${canvas.height}).`,
       );

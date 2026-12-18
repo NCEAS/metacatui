@@ -97,6 +97,20 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       expect(scene.rethrowRenderErrors).to.equal(false);
     });
 
+    it("captureFrame does not ask for a smaller scale when the context is lost", () => {
+      const view = makeView();
+      const { scene } = view;
+      scene.canvas = { clientWidth: 500, width: 1000, height: 600 };
+      // A lost WebGL context reports an empty drawing buffer.
+      scene.drawingBufferWidth = 0;
+      scene.drawingBufferHeight = 0;
+      const surface = new CesiumExportSurface(view);
+      const draw = sinon.spy();
+
+      expect(() => surface.captureFrame(draw)).to.not.throw();
+      expect(view.widget.render.callCount).to.equal(1);
+    });
+
     it("captureFrame draws when the drawing buffer matches the canvas", () => {
       const view = makeView();
       const { scene } = view;
