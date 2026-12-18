@@ -234,7 +234,7 @@ define([
        * Stop features from being hovered, clicked or selected, by the user or by
        * code such as search or URL restore, and stop selected features from being
        * highlighted in the map. Used while exporting the map. Any current
-       * selection is left as it is.
+       * selection is kept, but code can still clear it with `selectFeatures()`.
        * @since 0.0.0
        */
       disableFeatureInteraction() {
@@ -392,7 +392,11 @@ define([
        * view.
        */
       selectFeatures: function (features) {
-        if (this.get("featureInteractionDisabled")) return;
+        // While feature interaction is disabled, a selection can be cleared
+        // but not made, so that one cleared during the export does not return
+        // when it ends.
+        const clears = !features || features.length === 0;
+        if (this.get("featureInteractionDisabled") && !clears) return;
         this.setFeatures(features, "selectedFeatures", true);
       },
 

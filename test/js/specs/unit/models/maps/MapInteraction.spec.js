@@ -114,6 +114,18 @@ define([
       model.get("selectedFeatures").length.should.equal(1);
     });
 
+    it("should still let code clear the selection while disabled", function () {
+      [null, undefined, [], new Features()].forEach((cleared) => {
+        const model = new MapInteraction();
+        model.set("selectedFeatures", new Features([{ label: "a" }]));
+        model.disableFeatureInteraction();
+        model.selectFeatures(cleared);
+        model.get("selectedFeatures").length.should.equal(0);
+        model.enableFeatureInteraction();
+        model.get("selectedFeatures").length.should.equal(0);
+      });
+    });
+
     it("should select features again once enabled", function () {
       const model = new MapInteraction();
       model.disableFeatureInteraction();
