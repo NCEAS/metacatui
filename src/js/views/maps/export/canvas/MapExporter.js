@@ -220,7 +220,8 @@ define([
    * Exports the map as a PNG. The scene is rendered at up to
    * `EXPORT_RESOLUTION_MULTIPLIER` times its on-screen resolution, less if
    * the GPU or memory limits require. If rendering fails, it is retried at a
-   * lower resolution. The map's resolution and render loop settings are
+   * lower resolution: 75% of the last, or less if the surface reports a
+   * lower scale it can draw (`maxResolutionScale` on the error). The map's resolution and render loop settings are
    * always restored.
    * @param {object} options Options.
    * @param {ExportSurface} options.surface The map.
@@ -279,7 +280,11 @@ define([
       } catch (error) {
         if (error?.name === "AbortError") throw error;
         lastError = error;
-        multiplier = scale * EXPORT_RETRY_FACTOR;
+        // A surface that knows the largest scale it can draw says so.
+        multiplier = Math.min(
+          scale * EXPORT_RETRY_FACTOR,
+          error?.maxResolutionScale ?? Infinity,
+        );
       } finally {
         surface.setResolutionScale(1);
         restoreRenderLoop();

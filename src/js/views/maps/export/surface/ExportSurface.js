@@ -86,7 +86,9 @@ define([], () => {
    * @property {Function} captureFrame Draws one frame without anything that
    * is only meant for interactive use (such as selection highlights), and
    * passes the drawn image (a `CanvasImageSource`) to the given function.
-   * The function must copy what it needs at once.
+   * The function must copy what it needs at once. Throws if the frame cannot
+   * be drawn; an error with a `maxResolutionScale` means the frame can be
+   * drawn at that resolution scale or lower.
    */
 
   /** The members every {@link ExportSurface} must have. */

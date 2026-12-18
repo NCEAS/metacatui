@@ -955,6 +955,38 @@ define([
         expect(restore.callCount).to.be.above(0);
       });
 
+      it("retries at the scale the surface says it can draw", async () => {
+        const surface = makeSurface(500, 300);
+        const drawFrame = surface.captureFrame;
+        surface.captureFrame = sinon.spy((draw) => {
+          if (surface.captureFrame.callCount === 1) {
+            const error = new Error("drawing buffer too small");
+            error.maxResolutionScale = 0.8;
+            throw error;
+          }
+          drawFrame(draw);
+        });
+        const waitForSettled = async () => ({ settled: true });
+
+        const result = await MapExporter.exportMap({
+          surface,
+          waitForSettled,
+          frame: { left: 0, top: 0, width: 500, height: 300 },
+          entries: [],
+          citations: [],
+          logo: null,
+        });
+
+        expect(surface.captureFrame.callCount).to.equal(2);
+        const scales = surface.setResolutionScale.args.map(([s]) => s);
+        // The first attempt asks for more, then retries at what fits, not at
+        // the usual 75%.
+        expect(scales[0]).to.be.above(0.8);
+        expect(scales).to.include(0.8);
+        expect(result.scale).to.equal(0.8);
+        expect(result.reducedResolution).to.equal(true);
+      });
+
       it("rejects promptly when aborted while the PNG is being encoded", async () => {
         const surface = makeSurface();
         const waitForSettled = async () => ({ settled: true });

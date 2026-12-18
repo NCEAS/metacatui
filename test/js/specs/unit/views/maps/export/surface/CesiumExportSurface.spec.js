@@ -73,6 +73,44 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       expect(scene.debugShowFramesPerSecond).to.equal(true);
     });
 
+    it("captureFrame refuses a drawing buffer smaller than the canvas", () => {
+      const view = makeView();
+      const { scene, widget } = view;
+      widget.resolutionScale = 2;
+      scene.canvas = { clientWidth: 500, width: 2000, height: 1000 };
+      scene.drawingBufferWidth = 1500;
+      scene.drawingBufferHeight = 1000;
+      const surface = new CesiumExportSurface(view);
+      const draw = sinon.spy();
+
+      let error = null;
+      try {
+        surface.captureFrame(draw);
+      } catch (e) {
+        error = e;
+      }
+
+      expect(error).to.be.instanceof(Error);
+      expect(error.maxResolutionScale).to.equal(1.5);
+      expect(widget.render.callCount).to.equal(0);
+      expect(draw.callCount).to.equal(0);
+      expect(scene.rethrowRenderErrors).to.equal(false);
+    });
+
+    it("captureFrame draws when the drawing buffer matches the canvas", () => {
+      const view = makeView();
+      const { scene } = view;
+      scene.canvas = { clientWidth: 500, width: 1000, height: 600 };
+      scene.drawingBufferWidth = 1000;
+      scene.drawingBufferHeight = 600;
+      const surface = new CesiumExportSurface(view);
+      const draw = sinon.spy();
+
+      surface.captureFrame(draw);
+
+      expect(draw.calledOnceWith(scene.canvas)).to.equal(true);
+    });
+
     it("captureFrame hides selection silhouettes while drawing", () => {
       const silhouettes = { selected: ["feature"] };
       const view = makeView({ silhouettes });

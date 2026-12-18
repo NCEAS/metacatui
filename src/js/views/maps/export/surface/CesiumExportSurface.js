@@ -397,10 +397,36 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
     }
 
     /**
+     * Checks that WebGL has a drawing buffer as large as the canvas. The
+     * browser may give a large canvas a smaller buffer and stretch it to the
+     * canvas size, which would save a blurry image at the full size.
+     * @throws {Error} When the buffer is smaller than the canvas. The error's
+     * `maxResolutionScale` is the largest resolution scale that fits the
+     * buffer.
+     * @since 0.0.0
+     */
+    assertFullDrawingBuffer() {
+      const { scene, widget } = this.view;
+      const { canvas } = scene;
+      const ratio = Math.min(
+        scene.drawingBufferWidth / canvas.width,
+        scene.drawingBufferHeight / canvas.height,
+      );
+      // NaN when the sizes are unknown.
+      if (!(ratio < 1)) return;
+      const error = new Error(
+        `The drawing buffer (${scene.drawingBufferWidth}x${scene.drawingBufferHeight}) is smaller than the canvas (${canvas.width}x${canvas.height}).`,
+      );
+      error.maxResolutionScale = (widget.resolutionScale || 1) * ratio;
+      throw error;
+    }
+
+    /**
      * Renders one clean frame and immediately passes the canvas to a
      * callback. The canvas does not preserve its drawing buffer, so the
      * callback must copy what it needs (e.g. with `drawImage`) synchronously.
-     * A render error is thrown rather than swallowed.
+     * A render error is thrown rather than swallowed, and so is a drawing
+     * buffer smaller than the canvas (see `assertFullDrawingBuffer`).
      * @param {function(HTMLCanvasElement): void} draw Called right after the
      * frame is rendered.
      */
@@ -413,6 +439,7 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
       scene.rethrowRenderErrors = true;
       try {
         widget.resize();
+        this.assertFullDrawingBuffer();
         scene.requestRender();
         widget.render();
         draw(scene.canvas);
