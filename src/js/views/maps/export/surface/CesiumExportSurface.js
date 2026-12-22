@@ -354,9 +354,9 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
     /**
      * Saves the render loop settings and hides Cesium's error panel, so that
      * a render error during an export does not leave the map stopped.
-     * @returns {function(): void} A function that restores the settings and
-     * restarts the render loop if an error stopped it. It does nothing once
-     * the map has been destroyed.
+     * @returns {function(): Promise<void>} A function that restores the
+     * settings and restarts the render loop if an error stopped it. It does
+     * nothing once the map has been destroyed.
      */
     guardRenderLoop() {
       const { scene, widget } = this.view;
@@ -369,11 +369,19 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
       // Cesium shows an error panel and stops the render loop on an error.
       // The panel flag is private; the widget has no public accessor.
       widget._showRenderLoopErrors = false;
-      return () => {
+      return async () => {
         // The map may have been closed while the export was waiting.
         if (scene.isDestroyed() || widget.isDestroyed()) return;
         scene.rethrowRenderErrors = saved.rethrow;
         widget._showRenderLoopErrors = saved.panel;
+        if (saved.loop && !widget.useDefaultRenderLoop) {
+          // The stopped loop still has a frame queued, which would carry on
+          // beside a loop restarted now. Restart once it has run and exited.
+          await new Promise((resolve) => {
+            requestAnimationFrame(resolve);
+          });
+          if (scene.isDestroyed() || widget.isDestroyed()) return;
+        }
         widget.useDefaultRenderLoop = saved.loop;
         scene.requestRender();
       };
@@ -430,14 +438,16 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
      * callback. The canvas does not preserve its drawing buffer, so the
      * callback must copy what it needs (e.g. with `drawImage`) synchronously.
      * A render error is thrown rather than swallowed, and so is a drawing
-     * buffer smaller than the canvas (see `assertFullDrawingBuffer`).
+     * buffer smaller than the canvas (see `assertFullDrawingBuffer`). Call
+     * it within `guardRenderLoop`, which recovers the render loop after an
+     * error.
      * @param {function(HTMLCanvasElement): void} draw Called right after the
      * frame is rendered.
      */
     captureFrame(draw) {
       const { scene, widget } = this.view;
       const restore = this.applyCleanScene();
-      const restoreRenderLoop = this.guardRenderLoop();
+      const { rethrowRenderErrors } = scene;
       // By default Cesium swallows render errors, which would give a blank
       // image.
       scene.rethrowRenderErrors = true;
@@ -448,8 +458,8 @@ define(["cesium", "views/maps/export/constants"], (Cesium, constants) => {
         widget.render();
         draw(scene.canvas);
       } finally {
+        scene.rethrowRenderErrors = rethrowRenderErrors;
         restore();
-        restoreRenderLoop();
       }
     }
   }

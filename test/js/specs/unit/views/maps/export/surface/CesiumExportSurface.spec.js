@@ -51,7 +51,7 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       ...overrides,
     });
 
-    it("captureFrame rethrows render errors and restores the render loop", () => {
+    it("captureFrame rethrows render errors and leaves the loop to the guard", async () => {
       const view = makeView();
       const { scene, widget } = view;
       widget.render = () => {
@@ -64,13 +64,18 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       const surface = new CesiumExportSurface(view);
       const draw = sinon.spy();
 
+      const restore = surface.guardRenderLoop();
       expect(() => surface.captureFrame(draw)).to.throw("out of memory");
 
       expect(draw.callCount).to.equal(0);
       expect(scene.rethrowRenderErrors).to.equal(false);
+      expect(scene.debugShowFramesPerSecond).to.equal(true);
+      // Restarting here would run beside Cesium's queued frame.
+      expect(widget.useDefaultRenderLoop).to.equal(false);
+
+      await restore();
       expect(widget.useDefaultRenderLoop).to.equal(true);
       expect(widget._showRenderLoopErrors).to.equal(true);
-      expect(scene.debugShowFramesPerSecond).to.equal(true);
     });
 
     it("captureFrame refuses a drawing buffer smaller than the canvas", () => {
@@ -139,7 +144,7 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       expect(silhouettes.selected).to.deep.equal(["feature"]);
     });
 
-    it("guardRenderLoop restarts a render loop stopped by an error", () => {
+    it("guardRenderLoop restarts a render loop stopped by an error", async () => {
       const view = makeView();
       const { widget } = view;
       const surface = new CesiumExportSurface(view);
@@ -147,26 +152,93 @@ define(["cesium", "views/maps/export/surface/CesiumExportSurface"], (
       const restore = surface.guardRenderLoop();
       expect(widget._showRenderLoopErrors).to.equal(false);
       widget.useDefaultRenderLoop = false;
-      restore();
+      await restore();
 
       expect(widget.useDefaultRenderLoop).to.equal(true);
       expect(widget._showRenderLoopErrors).to.equal(true);
     });
 
-    it("guardRenderLoop does nothing once the map has been destroyed", () => {
+    it("guardRenderLoop leaves one render loop after failed captures", async () => {
+      const nextFrame = () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+      // Cesium's own render loop and useDefaultRenderLoop setter, without
+      // WebGL.
+      const widget = Object.create(Cesium.CesiumWidget.prototype);
+      Object.assign(widget, {
+        _useDefaultRenderLoop: false,
+        _renderLoopRunning: false,
+        _showRenderLoopErrors: true,
+        _targetFrameRate: undefined,
+        resize: () => {},
+        render: sinon.spy(),
+      });
+      const view = makeView({ widget });
+      const surface = new CesiumExportSurface(view);
+      widget.useDefaultRenderLoop = true;
+      await nextFrame();
+
+      try {
+        // Two failed attempts, as when an export retries.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const restore = surface.guardRenderLoop();
+          widget.render = () => {
+            // What Cesium's renderError listener does.
+            widget._useDefaultRenderLoop = false;
+            widget._renderLoopRunning = false;
+            throw new Error("out of memory");
+          };
+          expect(() => surface.captureFrame(() => {})).to.throw();
+          widget.render = sinon.spy();
+          // eslint-disable-next-line no-await-in-loop
+          await restore();
+        }
+
+        await nextFrame();
+        const before = widget.render.callCount;
+        const frames = 5;
+        for (let i = 0; i < frames; i += 1) {
+          // eslint-disable-next-line no-await-in-loop
+          await nextFrame();
+        }
+        expect(widget.useDefaultRenderLoop).to.equal(true);
+        expect(widget.render.callCount - before).to.be.within(1, frames);
+      } finally {
+        widget.isDestroyed = () => true;
+      }
+    });
+
+    it("guardRenderLoop does nothing once the map has been destroyed", async () => {
       const view = makeView();
       const { scene, widget } = view;
       const surface = new CesiumExportSurface(view);
-
-      const restore = surface.guardRenderLoop();
-      // Like Cesium's destroyObject, which makes every method throw.
-      scene.isDestroyed = () => true;
-      widget.isDestroyed = () => true;
-      scene.requestRender = () => {
-        throw new Error("This object was destroyed");
+      const destroy = () => {
+        // Like Cesium's destroyObject, which makes every method throw.
+        scene.isDestroyed = () => true;
+        widget.isDestroyed = () => true;
+        scene.requestRender = () => {
+          throw new Error("This object was destroyed");
+        };
       };
 
-      expect(restore).to.not.throw();
+      const restore = surface.guardRenderLoop();
+      destroy();
+      await restore();
+
+      // Destroyed while waiting for the stopped loop to exit.
+      const view2 = makeView();
+      const surface2 = new CesiumExportSurface(view2);
+      const restore2 = surface2.guardRenderLoop();
+      view2.widget.useDefaultRenderLoop = false;
+      const restoring = restore2();
+      view2.scene.isDestroyed = () => true;
+      view2.widget.isDestroyed = () => true;
+      view2.scene.requestRender = () => {
+        throw new Error("This object was destroyed");
+      };
+      await restoring;
+      expect(view2.widget.useDefaultRenderLoop).to.equal(false);
     });
 
     it("ignores hidden tilesets when looking for loading progress", () => {

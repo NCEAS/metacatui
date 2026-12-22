@@ -82,13 +82,15 @@ define([], () => {
    * changing its size on screen. Call with 1 to restore.
    * @property {function(): Function} guardRenderLoop Prepares the map for a
    * draw that may fail, so that a failure does not leave it broken. Returns
-   * a function that undoes this and recovers from a failure.
+   * a function that undoes this and recovers from a failure, and may return
+   * a promise to wait for while it does.
    * @property {Function} captureFrame Draws one frame without anything that
    * is only meant for interactive use (such as selection highlights), and
    * passes the drawn image (a `CanvasImageSource`) to the given function.
    * The function must copy what it needs at once. Throws if the frame cannot
    * be drawn; an error with a `maxResolutionScale` means the frame can be
-   * drawn at that resolution scale or lower.
+   * drawn at that resolution scale or lower. Call it within
+   * `guardRenderLoop`.
    */
 
   /** The members every {@link ExportSurface} must have. */

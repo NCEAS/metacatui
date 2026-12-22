@@ -88,7 +88,7 @@ define([
         surface.exitTopDown();
       });
 
-      it("captures a frame synchronously, and restores after a scale change", () => {
+      it("captures a frame synchronously, and restores after a scale change", async () => {
         const restore = surface.guardRenderLoop();
         expect(restore).to.be.a("function");
         surface.setResolutionScale(1.5);
@@ -97,7 +97,7 @@ define([
           captured = { width: source.width, height: source.height };
         });
         surface.setResolutionScale(1);
-        restore();
+        await restore();
         expect(captured.width).to.be.above(0);
         expect(captured.height).to.be.above(0);
       });

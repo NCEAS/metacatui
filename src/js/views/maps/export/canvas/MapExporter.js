@@ -287,7 +287,8 @@ define([
         );
       } finally {
         surface.setResolutionScale(1);
-        restoreRenderLoop();
+        // eslint-disable-next-line no-await-in-loop
+        await restoreRenderLoop();
       }
     }
     throw lastError;
