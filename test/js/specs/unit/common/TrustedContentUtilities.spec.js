@@ -40,10 +40,16 @@ define(["common/TrustedContentUtilities"], (trustedContent) => {
     describe("isHttpUrl", () => {
       it("returns true for https URLs", () => {
         expect(trustedContent.isHttpUrl("https://example.com/path")).to.be.true;
+        expect(trustedContent.isHttpUrl("HTTPS://example.com")).to.be.true;
       });
 
       it("returns true for http URLs", () => {
         expect(trustedContent.isHttpUrl("http://example.com/path")).to.be.true;
+      });
+
+      it("requires both slashes after the HTTP or HTTPS scheme", () => {
+        expect(trustedContent.isHttpUrl("https:example.org")).to.be.false;
+        expect(trustedContent.isHttpUrl("http:/example.org")).to.be.false;
       });
 
       it("returns false for non-http protocols", () => {
@@ -54,6 +60,7 @@ define(["common/TrustedContentUtilities"], (trustedContent) => {
 
       it("returns false for invalid URLs", () => {
         expect(trustedContent.isHttpUrl("not a url")).to.be.false;
+        expect(trustedContent.isHttpUrl("https://")).to.be.false;
       });
     });
 

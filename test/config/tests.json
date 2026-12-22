@@ -215,6 +215,7 @@
     "./js/specs/unit/views/DownloadButtonView.spec.js",
     "./js/specs/unit/views/MetricView.spec.js",
     "./js/specs/unit/views/MetadataView.spec.js",
+    "./js/specs/unit/views/metadataView/AnnotationTablesView.spec.js",
     "./js/specs/unit/views/MetadataDocumentView.spec.js",
     "./js/specs/unit/views/ProvChartView.spec.js",
     "./js/specs/unit/views/ProvEntitySelectView.spec.js",

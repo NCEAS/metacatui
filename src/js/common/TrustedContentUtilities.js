@@ -161,15 +161,17 @@ define([], () => {
       },
 
       /**
-       * Return true when the URL uses the `http:` or `https:` protocol.
-       * @param {string} url URL to validate.
-       * @returns {boolean} `true` when protocol is HTTP(S).
+       * Check for an absolute HTTP or HTTPS link.
+       * @param {string} url URL to check
+       * @returns {boolean} Whether the URL starts with `http://` or `https://`
+       * and has a valid host
        * @since 2.37.0
        */
       isHttpUrl(url) {
+        // `https:example.org` parses on its own but can resolve as a relative link.
+        if (!/^https?:\/\//i.test(url)) return false;
         try {
-          const { protocol } = new URL(url);
-          return protocol === "http:" || protocol === "https:";
+          return Boolean(new URL(url).hostname);
         } catch {
           return false;
         }
