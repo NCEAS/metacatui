@@ -287,6 +287,7 @@ define([
        * @returns {ToolbarView} Returns the rendered view element
        */
       render() {
+        this.onClose();
         // Save a reference to this view
         const view = this;
 
@@ -343,8 +344,16 @@ define([
           }
           view.linksContainer.appendChild(linkEl);
           // Add a listener that shows the section when the link is clicked
-          linkEl.addEventListener("click", () => {
+          linkEl.addEventListener("click", (event) => {
             view.handleLinkClick(sectionEl);
+            // The layer list comes before the toolbar buttons in the tab order.
+            if (
+              event.detail === 0 &&
+              sectionEl.isActive &&
+              sectionView instanceof LayersPanelView
+            ) {
+              sectionView.searchInput.focus();
+            }
           });
         });
 
@@ -401,17 +410,18 @@ define([
       },
 
       /**
-       * Creates a link/tab for a given toolbar section
-       * @param {SectionOption} sectionOption The label and icon that are set in the
-       * Section Option are used to create the link content
-       * @returns {HTMLElement} Returns the link element
+       * Create a button for a toolbar section or action.
+       * @param {SectionOption} sectionOption The section's label, icon and view
+       * @returns {HTMLButtonElement} The toolbar button
        */
       renderSectionLink(sectionOption) {
-        // Create a container, label
-        const link = document.createElement("div");
-        const title = document.createElement("div");
-        // Create the icon
+        const link = document.createElement("button");
+        link.type = "button";
+        link.setAttribute("aria-label", sectionOption.label);
+        if (sectionOption.view) link.setAttribute("aria-expanded", "false");
+        const title = document.createElement("span");
         const icon = this.createIcon(sectionOption.icon);
+        icon.setAttribute("aria-hidden", "true");
 
         // Add the relevant classes
         link.classList.add(this.classes.link);
@@ -599,6 +609,7 @@ define([
         el.isActive = true;
         el.contentEl.classList.add(this.classes.contentActive);
         el.linkEl.classList.add(this.classes.linkActive);
+        el.linkEl.setAttribute("aria-expanded", "true");
       },
 
       /**
@@ -611,6 +622,7 @@ define([
         if (sectionEl.contentEl) {
           sectionEl.contentEl.classList.remove(this.classes.contentActive);
           sectionEl.linkEl.classList.remove(this.classes.linkActive);
+          sectionEl.linkEl.setAttribute("aria-expanded", "false");
         }
       },
 
@@ -621,6 +633,17 @@ define([
         const view = this;
         this.sectionElements.forEach((sectionEl) => {
           view.inactivateSection(sectionEl);
+        });
+      },
+
+      /**
+       * Clean up the sections when the map closes or replaces the toolbar.
+       * Collapsing the toolbar keeps the sections available to reopen.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.sectionElements?.forEach(({ sectionView }) => {
+          sectionView?.onClose?.();
         });
       },
     },

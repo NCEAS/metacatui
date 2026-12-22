@@ -149,6 +149,37 @@ define([
         );
       });
 
+      it("keeps the layer in the legend after being temporarily hidden", () => {
+        // e.g. like a search refresh
+        const layer = state.view.model.addAsset({
+          label: "Dataset counts",
+          colorPalette: { colors: COLORS_CONFIG },
+        });
+        layer.set("temporarilyHidden", true);
+        state.view.render();
+        layer.set("temporarilyHidden", false);
+        expect(state.harness.getContent().children()).to.have.lengthOf(1);
+      });
+
+      it("shows the layer in the legend only when it's on and in range", () => {
+        const layer = state.view.model.addAsset({
+          label: "Streets",
+          maxCameraHeight: 500,
+          colorPalette: { colors: COLORS_CONFIG },
+        });
+        state.view.render();
+        const content = state.harness.getContent();
+        layer.updateCameraHeight(500);
+        expect(content.children()).to.have.lengthOf(0);
+        layer.updateCameraHeight(200);
+        expect(content.children()).to.have.lengthOf(1);
+        layer.updateCameraHeight(500);
+        expect(content.children()).to.have.lengthOf(0);
+        layer.setVisibility(false);
+        layer.updateCameraHeight(200);
+        expect(content.children()).to.have.lengthOf(0);
+      });
+
       it("updates legend content when hideInLegend changes", () => {
         state.view.render();
         const layer = state.view.model.addAsset({

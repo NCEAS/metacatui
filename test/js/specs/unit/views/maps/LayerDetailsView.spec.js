@@ -368,6 +368,39 @@ define([
       expect(zoomTo.calledOnceWithExactly(asset)).to.be.true;
     });
 
+    it("shows the description and hides the controls for an invalid zoom range", () => {
+      const description = "Tree cover observations";
+      openPanel(
+        new MapAsset({
+          description,
+          minCameraHeight: 50000,
+          maxCameraHeight: 20000,
+        }),
+      );
+      expect(view.$(`.${controlClasses.description}:visible`).text()).to.equal(
+        description,
+      );
+      expectControlsVisible(false);
+    });
+
+    it("disables Zoom outside the layer's range when its extent is unknown", () => {
+      const zoomTo = sinon.stub();
+      const asset = new MapAsset({
+        visible: false,
+        maxCameraHeight: 100,
+        mapModel: { zoomTo },
+      });
+      asset.updateCameraHeight(100);
+      openPanel(asset);
+      const button = view.el.querySelector(zoomButton);
+      expect(button.disabled).to.be.true;
+      button.click();
+      asset.updateCameraHeight(50);
+      expect(button.disabled).to.be.false;
+      expect(asset.get("visible")).to.be.false;
+      expect(zoomTo.called).to.be.false;
+    });
+
     it("shows the layer and restores cleared filters when zooming to its extent", () => {
       const zoomTo = sinon.stub();
       const filters = new VectorFilters([

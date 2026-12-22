@@ -23,6 +23,8 @@ define([
   Utilities,
   Template,
 ) => {
+  const READY_STATUS = "ready";
+
   /**
    * @class CesiumWidgetView
    * @classdesc An interactive 2D and/or 3D map/globe rendered using CesiumJS.
@@ -37,6 +39,7 @@ define([
    * @fires MapInteraction#moved
    * @fires MapInteraction#moveEnd
    * @fires MapInteraction#moveStart
+   * @fires MapInteraction#viewerInput
    */
   const CesiumWidgetView = Backbone.View.extend(
     /** @lends CesiumWidgetView.prototype */ {
@@ -65,6 +68,12 @@ define([
        * @type {Underscore.template}
        */
       template: _.template(Template),
+
+      /** @inheritdoc */
+      events: {
+        "pointerdown canvas": "handleViewerInput",
+        "wheel canvas": "handleViewerInput",
+      },
 
       /**
        * An array of objects the match a Map Asset's type property to the
@@ -175,6 +184,7 @@ define([
 
           // Create the Cesium Widget
           view.renderWidget();
+          view.model.setUrlSyncPaused(false);
 
           // Configure the lighting on the globe
           view.setLighting();
@@ -207,9 +217,15 @@ define([
           if (initialTarget) {
             view.flyTo(initialTarget);
           } else {
-            // Go to the home position, if one is set.
             view.flyHome(0);
+            // Cesium can skip the camera's changed event at home. Wait for
+            // the first frame so the extent uses the rendered canvas size.
+            const remover = view.scene.postRender.addEventListener(() => {
+              remover();
+              view.updateViewExtent();
+            });
           }
+          view.updateCameraPosition();
 
           // Set the map up so that selected features may be highlighted
           view.setUpSilhouettes();
@@ -247,8 +263,9 @@ define([
        */
       renderWidget() {
         const view = this;
-        // Clock for timeline component & updating data sources
+        // Check for CZML positions at the same fixed time used for the flight.
         view.clock = new Cesium.Clock({ shouldAnimate: false });
+        view.interactions.set("currentTime", view.clock.currentTime);
 
         // Create the Cesium Widget and save a reference to it to the view
         view.widget = new Cesium.CesiumWidget(view.el, {
@@ -625,7 +642,7 @@ define([
        * @since 2.27.0
        */
       removeNavigationListeners() {
-        this.stopListening(this.interactions, "change:zoomTarget", this.flyTo);
+        this.stopListening(this.interactions, "change:zoomTarget");
         if (this.removePostRenderListener) this.removePostRenderListener();
       },
 
@@ -643,12 +660,13 @@ define([
           this.postRender,
           this,
         );
-        this.listenTo(this.interactions, "change:zoomTarget", function () {
-          const target = this.interactions.get("zoomTarget");
-          if (target) {
-            this.flyTo(target);
-          }
-        });
+        this.listenTo(
+          this.interactions,
+          "change:zoomTarget",
+          (_model, target) => {
+            if (target) this.flyTo(target);
+          },
+        );
       },
 
       /**
@@ -681,7 +699,8 @@ define([
 
           // Functions to run for each Cesium camera event
           const cameraEvents = {
-            moveEnd: [],
+            // Small zooms can finish without firing Cesium's changed event.
+            moveEnd: ["updateCameraPosition"],
             moveStart: [],
             changed: [
               "updateCameraPosition",
@@ -710,6 +729,19 @@ define([
         } catch (e) {
           console.log("Error updating the model on camera events", e);
         }
+      },
+
+      /**
+       * Cancel a pending zoom when a gesture starts, even with a modifier key.
+       * A click can request a new zoom when the viewer releases the button.
+       * @since 0.0.0
+       */
+      handleViewerInput() {
+        if (this.zoomTarget) {
+          this.zoomTarget.cancel?.();
+          this.resetZoomTarget();
+        }
+        this.interactions.trigger("viewerInput");
       },
 
       /**
@@ -870,58 +902,35 @@ define([
       },
 
       /**
-       * Move the camera position and zoom to the specified target entity or
-       * position on the map, using a nice animation. This function starts the
-       * flying/zooming action by setting a zoomTarget and zoomOptions on the
-       * view and requesting the scene to render. The actual zooming is done by
-       * {@link CesiumWidgetView#completeFlight} after the scene has finished
-       * rendering.
-       * @param {MapAsset|Cesium.BoundingSphere|Object|Feature} target The
-       * target asset, bounding sphere, or location to change the camera focus
-       * to. If target is a MapAsset, then the bounding sphere from that asset
-       * will be used for the target destination. If target is an Object, it may
-       * contain any of the properties that are supported by the Cesium camera
-       * flyTo options, see
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyTo}. If
-       * the target is a Feature, then it must be a Feature of a
-       * CesiumVectorData layer (currently Cesium3DTileFeatures are not
-       * supported). The target can otherwise be a Cesium BoundingSphere, see
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/BoundingSphere.html}
-       * @param {object} options - For targets that are a bounding sphere or
-       * asset, options to pass to Cesium Camera.flyToBoundingSphere(). See
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyToBoundingSphere}.
+       * Queue a flight for the next render. A new target cancels any wait
+       * for a layer's extent. See {@link CesiumWidgetView#completeFlight}.
+       * @param {MapAsset|Cesium.BoundingSphere|object|Feature|GeoPoint} target
+       * Layer, bounding sphere, position, vector feature or Cesium flight options
+       * @param {object} [options] Additional options for the camera flight
        */
       flyTo(target, options) {
+        this.interactions.cancelPendingZoom();
+        // Cesium can't cancel a flight that's still queued for the next frame.
+        if (typeof this.zoomTarget?.cancel === "function") {
+          this.zoomTarget.cancel();
+        }
         this.zoomTarget = target;
         this.zoomOptions = options;
         this.requestRender();
       },
 
       /**
-       * This function is called by {@link CesiumWidgetView#postRender}; it
-       * should only be called once the target has been fully rendered in the
-       * scene. This function gets the bounding sphere, if required, and moves
-       * the scene to encompass the full extent of the target.
-       * @param {MapAsset|Cesium.BoundingSphere|Object|Feature|GeoPoint} target
-       * The target asset, bounding sphere, or location to change the camera
-       * focus to. If target is a MapAsset, then the bounding sphere from that
-       * asset will be used for the target destination. If target is an Object,
-       * it may contain any of the properties that are supported by the Cesium
-       * camera flyTo options, see
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyTo}.
-       * The object may also be a position with longitude, latitude, and height.
-       * If the target is a Feature, then it must be a Feature of a
-       * CesiumVectorData layer (currently Cesium3DTileFeatures are not
-       * supported). The target can otherwise be a Cesium BoundingSphere, see
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/BoundingSphere.html}
-       * @param {object} options - For targets that are a bounding sphere or
-       * asset, options to pass to Cesium Camera.flyToBoundingSphere(). See
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyToBoundingSphere}.
-       * For other targets, options will be merged with the target object and
-       * passed to Cesium Camera.flyTo(). See
-       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyTo}
+       * Start the queued flight after the scene renders. For layers with
+       * zoom limits, fit as much of the extent as the height range allows.
+       * @param {MapAsset|Cesium.BoundingSphere|object|Feature|GeoPoint} target
+       * Layer, bounding sphere, position, vector feature or Cesium flight options
+       * @param {object} [options] Camera options. Positions and layers with
+       * zoom limits use {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyTo|flyTo}.
+       * Bounding spheres and other layers use
+       * {@link https://cesium.com/learn/cesiumjs/ref-doc/Camera.html#flyToBoundingSphere|flyToBoundingSphere}
+       * @returns {Promise<void>} Resolves once the widget handles the target
        */
-      completeFlight(target, options) {
+      async completeFlight(target, options) {
         try {
           // A target is required
           if (!target) return;
@@ -937,30 +946,16 @@ define([
             return;
           }
 
-          // If the target is some type of map asset, then get a Bounding Sphere
-          // for that asset and call this function again.
+          if (target instanceof MapAsset && target.hasZoomRange()) {
+            view.flyToLayer(target, options);
+            return;
+          }
+
           if (
             target instanceof MapAsset &&
             typeof target.getBoundingSphere === "function"
           ) {
-            // Pass the dataSourceDisplay for CesiumVectorData models
-            target
-              .getBoundingSphere(view.dataSourceDisplay)
-              .then(function (assetBoundingSphere) {
-                // Base value offset required to zoom in close enough to 3D
-                // tiles for them to render.
-                if (
-                  target instanceof Cesium3DTileset &&
-                  !Cesium.defined(options.offset)
-                ) {
-                  options.offset = new Cesium.HeadingPitchRange(
-                    0.0,
-                    -0.5,
-                    assetBoundingSphere.radius,
-                  );
-                }
-                view.flyTo(assetBoundingSphere, options);
-              });
+            await view.zoomToBoundingSphere(target, options);
             return;
           }
 
@@ -969,17 +964,13 @@ define([
           // resolves. There's no native way of getting the bounding sphere or
           // location from a 3DTileFeature!
           if (target instanceof Feature) {
-            // If the object saved in the Feature is an Entity, then this
-            // function will get the bounding sphere for the entity on the next
-            // run.
-            // check if the layer is displayReady
             const layer = target.get("mapAsset");
-            const displayReady = layer.get("displayReady");
-            if (!displayReady) {
-              // Must wait for layer to be rendered in via the dataSourceDisplay
-              // before we can get the bounding sphere for the feature.
-              view.listenToOnce(layer, "change:displayReady", () => {
-                view.flyTo(target, options);
+            if (!layer.get("displayReady")) {
+              const signal = view.interactions.beginPendingZoom(layer);
+              const retry = () => view.flyTo(target, options);
+              view.listenToOnce(layer, "change:displayReady", retry);
+              signal.addEventListener("abort", () => {
+                view.stopListening(layer, "change:displayReady", retry);
               });
               return;
             }
@@ -987,17 +978,12 @@ define([
             return;
           }
 
-          // If the target is a Cesium Entity, then get the bounding sphere for
-          // the entity and call this function again.
           const entity = target instanceof Cesium.Entity ? target : target.id;
 
           if (entity instanceof Cesium.Entity) {
+            const layer = entity.entityCollection?.owner?.mapAssetModel;
             view.dataSourceDisplay._ready = true;
-            view
-              .getBoundingSphereFromEntity(entity)
-              .then((entityBoundingSphere) => {
-                view.flyTo(entityBoundingSphere, options);
-              });
+            await view.zoomToBoundingSphere(layer, options, entity);
             return;
           }
 
@@ -1034,7 +1020,50 @@ define([
         }
       },
 
-      getBoundingSphereFromEntity(entity) {
+      /**
+       * Zoom to a layer or feature unless the viewer has chosen another
+       * target or closed the map.
+       * @param {MapAsset|undefined} layer Layer that owns the target, if any
+       * @param {object} options Cesium camera flight options
+       * @param {Cesium.Entity} [entity] Feature to fit within the layer
+       * @returns {Promise<void>} Resolves when the bounds lookup finishes
+       * @since 0.0.0
+       */
+      async zoomToBoundingSphere(layer, options, entity) {
+        const signal = this.interactions.beginPendingZoom(layer);
+        try {
+          const bounds = entity
+            ? await this.getBoundingSphereFromEntity(entity, signal)
+            : await layer.getBoundingSphere(this.dataSourceDisplay);
+          if (signal.aborted || !bounds) return;
+
+          if (layer?.hasZoomRange()) {
+            this.flyToLayerBounds(layer, bounds, options);
+            return;
+          }
+          // Fly close enough for Cesium to render the 3D tiles.
+          if (
+            layer instanceof Cesium3DTileset &&
+            !Cesium.defined(options.offset)
+          ) {
+            const offset = new Cesium.HeadingPitchRange(0, -0.5, bounds.radius);
+            this.flyTo(bounds, { ...options, offset });
+            return;
+          }
+          this.flyTo(bounds, options);
+        } finally {
+          if (!signal.aborted) this.interactions.cancelPendingZoom();
+        }
+      },
+
+      /**
+       * Poll Cesium until it can measure the feature or the zoom is cancelled.
+       * @param {Cesium.Entity} entity Feature to measure
+       * @param {AbortSignal} signal Stops the timer when the zoom is cancelled
+       * @returns {Promise<Cesium.BoundingSphere|null>} Feature bounds or null
+       * if the zoom was cancelled
+       */
+      getBoundingSphereFromEntity(entity, signal) {
         const view = this;
         const entityBoundingSphere = new Cesium.BoundingSphere();
         const readyState = Cesium.BoundingSphereState.DONE;
@@ -1072,6 +1101,10 @@ define([
               reject("Failed to get bounding sphere for entity.");
             }
           }, 100);
+          signal.addEventListener("abort", () => {
+            clearInterval(interval);
+            resolve(null);
+          });
         });
       },
 
@@ -1094,6 +1127,66 @@ define([
         return null;
       },
 
+      /**
+       * Fit the layer in the current viewport and fly to an allowed height.
+       * @param {MapAsset} layer Layer with camera height limits
+       * @param {object} options Cesium camera flight options
+       * @since 0.0.0
+       */
+      flyToLayer(layer, options) {
+        const retry = () => this.flyTo(layer, options);
+        if (!this.interactions.prepareLayerZoom(layer, retry)) return;
+
+        const rectangle = layer.getZoomRectangle();
+        const bounds = rectangle
+          ? Cesium.Rectangle.fromDegrees(...rectangle)
+          : layer.getZoomBounds(this.clock.currentTime);
+        if (bounds) this.flyToLayerBounds(layer, bounds, options);
+      },
+
+      /**
+       * Fit a layer or one of its features within the layer's zoom range.
+       * @param {MapAsset} layer Layer with camera height limits
+       * @param {Cesium.Rectangle|Cesium.BoundingSphere} bounds Area to show
+       * @param {object} options Cesium camera flight options
+       * @since 0.0.0
+       */
+      flyToLayerBounds(layer, bounds, options) {
+        const position = this.getLayerCameraPosition(bounds);
+        const height = layer.getZoomHeight(position.height);
+        const destination = Cesium.Cartesian3.fromRadians(
+          position.longitude,
+          position.latitude,
+          height,
+        );
+        // Flying above the layer's maximum height clears the selection.
+        const maximumHeight = layer.has("maxCameraHeight")
+          ? Math.max(this.camera.positionCartographic.height, height)
+          : undefined;
+        this.camera.flyTo({ maximumHeight, ...options, destination });
+      },
+
+      /**
+       * Fit the bounds without moving the map camera.
+       * @param {Cesium.Rectangle|Cesium.BoundingSphere} bounds Layer extent
+       * @returns {Cesium.Cartographic} Camera position for the full extent
+       * @since 0.0.0
+       */
+      getLayerCameraPosition(bounds) {
+        if (bounds instanceof Cesium.Rectangle) {
+          return Cesium.Cartographic.fromCartesian(
+            this.camera.getRectangleCameraCoordinates(bounds),
+          );
+        }
+
+        const camera = new Cesium.Camera(this.scene);
+        camera.viewBoundingSphere(
+          bounds,
+          new Cesium.HeadingPitchRange(0, -Math.PI / 2, 0),
+        );
+        return camera.positionCartographic;
+      },
+
       resetZoomTarget() {
         const view = this;
         view.zoomTarget = null;
@@ -1102,61 +1195,68 @@ define([
       },
 
       /**
-       * Navigate to the homePosition that's set on the Map.
-       * @param {number} duration The duration of the flight in seconds.
+       * Move the camera to the map's home position.
+       * @param {number} duration Flight time in seconds
        */
       flyHome(duration) {
-        const home = this.model.get("homePosition");
-        this.flyTo(home, { duration });
+        // Start at the home height so Cesium's default view doesn't trigger
+        // a download for a layer that's out of range.
+        const home = this.positionToFlightTarget(
+          this.model.get("homePosition"),
+          duration,
+        );
+        if (home) this.camera.flyTo(home);
       },
 
       /**
-       * Navigate to the homePosition that's set on the Map.
-       * @param {Object} position The position to navigate to. Must have
-       * longitude, latitude, and may have a height (elevation) in meters,
-       * heading, pitch, and roll in degrees.
-       * @param {number} duration The duration of the flight in seconds.
+       * Convert a geographic position to Cesium flight options.
+       * @param {object} position Longitude and latitude in degrees, with
+       * optional height in metres, heading, pitch and roll in degrees,
+       * and callbacks for completion and cancellation
+       * @param {number} [duration] Flight time in seconds
+       * @returns {object|null} Flight options or null for an invalid position
        */
       positionToFlightTarget(position, duration) {
         try {
-          if (!position) {
+          if (
+            !Cesium.defined(position?.longitude) ||
+            !Cesium.defined(position?.latitude)
+          ) {
             return null;
           }
 
-          if (
-            position &&
-            Cesium.defined(position.longitude) &&
-            Cesium.defined(position.latitude)
-          ) {
-            // Set a default height (elevation) if there isn't one set
-            if (!Cesium.defined(position.height)) {
-              position.height = 1000000;
-            }
-
-            const target = {};
-            target.destination = Cesium.Cartesian3.fromDegrees(
+          const target = {
+            destination: Cesium.Cartesian3.fromDegrees(
               position.longitude,
               position.latitude,
-              position.height,
-            );
+              position.height ?? 1000000,
+            ),
+          };
 
-            if (
-              Cesium.defined(position.heading) &&
-              Cesium.defined(position.pitch) &&
-              Cesium.defined(position.roll)
-            ) {
-              target.orientation = {
-                heading: Cesium.Math.toRadians(position.heading),
-                pitch: Cesium.Math.toRadians(position.pitch),
-                roll: Cesium.Math.toRadians(position.roll),
-              };
-            }
-            if (Cesium.defined(duration)) {
-              target.duration = duration;
-            }
-
-            return target;
+          if (
+            Cesium.defined(position.heading) &&
+            Cesium.defined(position.pitch) &&
+            Cesium.defined(position.roll)
+          ) {
+            target.orientation = {
+              heading: Cesium.Math.toRadians(position.heading),
+              pitch: Cesium.Math.toRadians(position.pitch),
+              roll: Cesium.Math.toRadians(position.roll),
+            };
           }
+          if (Cesium.defined(duration)) {
+            target.duration = duration;
+          }
+
+          if (typeof position.complete === "function") {
+            target.complete = () => {
+              // The final camera change event may not have fired yet.
+              this.updateCameraPosition();
+              position.complete();
+            };
+            target.cancel = position.cancel;
+          }
+          return target;
         } catch (e) {
           console.log("Failed to convert a position to a flight target.", e);
           return null;
@@ -1621,39 +1721,27 @@ define([
             return;
           }
 
-          // The asset should be visible and the cesium model should be ready
-          // before starting to render the asset
-          const checkAndRenderAsset = (mapAsset, listenModel) => {
+          const events = "change:visible change:zoomRangeStatus change:status";
+          let rendered = false;
+          const renderWhenReady = () => {
             const cesiumModel = mapAsset.get("cesiumModel");
-            const ready = mapAsset.get("status") === "ready";
-            const visible = mapAsset.get("visible");
-            const shouldRender = ready && visible && cesiumModel;
-            if (!shouldRender) return false;
-
-            renderFunction.call(view, cesiumModel);
-            view.logDebugLayerEvent("Rendered layer", mapAsset);
-            if (listenModel) {
-              listenModel.stopListening(mapAsset);
-              listenModel.destroy();
+            // Loading can fire change:status while change:visible is running.
+            if (
+              rendered ||
+              !cesiumModel ||
+              mapAsset.get("status") !== READY_STATUS ||
+              !mapAsset.isEnabledAtCurrentHeight()
+            ) {
+              return;
             }
 
-            return true;
+            rendered = true;
+            view.stopListening(mapAsset, events, renderWhenReady);
+            renderFunction.call(view, cesiumModel);
+            view.logDebugLayerEvent("Rendered layer", mapAsset);
           };
-
-          const done = checkAndRenderAsset(mapAsset);
-          if (!done) {
-            // Make a model just to listen for when mapAsset is ready to render.
-            // This way we can stop listening once it's rendered, without
-            // stopping any other view listeners on the mapAsset.
-            const listenModel = new Backbone.Model();
-            listenModel.listenTo(
-              mapAsset,
-              "change:visible change:status",
-              () => {
-                checkAndRenderAsset(mapAsset, listenModel);
-              },
-            );
-          }
+          view.listenTo(mapAsset, events, renderWhenReady);
+          renderWhenReady();
         } catch (e) {
           console.error("Error rendering an asset", e, mapAsset);
           mapAsset.set(
@@ -1671,6 +1759,8 @@ define([
        */
       removeAsset(mapAsset) {
         if (!mapAsset) return;
+        if (this.zoomTarget === mapAsset) this.resetZoomTarget();
+        this.stopListening(mapAsset);
         // Get the cesium model from the asset
         const cesiumModel = mapAsset.get("cesiumModel");
         if (!cesiumModel) return;
@@ -1927,6 +2017,9 @@ define([
       /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
         this.isClosed = true;
+        this.undelegateEvents();
+        this.model.setUrlSyncPaused(true);
+        this.interactions.cancelPendingZoom();
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
         this.removeCameraListeners();

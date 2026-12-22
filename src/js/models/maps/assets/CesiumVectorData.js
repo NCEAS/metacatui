@@ -19,6 +19,7 @@ define([
   IconUtilities,
   { getIdFromProperties, propertyMatchesId },
 ) {
+  const READY_STATUS = "ready";
   // Source: https://fontawesome.com/v6/icons/location-dot?f=classic&s=solid
   const PIN_SVG_STRING =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--!Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M215.7 499.2C267 435 384 279.4 384 192C384 86 298 0 192 0S0 86 0 192c0 87.4 117 243 168.3 307.2c12.3 15.3 35.1 15.3 47.4 0zM192 128a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></svg>';
@@ -29,6 +30,23 @@ define([
     PIN_OUTLINE_WIDTH,
     PIN_OUTLINE_COLOR,
   );
+
+  /**
+   * Read the positions Zoom can use. An available CZML feature can still
+   * have gaps in its position data.
+   * @param {Cesium.Entity} entity The feature to check
+   * @param {Cesium.JulianDate} time The map's current time
+   * @returns {Cesium.Cartesian3[]} Positions to include in the layer's bounds
+   */
+  function getZoomPositions(entity, time) {
+    if (!entity.isAvailable(time)) return [];
+    const vertices =
+      entity.polygon?.hierarchy?.getValue(time)?.positions ??
+      entity.polyline?.positions?.getValue(time);
+    if (vertices) return vertices;
+    const position = entity.position?.getValue(time);
+    return position ? [position] : [];
+  }
 
   /**
    * @classdesc A CesiumVectorData Model is a vector layer (excluding
@@ -815,6 +833,42 @@ define([
           markerSize: 24,
           pointSize: 13,
         };
+      },
+
+      /**
+       * Check for a rectangle or geometry that Zoom can use even when the
+       * layer is hidden.
+       * @returns {boolean} Whether Zoom can find a destination at this height
+       * @since 0.0.0
+       */
+      canZoomToExtent() {
+        if (this.get("status") !== READY_STATUS || !this.hasZoomRange()) {
+          return MapAsset.prototype.canZoomToExtent.call(this);
+        }
+        if (this.getZoomRectangle()) return true;
+        const time =
+          this.get("mapModel")?.get("interactions")?.get("currentTime") ??
+          Cesium.JulianDate.now();
+        return this.getEntities().some(
+          (entity) => getZoomPositions(entity, time).length > 0,
+        );
+      },
+
+      /**
+       * Read bounds from the loaded geometry when Zoom needs them. Cesium's
+       * visualizers can't report bounds for hidden features.
+       * @param {Cesium.JulianDate} time The map's current time
+       * @returns {Cesium.BoundingSphere|undefined} Bounds of the loaded
+       * features, or undefined if they have no geometry
+       * @since 0.0.0
+       */
+      getZoomBounds(time) {
+        const points = this.getEntities().flatMap((entity) =>
+          getZoomPositions(entity, time),
+        );
+        return points.length
+          ? Cesium.BoundingSphere.fromPoints(points)
+          : undefined;
       },
 
       /**

@@ -490,6 +490,115 @@ define([
   });
 
   describe("MapAsset visibility", () => {
+    it("fits the camera inside narrow ranges and leaves omitted limits open", () => {
+      const layer = new MapAsset({
+        minCameraHeight: 100,
+        maxCameraHeight: 101,
+      });
+      expect(layer.getZoomHeight(50)).to.equal(100.5);
+      expect(layer.getZoomHeight(200)).to.equal(100.5);
+      const overview = new MapAsset({ minCameraHeight: 100 });
+      expect(overview.getZoomHeight(500)).to.equal(500);
+      const detail = new MapAsset({ maxCameraHeight: 100 });
+      expect(detail.getZoomHeight(0.5)).to.equal(0.5);
+      expect(detail.getZoomHeight(100)).to.be.below(100);
+    });
+
+    it("saves and reloads a vector layer's rectangle without loading its data", () => {
+      const rectangle = [170, -5, -170, 5];
+      const layer = new CesiumVectorData({
+        maxCameraHeight: 20000,
+        cesiumOptions: { data: "locations.geojson", rectangle },
+      });
+      layer.updateCameraHeight(20000);
+      expect(layer.canZoomToExtent()).to.be.true;
+      const saved = layer.toConfig();
+      expect(saved.cesiumOptions.rectangle).to.deep.equal(rectangle);
+      const reloaded = new CesiumVectorData(saved);
+      expect(reloaded.getZoomRectangle()).to.deep.equal(rectangle);
+      expect(reloaded.has("cesiumModel")).to.be.false;
+    });
+
+    it("keeps Zoom unavailable when loaded vector data has no geometry", () => {
+      const layer = new CesiumVectorData({
+        maxCameraHeight: 100,
+        cesiumModel: new Cesium.GeoJsonDataSource(),
+        status: "ready",
+      });
+      layer.updateCameraHeight(100);
+      expect(layer.canZoomToExtent()).to.be.false;
+    });
+
+    it("keeps Zoom unavailable for an unloaded vector layer with invalid bounds", () => {
+      const layer = new CesiumVectorData({
+        minCameraHeight: 100,
+        cesiumOptions: { rectangle: [-124, 48, -122, 92] },
+      });
+      layer.updateCameraHeight(99);
+      expect(layer.canZoomToExtent()).to.be.false;
+    });
+
+    it("reports a nonnumeric camera height before imagery can load", () => {
+      const layer = new CesiumImagery({
+        type: "OpenStreetMapImageryProvider",
+        maxCameraHeight: "20 km",
+      });
+      layer.updateCameraHeight(1000);
+      expect(layer.get("status")).to.equal("error");
+      expect(layer.get("statusDetails")).to.include("numbers in metres");
+      expect(layer.has("cesiumModel")).to.be.false;
+      expect(layer.toConfig().maxCameraHeight).to.equal("20 km");
+    });
+
+    it("includes the minimum height and excludes the maximum", () => {
+      const asset = new MapAsset({ minCameraHeight: 0, maxCameraHeight: 200 });
+      expect(asset.isVisible()).to.be.false;
+      asset.updateCameraHeight(-1);
+      expect(asset.get("zoomRangeStatus")).to.equal("tooLow");
+      asset.updateCameraHeight(0);
+      expect(asset.isVisible()).to.be.true;
+      asset.updateCameraHeight(199.9);
+      expect(asset.isVisible()).to.be.true;
+      asset.updateCameraHeight(200);
+      expect(asset.get("zoomRangeStatus")).to.equal("tooHigh");
+      expect(asset.isVisible()).to.be.false;
+      expect(asset.get("visible")).to.be.true;
+    });
+
+    it("restores only enabled layers and keeps their opacity and filters", () => {
+      const asset = new MapAsset({
+        maxCameraHeight: 100,
+        filters: [{ property: "year", allValues: [2019, 2020] }],
+      });
+      const filter = asset.get("filters").at(0);
+      asset.updateCameraHeight(50);
+      asset.set("opacity", 0.4);
+      asset.setFilterValues(filter, [2020]);
+      asset.updateCameraHeight(100);
+      asset.updateCameraHeight(50);
+      expect(asset.isVisible()).to.be.true;
+      expect(asset.get("opacity")).to.equal(0.4);
+      expect(filter.get("values")).to.deep.equal([2020]);
+
+      asset.setVisibility(false);
+      asset.updateCameraHeight(100);
+      asset.updateCameraHeight(50);
+      expect(asset.isVisible()).to.be.false;
+      expect(filter.get("values")).to.deep.equal([2020]);
+    });
+
+    it("keeps a recovered layer hidden until it returns to range", () => {
+      const asset = new MapAsset({ minCameraHeight: 100 });
+      asset.updateCameraHeight(100);
+      asset.setError("Failed to load");
+      asset.updateCameraHeight(50);
+      asset.setReady();
+      expect(asset.get("visible")).to.be.true;
+      expect(asset.isVisible()).to.be.false;
+      asset.updateCameraHeight(100);
+      expect(asset.isVisible()).to.be.true;
+    });
+
     it("leaves a transparent layer hidden without emitting a visibility change", () => {
       const asset = new MapAsset({ opacity: 0, visible: true });
       const visibilityChanges = [];
@@ -870,7 +979,7 @@ define([
       expect(cesiumModel.style.show.evaluate()).to.be.false;
     });
 
-    it("applies edits to configured tileset filters", () => {
+    it("keeps tileset filters when the layer comes back into range", () => {
       const cesiumModel = { statistics: {} };
       const content = { tileset: cesiumModel };
       content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 1, {
@@ -879,6 +988,7 @@ define([
       const feature = new Cesium.Cesium3DTileFeature(content, 0);
       const asset = new Cesium3DTileset({
         visible: true,
+        minCameraHeight: 100,
         opacity: 0.4,
         cesiumModel,
         filters: [
@@ -891,6 +1001,7 @@ define([
         ],
       });
 
+      asset.updateCameraHeight(100);
       asset.set("opacity", 0.5);
       const initialStyle = cesiumModel.style;
       expect(initialStyle.show.evaluate(feature)).to.be.false;
@@ -898,6 +1009,13 @@ define([
       asset.get("filters").at(0).set("values", [2019]);
       expect(cesiumModel.style).to.not.equal(initialStyle);
       expect(cesiumModel.style.show.evaluate(feature)).to.be.true;
+
+      asset.updateCameraHeight(99);
+      expect(cesiumModel.show).to.be.false;
+      asset.updateCameraHeight(100);
+      expect(cesiumModel.show).to.be.true;
+      expect(cesiumModel.style.show.evaluate(feature)).to.be.true;
+      expect(asset.get("filters").at(0).get("values")).to.deep.equal([2019]);
     });
 
     it("recolours tileset features by the new property and keeps filtered features hidden", () => {

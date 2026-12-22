@@ -2,6 +2,7 @@
 
 define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
   const MODEL_TYPE = "CesiumImagery";
+  const LOADING_STATUS = "loading";
   const PROVIDER_TYPES = {
     WMTS: "WebMapTileServiceImageryProvider",
     WMS: "WebMapServiceImageryProvider",
@@ -153,7 +154,9 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
        */
       createCesiumModel(recreate = false) {
         const layer = this.get("cesiumModel");
-        if (layer && !recreate) return layer;
+        if (!recreate && (layer || this.get("status") === LOADING_STATUS)) {
+          return layer;
+        }
 
         this.resetStatus();
         this.loadImageryLayer();
@@ -223,7 +226,7 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
           if (this.currentImageryLoad !== load) return;
           const layer = new Cesium.ImageryLayer(provider, {
             alpha: this.get("opacity"),
-            show: this.get("visible"),
+            show: this.isVisible(),
             saturation: this.get("saturation"),
           });
           layer.mapAssetModel = this;
@@ -251,7 +254,7 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
         const layer = this.get("cesiumModel");
         if (!layer) return;
         layer.alpha = this.get("opacity");
-        layer.show = this.get("visible");
+        layer.show = this.isVisible();
         this.trigger(APPEARANCE_CHANGED);
       },
 
@@ -392,6 +395,23 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
       },
 
       /**
+       * Load the imagery provider so Zoom can use its rectangle.
+       * @since 0.0.0
+       */
+      loadZoomExtent() {
+        this.createCesiumModel();
+      },
+
+      /**
+       * Use the provider's bounds before the imagery is on the map.
+       * @returns {Cesium.Rectangle} The imagery extent
+       * @since 0.0.0
+       */
+      getZoomBounds() {
+        return this.get("cesiumModel").imageryProvider.rectangle;
+      },
+
+      /**
        * Get the sphere the map can zoom to for the full imagery extent.
        * @returns {Promise<Cesium.BoundingSphere>} The imagery bounds when ready
        */
@@ -525,20 +545,7 @@ define(["cesium", "models/maps/assets/MapAsset"], (Cesium, MapAsset) => {
           errors[VALIDATION_FIELDS.LAYERS] = VALIDATION_MESSAGES.WMS_LAYERS;
         }
 
-        const { rectangle } = source;
-        if (
-          rectangle !== undefined &&
-          !(
-            Array.isArray(rectangle) &&
-            rectangle.length === 4 &&
-            rectangle.every(Number.isFinite) &&
-            Math.abs(rectangle[0]) <= 180 &&
-            Math.abs(rectangle[1]) <= 90 &&
-            Math.abs(rectangle[2]) <= 180 &&
-            Math.abs(rectangle[3]) <= 90 &&
-            rectangle[1] <= rectangle[3]
-          )
-        ) {
+        if (source.rectangle !== undefined && !this.getZoomRectangle(source)) {
           errors[VALIDATION_FIELDS.RECTANGLE] = VALIDATION_MESSAGES.RECTANGLE;
         }
 

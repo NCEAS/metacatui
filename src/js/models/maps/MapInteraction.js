@@ -17,6 +17,9 @@ define([
   GeoScale,
   MapAssets,
 ) {
+  const READY_STATUS = "ready";
+  const LOADING_STATUS = "loading";
+
   /**
    * @class MapInteraction
    * @classdesc The Map Interaction stores information about user interaction
@@ -114,6 +117,78 @@ define([
         this.listenForFirstInteraction();
         this.listenForMoveStartAndChange();
         this.listenTo(this, "change:previousAction", this.handleClick);
+        this.listenTo(
+          this,
+          "viewerInput moveStart change:zoomTarget",
+          this.cancelPendingZoom,
+        );
+      },
+
+      /**
+       * Wait for one zoom at a time, even if the viewer picks the same layer
+       * twice. Stop waiting if the layer is hidden or removed.
+       * @param {MapAsset} [layer] Layer associated with the zoom target
+       * @returns {AbortSignal} Signals when to release listeners and timers
+       * @since 0.0.0
+       */
+      beginPendingZoom(layer) {
+        this.cancelPendingZoom();
+        /**
+         * Cancels the wait for bounds without stopping the layer download.
+         * @type {AbortController|null}
+         * @since 0.0.0
+         */
+        this.pendingZoom = new AbortController();
+        const { signal } = this.pendingZoom;
+        if (layer) {
+          this.listenTo(layer, "change:visible remove", this.cancelPendingZoom);
+          signal.addEventListener("abort", () => {
+            this.stopListening(layer, null, this.cancelPendingZoom);
+          });
+        }
+        return signal;
+      },
+
+      /**
+       * Stop waiting for the current zoom target.
+       * @since 0.0.0
+       */
+      cancelPendingZoom() {
+        const pending = this.pendingZoom;
+        this.pendingZoom = null;
+        pending?.abort();
+      },
+
+      /**
+       * Check whether Zoom can run now or needs to wait. A configured rectangle
+       * takes precedence, so a large dataset can stay unloaded until arrival.
+       * @param {MapAsset} layer Layer the viewer wants to see
+       * @param {Function} retry Queue the flight when the layer is ready
+       * @returns {boolean} Whether the widget can fit the layer now
+       * @since 0.0.0
+       */
+      prepareLayerZoom(layer, retry) {
+        this.cancelPendingZoom();
+        if (!layer.get("visible") || !layer.canZoomToExtent()) return false;
+        if (layer.getZoomRectangle()) return true;
+        if (!layer.get("status")) layer.loadZoomExtent?.();
+        if (layer.get("status") === READY_STATUS) return true;
+        if (layer.get("status") !== LOADING_STATUS) return false;
+
+        const signal = this.beginPendingZoom(layer);
+        const onChange = () => {
+          this.cancelPendingZoom();
+          if (layer.get("visible") && layer.get("status") === READY_STATUS) {
+            retry();
+          }
+        };
+        this.listenTo(layer, "change:status", onChange);
+        signal.addEventListener("abort", () => {
+          this.stopListening(layer, "change:status", onChange);
+          layer.set("loadingZoomExtent", false);
+        });
+        layer.set("loadingZoomExtent", true);
+        return false;
       },
 
       /**
