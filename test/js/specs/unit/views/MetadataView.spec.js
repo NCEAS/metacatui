@@ -2705,6 +2705,41 @@ define([
     });
 
     describe("refreshMetadataHeaderFromPackage()", () => {
+      it("shows the indexed title when the citation dialog reopens", () => {
+        setPackageAppModel();
+        globalThis.MetacatUI.appView = {
+          schemaOrg: { setSchema: sandbox.stub() },
+        };
+        const el = document.createElement("div");
+        el.innerHTML = '<div id="metadata-controls-container"></div>';
+        const view = new MetadataView({ el, pid: "meta.1" });
+        view.subviews = [];
+        view.startRender();
+        view.dataPackage = createViewerDataPackage();
+        view.metadata = view.dataPackage.getPrimaryMetadataMember();
+        view.prepareCitationModel();
+        view.renderControls();
+        sandbox.stub(view, "insertCitationMetaTags");
+        const modal = view.citationModal;
+        modal.$el.removeClass("fade");
+        try {
+          modal.show();
+          expect(modal.$(".title").text()).to.equal("EML");
+          modal.$(".close").click();
+          view.dataPackage.members.add(
+            { pid: "meta.1", title: "Indexed dataset title" },
+            { merge: true, onlyExisting: true, sources: ["index"] },
+          );
+          view.refreshMetadataHeaderFromPackage();
+          view.controls.openCitationModal();
+          expect(view.citationModal.$(".title").text()).to.equal(
+            "Indexed dataset title",
+          );
+        } finally {
+          view.controls.remove();
+        }
+      });
+
       it("updates the citation and Watch when refreshing the active package", () => {
         setPackageAppModel();
         globalThis.MetacatUI.appView = {

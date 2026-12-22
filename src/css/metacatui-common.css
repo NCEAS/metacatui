@@ -1652,6 +1652,17 @@ svg.icon {
 .modal .close {
   font-size: 2em;
 }
+.modal.citation-modal {
+  inset-inline: 0;
+  margin-inline: auto;
+  max-width: 90vw;
+  max-height: 85vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.PortalView .citation-modal a {
+  color: var(--portal-col-primary-7, #136682);
+}
 .sign-in-btns .notification,
 .login .notification {
   margin-top: 20px;
@@ -10025,6 +10036,34 @@ body > #extension-is-installed {
     margin-right: 1rem;
     margin-top: 1rem;
   }
+}
+
+/******************************************
+** Expandable Text View **
+******************************************/
+
+.expandable-text__preview {
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.expandable-text__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+
+.expandable-text__text > :last-child {
+  margin-bottom: 0;
+}
+
+.expandable-text__toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 /******************************************

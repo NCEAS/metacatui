@@ -65,7 +65,7 @@ define([
        * slider from 0 to the current opacity. The range is created during
        * render and the class is set by the jquery slider widget.
        * @property {string} label The element that displays the current opacity
-       * value as a percentage. This element is created during render.
+       * value as a percentage beside the slider.
        */
       classes: CLASS_NAMES,
 
@@ -89,7 +89,7 @@ define([
         this.el.classList.add(this.className);
 
         // jQuery UI destroys the previous slider when jQuery removes its element.
-        this.$el.html(this.template({}));
+        this.$el.html(this.template({ classNames: this.classes }));
 
         const startOpacity = this.model?.get("opacity") ?? 1;
 
@@ -131,13 +131,7 @@ define([
         this.handle.setAttribute("aria-valuemin", "0");
         this.handle.setAttribute("aria-valuemax", "100");
 
-        // Create the element that will display the current opacity value as a
-        // percentage. Insert it into the slider handle so that it can be easily
-        // positioned just below the handle, even as the handle moves.
-        this.opacityLabel = document.createElement("div");
-        this.opacityLabel.className = this.classes.label;
-        this.handle.append(this.opacityLabel);
-        // Show the initial opacity value
+        this.opacityLabel = this.el.querySelector(`.${this.classes.label}`);
         this.updateLabel(startOpacity);
 
         return this;
