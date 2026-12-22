@@ -129,9 +129,9 @@ define([
    * @since 2.38.0
    */
   function normalizeLayerListVisibility(layers, visibilityState) {
-    return layers.map((layer) =>
-      normalizeLayerVisibility(layer, visibilityState),
-    );
+    return layers
+      .filter((layer) => layer !== null)
+      .map((layer) => normalizeLayerVisibility(layer, visibilityState));
   }
 
   /**
