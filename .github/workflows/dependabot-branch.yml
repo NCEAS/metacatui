@@ -1,17 +1,20 @@
 name: Change Dependabot branch to develop
 on:
   pull_request_target:
+    branches:
+      - main
     types:
       - opened
-      - edited
 jobs:
   check-branch:
-    if: startsWith(github.head_ref, 'dependabot/')
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.head_ref, 'dependabot/')
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     steps:
-      - uses: Vankka/pr-target-branch-action@v3
+      - uses: Vankka/pr-target-branch-action@5da68a42bcb7b43d39104295a876a6f3f8d7908b # v3
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         with:
