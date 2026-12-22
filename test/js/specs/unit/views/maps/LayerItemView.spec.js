@@ -1,7 +1,11 @@
 define([
   "views/maps/LayerItemView",
   "views/maps/LayerListView",
+  "views/maps/LayerCategoryListView",
   "collections/maps/MapAssets",
+  "collections/maps/AssetCategories",
+  "common/IconUtilities",
+  "models/maps/Map",
   "models/maps/assets/MapAsset",
   "collections/maps/VectorFilters",
   "/test/js/specs/unit/views/maps/LayerItemViewHarness.js",
@@ -10,7 +14,11 @@ define([
 ], (
   LayerItemView,
   LayerListView,
+  LayerCategoryListView,
   MapAssets,
+  AssetCategories,
+  IconUtilities,
+  MapModel,
   MapAsset,
   VectorFilters,
   LayerItemViewHarness,
@@ -31,7 +39,20 @@ define([
       return { view, harness };
     }, beforeEach);
 
-    afterEach(() => state.view.remove());
+    function mount(view) {
+      state.mounted = view;
+      document.body.append(view.render().el);
+      return view;
+    }
+
+    const descriptionFor = (eye) =>
+      document.getElementById(eye.getAttribute("aria-describedby")).textContent;
+
+    afterEach(() => {
+      state.view.remove();
+      state.mounted?.remove();
+      state.fetchIcon?.restore();
+    });
 
     describe("Initialization", () => {
       it("creates an LayerItemView instance", () => {
@@ -105,6 +126,10 @@ define([
     });
 
     describe("visibility toggle", () => {
+      const styleId = "layerItemTestStyles";
+      before(() => MetacatUI.appModel.addCSS(mapCSS, styleId));
+      after(() => MetacatUI.appModel.removeCSS(styleId));
+
       it("keeps the row highlighted while a search refresh hides the layer", () => {
         const { view } = state;
         view.model.set("temporarilyHidden", true);
@@ -113,10 +138,6 @@ define([
       });
 
       describe("unavailable layers", () => {
-        const styleId = "layerItemTestStyles";
-        before(() => MetacatUI.appModel.addCSS(mapCSS, styleId));
-        after(() => MetacatUI.appModel.removeCSS(styleId));
-
         it("keeps the layer listed and explains why equal zoom limits are invalid", () => {
           const collection = new MapAssets([
             {
@@ -134,19 +155,12 @@ define([
               `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
             );
             expect(eye.getAttribute("aria-disabled")).to.equal("true");
-            expect(
-              getComputedStyle(
-                eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`),
-              ).display,
-            ).not.to.equal("none");
-            expect(list.el.querySelector(`.${CLASS_NAMES.WARNING_ICON}`)).to
-              .exist;
+            const error = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
+            expect(error.checkVisibility()).to.be.true;
+            expect(list.el.innerText).to.include("Unavailable");
             collection.at(0).updateCameraHeight(100);
             eye.focus();
-            const message = document.getElementById(
-              eye.getAttribute("aria-describedby"),
-            ).textContent;
-            expect(message).to.include(
+            expect(descriptionFor(eye)).to.include(
               "The minimum camera height must be less than the maximum camera height.",
             );
             eye.click();
@@ -159,12 +173,10 @@ define([
 
         it("shows the zoom hint on hover, focus and click without turning the layer off", () => {
           const { view, harness } = state;
-          view.isCategorized = true;
-          view.render();
           document.body.append(view.el);
           const eye = harness.getVisibilityToggle()[0];
           const open = eye.querySelector(`.${CLASS_NAMES.VISIBILITY_ICON}`);
-          const closed = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
+          const error = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
           const tooltip = () =>
             document.querySelector(
               `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
@@ -176,13 +188,11 @@ define([
           expect(eye.getAttribute("aria-disabled")).to.equal("true");
           expect(eye.getAttribute("aria-label")).to.contain("Layer label");
           expect(eye.getAttribute("aria-pressed")).to.equal("true");
-          expect(getComputedStyle(open).display).to.equal("none");
-          expect(getComputedStyle(closed).display).not.to.equal("none");
+          expect(open.checkVisibility()).to.be.true;
+          expect(error.checkVisibility()).to.be.false;
+          expect(view.el.innerText).to.include("Zoom in");
           expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.false;
-          expect(
-            document.getElementById(eye.getAttribute("aria-describedby"))
-              .textContent,
-          ).to.equal(hint);
+          expect(descriptionFor(eye)).to.equal(hint);
 
           view.$el.trigger("mouseenter");
           expect(tooltip()?.textContent).to.equal(hint);
@@ -204,97 +214,85 @@ define([
           expect(eye.getAttribute("aria-disabled")).to.equal("false");
           expect(eye.hasAttribute("aria-describedby")).to.be.false;
           expect(tooltip()).to.be.null;
-          expect(getComputedStyle(closed).display).to.equal("none");
-          expect(getComputedStyle(open).display).not.to.equal("none");
+          expect(view.el.innerText).not.to.include("Zoom in");
+          expect(error.checkVisibility()).to.be.false;
+          expect(open.checkVisibility()).to.be.true;
           expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
         });
 
         it("shows the error until recovery and leaves the layer switched off", () => {
           const { view, harness } = state;
+          view.el.style.setProperty("--portal-col-neutral-4", "#bdc1c6");
+          view.el.style.setProperty("--portal-col-neutral-6", "#5f6368");
           document.body.append(view.el);
           const eye = harness.getVisibilityToggle()[0];
-          const closed = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
-          const icon = harness.getLayerIconVisibilityToggle();
-          const explanation = () =>
-            document.getElementById(eye.getAttribute("aria-describedby"))
-              .textContent;
+          const closed = eye.querySelector(`.${CLASS_NAMES.CLOSED_ICON}`);
+          const error = eye.querySelector(`.${CLASS_NAMES.UNAVAILABLE_ICON}`);
 
           view.model.set({ minCameraHeight: 100, visible: false });
           view.model.updateCameraHeight(99);
+          const disabledColor = getComputedStyle(eye).color;
           eye.click();
           expect(view.model.get("visible")).to.be.false;
           expect(eye.getAttribute("aria-pressed")).to.equal("false");
-          expect(explanation()).to.equal("Zoom out to see this layer");
-          expect(getComputedStyle(icon).display).to.equal("none");
-          expect(getComputedStyle(closed).display).not.to.equal("none");
+          expect(descriptionFor(eye)).to.equal("Zoom out to see this layer");
+          expect(view.statusEl.innerText).to.equal("Zoom out");
+          expect(error.checkVisibility()).to.be.false;
+          expect(closed.checkVisibility()).to.be.true;
 
           view.model.setError("Layer failed to load");
-          expect(explanation()).to.contain("Layer failed to load");
-          expect(getComputedStyle(closed).display).not.to.equal("none");
+          expect(descriptionFor(eye)).to.contain("Layer failed to load");
+          expect(view.statusEl.innerText).to.equal("Unavailable");
+          expect(closed.checkVisibility()).to.be.false;
+          expect(error.checkVisibility()).to.be.true;
+
           view.model.setReady();
-          expect(explanation()).to.equal("Zoom out to see this layer");
+          expect(descriptionFor(eye)).to.equal("Zoom out to see this layer");
+          expect(view.statusEl.innerText).to.equal("Zoom out");
 
           view.model.updateCameraHeight(100);
           expect(view.model.get("visible")).to.be.false;
-          expect(getComputedStyle(icon).display).not.to.equal("none");
-          expect(getComputedStyle(closed).display).to.equal("none");
+          expect(getComputedStyle(eye).color).not.to.equal(disabledColor);
+          expect(closed.checkVisibility()).to.be.true;
+          eye.click();
+          expect(closed.checkVisibility()).to.be.false;
+          expect(eye.getAttribute("aria-pressed")).to.equal("true");
         });
       });
 
       it("keeps a failed layer hidden when its row or eye is clicked and allows opening Settings", () => {
-        const { view } = state;
-        const asset = view.model;
-        const toggle = view.el.querySelector(
-          `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
-        );
-        asset.setError("Layer failed to load");
+        const { view, harness } = state;
+        const { eye, model } = view;
+        document.body.append(view.el);
+        model.setError("Layer failed to load");
+        expect(eye.getAttribute("aria-disabled")).to.equal("true");
+        expect(view.statusEl.innerText).to.equal("Unavailable");
 
-        for (const target of [
-          view.el,
-          state.harness.getLabelText()[0],
-          toggle,
-        ]) {
+        for (const target of [view.el, harness.getLabelText()[0], eye]) {
           target.click();
-
-          expect(asset.get("visible")).to.be.false;
+          expect(model.get("visible")).to.be.false;
           expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.false;
-          expect(asset.get("status")).to.equal("error");
-          expect(
-            view.el.querySelector(`.${CLASS_NAMES.WARNING_ICON}`),
-          ).to.not.equal(null);
+          expect(model.get("status")).to.equal("error");
         }
-        expect(toggle.getAttribute("aria-disabled")).to.equal("true");
 
         view.el.querySelector(`.${CLASS_NAMES.SETTINGS_TOGGLE}`).click();
-
-        expect(asset.get("selected")).to.be.true;
-        expect(asset.get("visible")).to.be.false;
+        expect(model.get("selected")).to.be.true;
+        expect(model.get("visible")).to.be.false;
       });
 
       it("keeps focus on the eye and describes it with the error when the layer fails", () => {
-        const { view } = state;
-        const asset = view.model;
-        document.body.append(view.el);
-        const toggle = view.el.querySelector(
-          `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
-        );
-        try {
-          toggle.focus();
+        const { el, eye, model } = state.view;
+        document.body.append(el);
+        eye.focus();
+        model.setError("Tile server unavailable");
+        expect(document.activeElement).to.equal(eye);
+        expect(eye.getAttribute("aria-pressed")).to.equal("true");
+        expect(descriptionFor(eye)).to.contain("Tile server unavailable");
 
-          asset.setError("Tile server unavailable");
-
-          expect(document.activeElement).to.equal(toggle);
-          const description = document.getElementById(
-            toggle.getAttribute("aria-describedby"),
-          );
-          expect(description.textContent).to.contain("Tile server unavailable");
-
-          asset.setReady();
-
-          expect(toggle.hasAttribute("aria-describedby")).to.be.false;
-        } finally {
-          view.el.remove();
-        }
+        model.setVisibility(false);
+        expect(eye.getAttribute("aria-pressed")).to.equal("false");
+        model.setReady();
+        expect(eye.hasAttribute("aria-describedby")).to.be.false;
       });
 
       it("disables the eye when rendering a failed layer and enables toggling after recovery", () => {
@@ -336,48 +334,354 @@ define([
         }
       });
 
-      it("uses eye icon if layer is categorized", () => {
-        state.view.isCategorized = true;
-        state.view.render();
+      it("shows the eye and zoom hint without a settings button on a child row", () => {
+        const model = MapAssets.createCompoundLayer({
+          type: "CompoundLayer",
+          assets: [
+            {
+              label: "Coverage",
+              maxCameraHeight: 100,
+              icon: "<svg></svg>",
+              notification: { badge: "New" },
+            },
+          ],
+        }).assets.at(0);
+        model.setReady();
+        model.updateCameraHeight(99);
+        const { el, labelEl, eye } = mount(new LayerItemView({ model }));
+        expect(el.querySelectorAll("button")).to.have.length(1);
+        expect(labelEl.innerText.trim()).to.equal("Coverage");
+        expect(labelEl.querySelector("svg")).to.be.null;
 
-        expect(
-          state.harness.getVisibilityToggle().children(".icon-eye-open"),
-        ).to.have.lengthOf(1);
+        eye.click();
+        expect(model.get("visible")).to.be.false;
+        model.updateCameraHeight(100);
+        expect(el.innerText).to.include("Zoom in");
+        expect(eye.getAttribute("aria-pressed")).to.equal("false");
       });
 
-      describe("when layer is not categorized", () => {
-        it("uses layer's icon", () => {
-          const icon = "<svg></svg>";
-          state.view.model.set("icon", icon);
-          state.view.render();
+      for (const width of ["17rem", "30rem"]) {
+        it(`keeps the badge beside the name and status below it at ${width}`, () => {
+          const { view, harness } = state;
+          view.model.set({
+            notification: { badge: "Beta", style: "blue" },
+            maxCameraHeight: 200,
+          });
+          view.render();
+          view.el.style.width = width;
+          view.el.style.boxSizing = "border-box";
+          document.body.append(view.el);
+          expect(view.eye.getAttribute("aria-label")).to.equal(
+            "Toggle visibility of Layer label",
+          );
 
+          view.model.updateCameraHeight(200);
+          const title = harness.getLabelText()[0].getBoundingClientRect();
+          const badge = view.el
+            .querySelector(`.${CLASS_NAMES.BADGE}--blue`)
+            .getBoundingClientRect();
+          const status = view.statusEl.getBoundingClientRect();
+          expect(badge.left).to.be.at.least(title.right);
+          expect(badge.top).to.be.below(title.bottom);
+          expect(badge.bottom).to.be.above(title.top);
+          expect(view.statusEl.innerText).to.equal("Zoom in");
+          expect(status.top).to.be.at.least(title.bottom);
+          expect(status.left).to.equal(title.left);
+
+          view.model.updateCameraHeight(100);
+          expect(view.statusEl.offsetHeight).to.equal(0);
+        });
+      }
+
+      function renderList(layers, layout = "flat") {
+        const list =
+          layout === "flat"
+            ? new LayerListView({ collection: new MapAssets(layers) })
+            : new LayerCategoryListView({
+                collection: new AssetCategories([
+                  { label: "Category", expanded: true, layers },
+                ]),
+              });
+        list.el.style.width = "17rem";
+        return mount(list);
+      }
+
+      it("keeps distinct default icons for a vector layer and a dataset after reloading the config", () => {
+        const layers = new MapAssets([
+          { label: "Coastline", type: "GeoJsonDataSource", visible: false },
+          {
+            type: "CompoundLayer",
+            label: "Water",
+            assets: [{ label: "Rivers" }],
+          },
+        ]);
+        const list = renderList(layers.toConfig());
+        const icons = list.el.querySelectorAll(`.${CLASS_NAMES.ICON} svg`);
+        expect(icons).to.have.length(2);
+        expect(icons[0].checkVisibility()).to.be.true;
+        expect(icons[1].checkVisibility()).to.be.true;
+        expect(icons[0].outerHTML).not.to.equal(icons[1].outerHTML);
+      });
+
+      const svg = '<svg viewBox="0 0 24 24"><path d="M0 0L24 24"/></svg>';
+      for (const layout of ["flat", "categorized"]) {
+        it(`shows one row with the dataset's settings and badge in a narrow ${layout} list`, () => {
+          const dataset = MapAssets.createCompoundLayer({
+            type: "CompoundLayer",
+            label: "Water",
+            icon: svg,
+            notification: { badge: "New" },
+            assets: [
+              {
+                label: "Rivers",
+                notification: { badge: "Child" },
+                hideInLayerList: true,
+              },
+              { label: "Lakes" },
+            ],
+          });
+          const hidden = MapAssets.createCompoundLayer({
+            type: "CompoundLayer",
+            label: "Hidden",
+            hideInLayerList: true,
+            assets: [{ label: "Streams" }],
+          });
+          const list = renderList([dataset, hidden], layout);
+          const rows = list.el.querySelectorAll(`.${CLASS_NAMES.BASE}`);
+          expect(rows).to.have.length(1);
+          const [row] = rows;
+          const icon = row.querySelector(`.${CLASS_NAMES.ICON} svg`);
+          const settings = row.querySelector(`.${CLASS_NAMES.SETTINGS}`);
+          expect(icon.checkVisibility()).to.equal(layout === "flat");
           expect(
-            state.harness.getLayerIconVisibilityToggle().innerHTML,
-          ).to.equal(icon);
+            row.querySelector(`.${CLASS_NAMES.BADGE}`).textContent,
+          ).to.equal("New");
+          expect(row.innerText).to.include("Rivers, Lakes");
+          expect(row.scrollWidth).to.be.at.most(row.clientWidth);
+          expect(settings.getAttribute("aria-label")).to.equal(
+            "Layer details for Water",
+          );
+          row.style.setProperty("--portal-col-primary-2", "#ccf0fc");
+          expect(getComputedStyle(settings).borderColor).to.equal(
+            "rgba(0, 0, 0, 0)",
+          );
+
+          settings.click();
+          expect(dataset.get("selected")).to.be.true;
+          expect(hidden.assets.at(0).isVisible()).to.be.true;
+          expect(list.search("Water")).to.be.true;
+          expect(row.innerText).to.include("Rivers, Lakes");
+
+          dataset.assets.each((view) => view.setError("Offline"));
+          expect(row.innerText).to.include("Unavailable").and.include("New");
+          for (const name of [CLASS_NAMES.LABEL, CLASS_NAMES.LABEL_TEXT]) {
+            const label = row.querySelector(`.${name}`);
+            expect(label.scrollWidth).to.be.at.most(label.clientWidth);
+          }
         });
 
-        it("uses the default icon if layer icon does not exist", () => {
-          expect(
-            state.harness.getLayerIconVisibilityToggle().innerHTML,
-          ).to.equal(state.view.model.defaults().icon);
+        it(`keeps focus on the eye when a layer icon loads in a narrow ${layout} list`, async () => {
+          state.fetchIcon = sinon
+            .stub(IconUtilities, "fetchIcon")
+            .resolves(svg);
+          const layer = new MapAsset({
+            label: "Layer with a very long label that needs to fit",
+            icon: "urn:uuid:icon",
+            minCameraHeight: 100,
+          });
+          const list = renderList(
+            [{ label: "Default icon" }, { label: "Inline", icon: svg }, layer],
+            layout,
+          );
+          const rows = list.el.querySelectorAll(`.${CLASS_NAMES.BASE}`);
+          const [plain, inline, delayed] = rows;
+          const icon = `.${CLASS_NAMES.LABEL} .${CLASS_NAMES.ICON} svg`;
+          const defaultIcon = plain.querySelector(icon);
+          const customIcon = inline.querySelector(icon);
+          expect(customIcon.outerHTML).not.to.equal(defaultIcon.outerHTML);
+          expect(delayed.querySelector(icon).outerHTML).to.equal(
+            defaultIcon.outerHTML,
+          );
+
+          layer.updateCameraHeight(100);
+          const eye = delayed.querySelector(
+            `.${CLASS_NAMES.VISIBILITY_TOGGLE}`,
+          );
+          eye.focus();
+          eye.click();
+          layer.updateCameraHeight(99);
+          await Promise.resolve();
+
+          expect(delayed.querySelectorAll(icon)).to.have.length(1);
+          expect(delayed.querySelector(icon).outerHTML).to.equal(
+            customIcon.outerHTML,
+          );
+          expect(document.activeElement).to.equal(eye);
+          expect(eye.getAttribute("aria-pressed")).to.equal("false");
+          expect(eye.getAttribute("aria-disabled")).to.equal("true");
+          expect(delayed.innerText).to.include("Zoom out");
+
+          for (const row of rows) {
+            expect(row.querySelector(icon).checkVisibility()).to.equal(
+              layout === "flat",
+            );
+            expect(row.querySelector(`.${CLASS_NAMES.VISIBILITY_ICON}`)).to
+              .exist;
+            const name = row.querySelector(`.${CLASS_NAMES.LABEL_TEXT}`);
+            const settings = row.querySelector(`.${CLASS_NAMES.SETTINGS}`);
+            const label = row.querySelector(`.${CLASS_NAMES.LABEL}`);
+            expect(name.clientWidth).to.be.above(0);
+            expect(settings.clientWidth).to.be.above(0);
+            expect(row.scrollWidth).to.be.at.most(row.clientWidth);
+            expect(label.scrollWidth).to.be.at.most(label.clientWidth);
+          }
         });
+      }
+    });
 
-        it("updates the icon when it's fetched", () => {
-          state.view.model.set("iconStatus", "fetching");
-          state.view.render();
-
-          expect(
-            state.harness.getLayerIconVisibilityToggle().innerHTML,
-          ).to.equal(state.view.model.defaults().icon);
-
-          const icon = "<svg></svg>";
-          state.view.model.set("icon", icon);
-          state.view.model.set("iconStatus", "success");
-
-          expect(
-            state.harness.getLayerIconVisibilityToggle().innerHTML,
-          ).to.equal(icon);
+    describe("dataset zoom hints", () => {
+      const dataset = cleanState(() => {
+        const map = new MapModel();
+        const model = map.addAsset({
+          type: "CompoundLayer",
+          label: "Water",
+          assets: [
+            { label: "Summary", minCameraHeight: 200 },
+            { label: "Rivers", maxCameraHeight: 100, visible: false },
+          ],
         });
+        const { eye, statusEl } = mount(new LayerItemView({ model }));
+        const move = (height) =>
+          map.get("interactions").set("cameraPosition", { height });
+        return { eye, statusEl, move, assets: model.assets };
+      }, beforeEach);
+
+      it("enables the dataset eye when only an unselected view is in range", () => {
+        const { eye, statusEl, move, assets } = dataset;
+        expect(statusEl.textContent).to.equal("");
+        expect(eye.hasAttribute("aria-describedby")).to.be.false;
+
+        move(50);
+        expect(eye.getAttribute("aria-pressed")).to.equal("true");
+        expect(eye.getAttribute("aria-disabled")).to.equal("false");
+        expect(statusEl.innerText).to.equal("Zoom out for Summary");
+
+        eye.click();
+        move(150);
+        expect(eye.getAttribute("aria-pressed")).to.equal("false");
+        expect(eye.getAttribute("aria-disabled")).to.equal("true");
+        expect(eye.hasAttribute("data-error")).to.be.false;
+        eye.focus();
+        expect(descriptionFor(eye)).to.equal("Zoom out for Summary");
+        eye.click();
+        move(200);
+        expect(statusEl.innerText).to.equal("");
+        expect(assets.pluck("visible")).to.deep.equal([true, false]);
+        eye.click();
+        expect(statusEl.innerText).to.equal("Summary");
+      });
+
+      it("keeps focus and the selection when the dataset moves out of range", () => {
+        const { eye, statusEl, move, assets } = dataset;
+        move(200);
+        expect(statusEl.innerText).to.equal("Summary");
+        eye.focus();
+        move(150);
+        expect(document.activeElement).to.equal(eye);
+        expect(eye.getAttribute("aria-disabled")).to.equal("true");
+        expect(eye.getAttribute("aria-pressed")).to.equal("true");
+
+        move(200);
+        assets.at(0).setVisibility(false);
+        expect(eye.getAttribute("aria-pressed")).to.equal("false");
+        eye.click();
+        expect(assets.pluck("visible")).to.deep.equal([true, true]);
+        expect(statusEl.innerText).to.equal("Summary");
+      });
+
+      it("names the failed view when it's the only one selected", () => {
+        const { eye, statusEl, move, assets } = dataset;
+        const [summary, rivers] = assets.models;
+        move(200);
+        summary.setError("Offline");
+        expect(statusEl.innerText).to.equal("Summary unavailable");
+        expect(eye.getAttribute("aria-pressed")).to.equal("true");
+        expect(eye.getAttribute("aria-disabled")).to.equal("true");
+        expect(eye.hasAttribute("data-error")).to.be.false;
+        expect(descriptionFor(eye)).to.equal("Summary unavailable");
+
+        rivers.show();
+        expect(statusEl.innerText).to.equal("Zoom in for Rivers");
+      });
+    });
+
+    describe("dataset loading and errors", () => {
+      const dataset = cleanState(() => {
+        const model = new MapModel().addAsset({
+          type: "CompoundLayer",
+          label: "Water",
+          notification: { badge: "New" },
+          assets: [
+            {
+              label: "Rivers",
+              colorPalettes: [
+                { property: "count", label: "River count" },
+                { property: "area" },
+              ],
+            },
+            { label: "Lakes", visible: false },
+          ],
+        });
+        const [rivers, lakes] = model.assets.models;
+        const view = mount(new LayerItemView({ model }));
+        return { view, rivers, lakes };
+      }, beforeEach);
+
+      it("keeps the view names and palette visible while data or tiles load", () => {
+        const { view, rivers, lakes } = dataset;
+        const spinner = `.${CLASS_NAMES.SPINNER_ICON}`;
+        expect(view.statusEl.textContent).to.equal("Rivers · River count");
+        rivers.set("colorPalette", rivers.get("colorPalettes")[1]);
+        lakes.show();
+        const status = "Rivers · area, Lakes";
+        expect(view.statusEl.textContent).to.equal(status);
+
+        lakes.set("status", "loading");
+        expect(view.el.querySelector(spinner)).to.exist;
+        expect(view.statusEl.textContent).to.equal(status);
+        lakes.setReady();
+        expect(view.el.querySelector(spinner)).to.be.null;
+
+        lakes.set("tilesLoading", true);
+        expect(view.el.querySelector(spinner)).to.exist;
+        expect(view.statusEl.textContent).to.equal(status);
+        lakes.set("tilesLoading", false);
+        expect(view.el.querySelector(spinner)).to.be.null;
+      });
+
+      it("keeps the selected views when all views fail and recover", () => {
+        const { view, rivers, lakes } = dataset;
+        const { eye, statusEl } = view;
+        rivers.set("colorPalette", rivers.get("colorPalettes")[1]);
+        rivers.setError("Offline");
+        expect(statusEl.innerText).to.equal("Rivers unavailable");
+        expect(eye.getAttribute("aria-disabled")).to.equal("false");
+        expect(lakes.isSwitchedOn()).to.be.false;
+
+        lakes.setError("Unavailable");
+        expect(eye.hasAttribute("data-error")).to.be.true;
+        expect(eye.getAttribute("aria-pressed")).to.equal("true");
+        expect(view.model.get("visible")).to.be.true;
+        expect(view.el.innerText).to.include("New");
+
+        lakes.setReady();
+        eye.click();
+        rivers.setReady();
+        expect(rivers.isVisible()).to.be.false;
+        expect(statusEl.innerText).to.equal("");
+        eye.click();
+        expect(statusEl.innerText).to.equal("Rivers · area");
+        expect(lakes.isSwitchedOn()).to.be.false;
       });
     });
 
@@ -450,7 +754,7 @@ define([
         }
       });
 
-      it("highlights the filter icon when an editable filter limits a visible layer", () => {
+      it("shows the filter icon only when an editable filter limits a visible layer", () => {
         const asset = new MapAsset({
           visible: true,
           filters: new VectorFilters([
@@ -464,20 +768,22 @@ define([
           ]),
         });
         const view = new LayerItemView({ model: asset });
+        const styleId = "layerFilterTestStyles";
+        MetacatUI.appModel.addCSS(mapCSS, styleId);
         try {
           view.render();
+          document.body.append(view.el);
           const icon = view.el.querySelector(`.${CLASS_NAMES.FILTER_ICON}`);
-          const isHighlighted = () =>
-            icon.classList.contains(CLASS_NAMES.FILTER_ICON_ACTIVE);
-          expect(isHighlighted()).to.be.false;
+          expect(icon.checkVisibility()).to.be.false;
 
           asset.get("filters").at(1).set("values", [2020]);
-          expect(isHighlighted()).to.be.true;
+          expect(icon.checkVisibility()).to.be.true;
 
           asset.setVisibility(false);
-          expect(isHighlighted()).to.be.false;
+          expect(icon.checkVisibility()).to.be.false;
         } finally {
           view.remove();
+          MetacatUI.appModel.removeCSS(styleId);
         }
       });
     });

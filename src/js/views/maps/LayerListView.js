@@ -52,13 +52,6 @@ define([
       collection: undefined,
 
       /**
-       * Whether the layer list is a under a category. Flat layer list and categorized
-       * layer list are styled differently.
-       * @type {boolean}
-       */
-      isCategorized: undefined,
-
-      /**
        * The primary HTML template for this view
        * @type {Underscore.template}
        */
@@ -141,10 +134,7 @@ define([
             // skip this layer
             return memo;
           }
-          const layerItem = new LayerItemView({
-            model: layerModel,
-            isCategorized: this.isCategorized,
-          });
+          const layerItem = new LayerItemView({ model: layerModel });
           layerItem.render();
           this.el.appendChild(layerItem.el);
           memo.push(layerItem);

@@ -15,9 +15,5 @@ define(["views/maps/LayerItemView"], function (LayerItemView) {
     getVisibilityToggle() {
       return this.view.$(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`);
     }
-
-    getLayerIconVisibilityToggle() {
-      return this.getVisibilityToggle().children(`.${CLASS_NAMES.ICON}`)[0];
-    }
   };
 });

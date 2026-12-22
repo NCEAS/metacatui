@@ -73,7 +73,6 @@ define([
         } else {
           this.layersView = new LayerListView({
             collection: this.map.get("layers"),
-            isCategorized: false,
           });
         }
         this.layersView.render();

@@ -3,19 +3,42 @@
   type="button"
 >
   <i class="<%= classNames.VISIBILITY_ICON %>" aria-hidden="true"></i>
+  <svg
+    class="<%= classNames.CLOSED_ICON %>"
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+  >
+    <path d="M2 8Q12 20 22 8M5 11l-3 3m7-1-1 4m7-4 1 4m3-6 3 3" />
+  </svg>
   <i class="<%= classNames.UNAVAILABLE_ICON %>" aria-hidden="true"></i>
 </button>
 
 <span class="<%= classNames.LABEL %>">
-  <!-- Title needed for when label overflows -->
-  <span class="<%= classNames.LABEL_TEXT %>" title="<%- label %>">
-    <%= label %>
+  <span class="<%= classNames.TEXT %>">
+    <span class="<%= classNames.TITLE %>">
+      <span class="<%= classNames.LABEL_TEXT %>" title="<%- label %>">
+        <%= label %>
+      </span>
+      <% if (notice?.badge) { %>
+        <span class="<%= classNames.BADGE %> <%- notice.style ? classNames.BADGE + '--' + notice.style : '' %>"><%- notice.badge %></span>
+      <% } %>
+      <span class="<%= classNames.STATUS_ICON %>"></span>
+    </span>
+    <span class="<%= classNames.VIEW_STATUS %>"></span>
   </span>
 </span>
 
-<button type="button" class="<%= classNames.SETTINGS %>">
-  <i
-    class="<%= classNames.SETTINGS_ICON %> <%= classNames.SETTINGS_TOGGLE %>"
-    aria-hidden="true"
-  ></i>
-</button>
+<% if (!isView) { %>
+  <button type="button" class="<%= classNames.SETTINGS %>">
+    <i
+      class="<%= classNames.SETTINGS_ICON %> <%= classNames.SETTINGS_TOGGLE %>"
+      aria-hidden="true"
+    ></i>
+  </button>
+<% } %>

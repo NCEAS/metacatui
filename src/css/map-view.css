@@ -1064,6 +1064,10 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   height: min-content;
 }
 
+.layer-category-list .list-item__icon {
+  display: none;
+}
+
 .list-item {
   display: grid;
   grid-template-columns: min-content auto max-content;
@@ -1086,16 +1090,21 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
     justify-content: center;
     color: var(--portal-col-neutral-4, currentColor);
     background-color: transparent;
+  }
 
-    .list-item__icon {
-      fill: var(--portal-col-neutral-4, currentColor);
-      svg > path {
-        fill: var(--portal-col-neutral-4, currentColor);
-      }
+  .list-item__icon {
+    color: var(--portal-col-neutral-4, currentColor);
+    height: 1rem;
+    flex: 0 0 1rem;
 
-      height: 1rem;
-      width: auto;
-      opacity: var(--map-no-brightness-or-opacity-tweaks, 0.8);
+    svg,
+    svg > path {
+      fill: currentColor;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
     }
   }
 
@@ -1109,7 +1118,6 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 
     .list-item__settings {
       opacity: 1;
-      border-color: var(--portal-col-neutral-4);
 
       /* Use the same style on button hover and when selected. */
       &.list-item--selected,
@@ -1123,24 +1131,18 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   }
 
   &.list-item--shown {
-    .list-item__visibility-toggle {
+    .list-item__visibility-toggle,
+    .list-item__icon {
       color: var(--portal-col-primary-6, var(--map-col-highlight__deprecate));
-
-      .list-item__icon {
-        fill: var(--portal-col-primary-6, var(--map-col-highlight__deprecate));
-        svg > path {
-          fill: var(
-            --portal-col-primary-6,
-            var(--map-col-highlight__deprecate)
-          );
-        }
-      }
     }
 
     .list-item__settings {
       opacity: 1;
-      border-color: var(--portal-col-primary-2);
     }
+  }
+
+  .list-item__filter-icon:not(.list-item__filter-icon--active) {
+    display: none;
   }
 
   .list-item__filter-icon--active {
@@ -1174,7 +1176,6 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
     &:hover {
       opacity: 1;
       background-color: var(--portal-col-primary-1, #15324e);
-      border-color: var(--portal-col-primary-1, #15324e);
 
       .list-item__settings-toggle {
         color: var(--portal-col-primary-6);
@@ -1190,12 +1191,16 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 @media (hover: none) {
   .list-item .list-item__settings {
     opacity: 1;
+  }
+
+  .list-item .assets-editor__remove {
     border-color: currentColor;
   }
 }
 
 .toolbar__link:focus-visible,
 .layers-panel button:focus-visible,
+.layer-details .list-item__visibility-toggle:focus-visible,
 .layer-details__actions button:focus-visible,
 .layer-details__toggle:focus-visible {
   outline: 2px solid var(--portal-col-neutral-7, var(--map-col-text__deprecate));
@@ -1213,16 +1218,42 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   color: var(--portal-col-neutral-7);
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
+.list-item__label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-item__text {
+  min-width: 0;
+}
+
+.list-item__title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.list-item__view-status {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--portal-col-neutral-6);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.list-item__error {
+  color: var(--portal-col-warning, #b45309);
+}
+
 .list-item__status-icon {
-  /* fixed footprint so the loading/error icon appearing or disappearing never
-     shifts sibling elements like the filter icon */
+  /* Reserve space so the loading spinner doesn't shift the layer name. */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1241,17 +1272,18 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   background-color: var(--portal-col-highlight-2, rgba(30, 127, 196, 0.5));
 }
 
-.list-item__icon > svg {
-  height: 100%;
-  width: auto;
+.list-item__visibility-toggle[aria-disabled="false"] {
+  color: var(--portal-col-neutral-6, var(--map-col-text__deprecate));
+
+  &:hover {
+    opacity: var(--map-no-brightness-or-opacity-tweaks, 0.5);
+  }
 }
 
-.list-item__visibility-toggle:hover:not([aria-disabled="true"]) {
-  opacity: var(--map-no-brightness-or-opacity-tweaks, 0.5);
-}
-
-.list-item__visibility-toggle[aria-disabled="false"] > .icon-eye-close,
-.list-item__visibility-toggle[aria-disabled="true"] > :first-child {
+.list-item__visibility-toggle:not([data-error]) > .icon-eye-close,
+.list-item__visibility-toggle[data-error] > :not(.icon-eye-close),
+.list-item__visibility-toggle[aria-pressed="false"] > .icon-eye-open,
+.list-item__visibility-toggle[aria-pressed="true"] > .list-item__closed-eye {
   display: none;
 }
 
@@ -1374,7 +1406,20 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 1rem;
 }
 
-/* Skip the grid gap when a layer error hides the only control or action. */
+/* Compact rows keep the eye accessible even when the settings disappear. */
+.layer-details__view {
+  border-top: 1px solid var(--portal-col-neutral-2);
+  min-width: 0;
+
+  .list-item {
+    padding: 0;
+    grid-template-columns: min-content minmax(0, 1fr);
+    font-weight: 600;
+  }
+}
+
+/* Avoid a grid gap when the dataset has no shared settings or actions. */
+.layer-details__body > :not(:has(> *)),
 .layer-details__body > :has(> [hidden]:only-child) {
   display: none;
 }
@@ -3181,11 +3226,6 @@ button.categorical-swatch {
   border: 1px solid transparent;
   border-radius: var(--map-border-radius-small);
   text-align: left;
-}
-
-.assets-editor__list .list-item__label-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .assets-editor__list .list-item__label[aria-pressed="true"] {
