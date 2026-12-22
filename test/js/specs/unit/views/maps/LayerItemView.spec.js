@@ -735,6 +735,90 @@ define([
       });
     });
 
+    describe("dataset filter icon", () => {
+      const styleId = "datasetFilterTestStyles";
+      before(() => MetacatUI.appModel.addCSS(mapCSS, styleId));
+      after(() => MetacatUI.appModel.removeCSS(styleId));
+
+      const dataset = cleanState(() => {
+        const map = new MapModel();
+        const model = map.addAsset({
+          type: "CompoundLayer",
+          label: "DARTS",
+          assets: [
+            { label: "Summary", minCameraHeight: 100 },
+            {
+              label: "Year Outlines",
+              maxCameraHeight: 100,
+              filters: [{ property: "year", allValues: [2020, 2021] }],
+            },
+            {
+              label: "Coverage",
+              filters: [{ property: "region", allValues: ["North", "South"] }],
+            },
+          ],
+        });
+        const move = (height) =>
+          map.get("interactions").set("cameraPosition", { height });
+        move(99);
+        const { el, eye } = mount(new LayerItemView({ model }));
+        const visibleIcons = () =>
+          [...el.querySelectorAll(`.${CLASS_NAMES.FILTER_ICON}`)].filter(
+            (icon) => icon.checkVisibility(),
+          );
+        const [, outlines, coverage] = model.assets.models;
+        const year = outlines.get("filters").at(0);
+        return { map, move, eye, visibleIcons, outlines, coverage, year };
+      }, beforeEach);
+
+      it("shows one funnel for two filtered views and hides it when both filters are cleared", () => {
+        const { visibleIcons, outlines, coverage, year } = dataset;
+        const region = coverage.get("filters").at(0);
+        expect(visibleIcons()).to.have.length(0);
+        outlines.setFilterValues(year, [2020]);
+        expect(visibleIcons()).to.have.length(1);
+        coverage.setFilterValues(region, ["North"]);
+        expect(visibleIcons()).to.have.length(1);
+
+        outlines.setFilterValues(year, [2020, 2021]);
+        expect(visibleIcons()).to.have.length(1);
+        coverage.setFilterValues(region, ["North", "South"]);
+        expect(visibleIcons()).to.have.length(0);
+
+        coverage.setFilterValues(region, ["South"]);
+        expect(visibleIcons()).to.have.length(1);
+        coverage.setFilterValues(region, []);
+        expect(visibleIcons()).to.have.length(0);
+      });
+
+      it("hides the funnel when the dataset or the filtered view is off", () => {
+        const { visibleIcons, outlines, year, eye } = dataset;
+        outlines.setFilterValues(year, [2020]);
+        eye.click();
+        expect(visibleIcons()).to.have.length(0);
+        eye.click();
+        expect(visibleIcons()).to.have.length(1);
+
+        outlines.setVisibility(false);
+        expect(visibleIcons()).to.have.length(0);
+        outlines.setVisibility(true);
+        expect(visibleIcons()).to.have.length(1);
+      });
+
+      it("restores the funnel on zooming back in and hides it on reset", () => {
+        const { visibleIcons, outlines, year, move, map } = dataset;
+        outlines.setFilterValues(year, [2020]);
+        move(100);
+        expect(visibleIcons()).to.have.length(0);
+        expect(year.get("values")).to.deep.equal([2020]);
+        move(99);
+        expect(visibleIcons()).to.have.length(1);
+
+        map.resetLayerVisibility();
+        expect(visibleIcons()).to.have.length(0);
+      });
+    });
+
     describe("filter icon", () => {
       it("omits the filter icon when Layer Details has no filter to edit", () => {
         const asset = new MapAsset({

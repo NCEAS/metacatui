@@ -4,10 +4,10 @@ define([
   "jquery",
   "underscore",
   "backbone",
-  "models/maps/assets/MapAsset",
+  "collections/maps/MapAssets",
   "showdownXssFilter",
   "text!templates/maps/layer-item.html",
-], ($, _, Backbone, MapAsset, sanitizeHTML, Template) => {
+], ($, _, Backbone, MapAssets, sanitizeHTML, Template) => {
   const CLASS_NAMES = {
     BASE: "list-item",
     LABEL: "list-item__label",
@@ -47,7 +47,8 @@ define([
   const ERROR_STATUS = "error";
   const ICON_STATUS = { FETCHING: "fetching", SUCCESS: "success" };
   const ERROR_ATTRIBUTE = "data-error";
-  const FILTER_EVENTS = "change:filters change:visible change:zoomRangeStatus";
+  const FILTER_EVENTS =
+    "change:filters change:visible change:zoomRangeStatus parentVisibilityChanged";
   const STATUS_EVENTS =
     "change:visible change:visibilityBeforeError change:zoomRangeStatus change:status change:isLoadingLayer";
   const VIEW_STATUS_EVENTS = `${STATUS_EVENTS} change:colorPalette`;
@@ -173,15 +174,7 @@ define([
           this.insertIcon();
           this.showSelection();
           this.listenTo(this.model, "change:selected", this.showSelection);
-          if (this.model.get("filters")?.getEditableFilters().length) {
-            this.insertFilterIcon();
-            this.toggleFilterIconVisibility();
-            this.listenTo(
-              this.model,
-              FILTER_EVENTS,
-              this.toggleFilterIconVisibility,
-            );
-          }
+          this.insertFilterIcon();
         }
 
         // Ensure the view's main element has the given class name
@@ -215,19 +208,31 @@ define([
       },
 
       /**
-       * Add a filter indicator beside the layer name.
+       * Add a filter indicator beside the name if Layer Details offers filters.
        * @since 2.34.0
        */
       insertFilterIcon() {
+        const layers = MapAssets.renderLayersFor(this.model);
+        const hasEditableFilters = layers.some(
+          (layer) => layer.get("filters")?.getEditableFilters().length,
+        );
+        if (!hasEditableFilters) return;
+
         const filterIconEl = document.createElement("span");
         filterIconEl.classList.add(CLASS_NAMES.FILTER_ICON);
         filterIconEl.title = MESSAGES.filtersApplied;
         filterIconEl.innerHTML = `<i class="${CLASS_NAMES.ICON_FONT} ${CLASS_NAMES.FILTER_GLYPH}"></i>`;
         this.statusIconSlot.before(filterIconEl);
+        this.toggleFilterIconVisibility();
+        this.listenTo(
+          this.model.assets || this.model,
+          FILTER_EVENTS,
+          this.toggleFilterIconVisibility,
+        );
       },
 
       /**
-       * Show the filter icon only when a visible layer has an active filter.
+       * Show one filter icon if the layer or any of its visible views is filtered.
        * @since 2.34.0
        */
       toggleFilterIconVisibility() {
@@ -236,8 +241,10 @@ define([
 
         icon.classList.toggle(
           CLASS_NAMES.FILTER_ICON_ACTIVE,
-          this.model.get("filters").hasActiveFilters() &&
-            this.model.isVisible(),
+          MapAssets.renderLayersFor(this.model).some(
+            (layer) =>
+              layer.isVisible() && layer.get("filters")?.hasActiveFilters(),
+          ),
         );
       },
 
