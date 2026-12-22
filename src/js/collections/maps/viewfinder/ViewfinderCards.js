@@ -178,9 +178,9 @@ define([
         if (!isNonEmptyArray(response)) return [];
 
         const map = options.mapModel || this.mapModel;
-        const allLayers =
-          typeof map.getAllLayers === "function"
-            ? map.getAllLayers()
+        const renderLayers =
+          typeof map.getRenderLayers === "function"
+            ? map.getRenderLayers()
             : map.get("allLayers")?.models || [];
 
         const viewfinderCards = response.map((cardObj) => {
@@ -204,7 +204,7 @@ define([
           const enabledLayerLabels = [];
           let featureLayer = null;
 
-          allLayers.forEach((layer) => {
+          renderLayers.forEach((layer) => {
             const layerId = layer.get("layerId");
             if (uniqueMapLayerIds.includes(layerId)) {
               enabledLayerIds.push(layerId);
