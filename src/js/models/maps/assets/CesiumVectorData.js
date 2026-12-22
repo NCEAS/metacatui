@@ -226,7 +226,6 @@ define([
               if (!recreate) {
                 model.setListeners();
               }
-              model.updateFeatureVisibility();
               model.updateAppearance();
               model.setReady();
             })
@@ -246,12 +245,12 @@ define([
        */
       setListeners: function () {
         MapAsset.prototype.setListeners.call(this);
-        const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:outlineColor change:temporarilyHidden`;
+        const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:outlineColor change:temporarilyHidden change:filters`;
         this.stopListening(this, appearanceEvents);
         this.listenTo(this, appearanceEvents, this.updateAppearance);
         const filters = this.get("filters");
-        this.stopListening(filters, "update");
-        this.listenTo(filters, "update", this.updateFeatureVisibility);
+        this.stopListening(filters, "update reset");
+        this.listenTo(filters, "update reset", this.updateAppearance);
       },
 
       /**
@@ -353,10 +352,40 @@ define([
         const featureProps = feature.properties;
         let properties = {};
         if (featureProps) {
-          properties = feature.properties.getValue(new Date());
+          properties = feature.properties.getValue(Cesium.JulianDate.now());
         }
         properties = this.addCustomProperties(properties);
         return properties;
+      },
+
+      /**
+       * Read only the given properties from an entity. Styling uses this
+       * instead of {@link CesiumVectorData#getPropertiesFromFeature}, which
+       * reads every property.
+       * @param {Cesium.Entity} entity A Cesium Entity
+       * @param {string[]} fields Property names, which may include custom
+       * properties
+       * @param {string[]} sourceFields The raw properties the fields need, from
+       * {@link MapAsset#getSourceFields}
+       * @returns {object} The requested properties
+       * @since 0.0.0
+       */
+      getFieldsFromFeature(entity, fields, sourceFields) {
+        const properties = {};
+        const propertyBag = entity.properties;
+        if (propertyBag) {
+          const time = Cesium.JulianDate.now();
+          sourceFields.forEach((name) => {
+            // An unset CZML property stays registered with no value
+            if (propertyBag.hasProperty(name)) {
+              properties[name] = Cesium.Property.getValueOrUndefined(
+                propertyBag[name],
+                time,
+              );
+            }
+          });
+        }
+        return this.addCustomProperties(properties, fields);
       },
 
       /**
@@ -419,9 +448,13 @@ define([
               // Suspending events while updating a large number of entities helps
               // performance.
               model.suspendEvents();
-              entityCollection.show = true;
-              this.styleEntities(entities);
-              model.resumeEvents();
+              try {
+                entityCollection.show = true;
+                this.styleEntities(entities);
+              } finally {
+                // A styling error must not leave the collection suspended
+                model.resumeEvents();
+              }
             } else {
               entityCollection.show = false;
             }
@@ -588,7 +621,7 @@ define([
       },
 
       /**
-       * Update the styles for a set of entities
+       * Set entity visibility from the layer filters and style visible entities
        * @param {Array} entities - The entities to update
        * @since 2.25.0
        */
@@ -601,8 +634,17 @@ define([
           point: this.stylePoint,
         };
 
+        const fields = _.union(this.getFilterFields(), this.getColorFields());
+        const sourceFields = this.getSourceFields(fields);
         entities.forEach((entity) => {
-          const styles = this.getStyles(entity);
+          const properties = this.getFieldsFromFeature(
+            entity,
+            fields,
+            sourceFields,
+          );
+          const styles = this.featureIsVisible(properties)
+            ? this.getStyles(entity, properties)
+            : null;
           if (!styles) {
             entity.show = false;
             return;
@@ -708,12 +750,15 @@ define([
        * Return the color for a feature based on the colorPalette and filters
        * attributes.
        * @param {Cesium.Entity} entity A Cesium Entity
+       * @param {object} [properties] The entity's properties, if already read
        * @returns {Cesium.Color|null} A Cesium Color or null if the color is
        * invalid or alpha is 0
        * @since 2.25.0
        */
-      colorForEntity: function (entity) {
-        const properties = this.getPropertiesFromFeature(entity);
+      colorForEntity: function (
+        entity,
+        properties = this.getPropertiesFromFeature(entity),
+      ) {
         const color = this.colorToCesiumColor(this.getColor(properties));
         const alpha = color.alpha * this.get("opacity");
         if (alpha === 0) return null;
@@ -724,15 +769,16 @@ define([
       /**
        * Return the styles for a selected feature
        * @param {Cesium.Entity} entity A Cesium Entity
+       * @param {object} [properties] The entity's properties, if already read
        * @returns {Object} An object containing the styles for the feature
        * @since 2.25.0
        */
-      getSelectedStyles: function (entity) {
+      getSelectedStyles: function (entity, properties) {
         const highlightColor = this.colorToCesiumColor(
           this.get("highlightColor"),
         );
         return {
-          color: highlightColor || this.colorForEntity(entity),
+          color: highlightColor || this.colorForEntity(entity, properties),
           outlineColor: Cesium.Color.WHITE,
           outline: true,
           lineWidth: 7,
@@ -744,16 +790,17 @@ define([
       /**
        * Return the styles for a feature
        * @param {Cesium.Entity} entity A Cesium Entity
+       * @param {object} [properties] The entity's properties, if already read
        * @returns {Object} An object containing the styles for the feature
        * @since 2.25.0
        */
-      getStyles: function (entity) {
+      getStyles: function (entity, properties) {
         if (!entity) return null;
         entity = this.getEntityFromMapObject(entity);
         if (this.featureIsSelected(entity)) {
-          return this.getSelectedStyles(entity);
+          return this.getSelectedStyles(entity, properties);
         }
-        const color = this.colorForEntity(entity);
+        const color = this.colorForEntity(entity, properties);
         if (!color) {
           return null;
         }
@@ -768,38 +815,6 @@ define([
           markerSize: 24,
           pointSize: 13,
         };
-      },
-
-      /**
-       * Shows or hides each feature from this Map Asset based on the filters.
-       */
-      updateFeatureVisibility: function () {
-        try {
-          const model = this;
-          const entities = this.getEntities();
-          const filters = model.get("filters");
-
-          if (!entities || !filters) return;
-
-          // Suspending events while updating a large number of entities helps
-          // performance.
-          this.suspendEvents();
-
-          for (var i = 0; i < entities.length; i++) {
-            let visible = true;
-            const entity = entities[i];
-            if (filters && filters.length) {
-              const properties = model.getPropertiesFromFeature(entity);
-              visible = model.featureIsVisible(properties);
-            }
-            entity.show = visible;
-          }
-
-          this.resumeEvents();
-          model.runVisualizers();
-        } catch (e) {
-          console.log("Failed to update CesiumVectorData model styles.", e);
-        }
       },
 
       /**
