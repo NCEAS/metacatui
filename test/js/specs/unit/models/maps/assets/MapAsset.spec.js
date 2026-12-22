@@ -852,18 +852,89 @@ define([
       expect(asset.featureIsSelected(marker)).to.be.true;
     });
 
-    it("waits for a data source before polling for visualizers", () => {
+    it("waits for the widget to draw a newly visible vector layer", () => {
       const asset = new CesiumVectorData({
         type: "CustomDataSource",
         visible: false,
         colorPalettes,
       });
-      const poll = sinon.stub(asset, "whenVisualizersReady");
+      const render = sinon.spy(asset, "runVisualizers");
       asset.set("colorPalette", asset.get("colorPalettes")[1]);
-      expect(poll.called).to.be.false;
-
       asset.show();
-      expect(poll.called).to.be.true;
+
+      expect(asset.get("status")).to.equal("ready");
+      expect(render.called).to.be.false;
+    });
+
+    it("finishes drawing a reloaded layer when a shared feature is restored", async () => {
+      const url = window.location.href;
+      const header = { id: "document", version: "1.0" };
+      const map = new MapModel({
+        showShareUrl: true,
+        layers: [
+          {
+            type: "CzmlDataSource",
+            layerId: "roads",
+            cesiumOptions: { data: [header] },
+          },
+        ],
+      });
+      try {
+        const [layer] = map.getAllLayers();
+        await layer.whenReady();
+        const update = sinon.stub().returns(true);
+        layer.get("cesiumModel")._visualizers = [{ update }];
+        layer.runVisualizers();
+
+        map.set("restoreState", {
+          activeFeatures: [{ layerId: "roads", featureId: "main" }],
+        });
+        layer.set("cesiumOptions", {
+          data: [header, { id: "main", properties: { id: "main" } }],
+        });
+        await layer.whenReady();
+
+        expect(map.getSelectedFeatures().pluck("featureID")).to.deep.equal([
+          "main",
+        ]);
+        expect(layer.get("displayReady")).to.be.true;
+        expect(map.get("isLoadingLayers")).to.be.false;
+        expect(update.calledTwice).to.be.true;
+      } finally {
+        map.set("showShareUrl", false);
+        window.history.replaceState(null, "", url);
+      }
+    });
+
+    it("hides features without waiting for the next visualizer retry", () => {
+      const clock = sinon.useFakeTimers();
+      try {
+        const asset = new CesiumVectorData({ type: "CustomDataSource" });
+        const source = asset.get("cesiumModel");
+        source.entities.add({ id: "site" });
+        const visibility = [];
+        let ready = false;
+        source._visualizers = [
+          {
+            update() {
+              visibility.push(source.entities.show);
+              return true;
+            },
+          },
+          { update: () => ready },
+        ];
+
+        asset.runVisualizers();
+        asset.setVisibility(false);
+        expect(visibility).to.deep.equal([true, false]);
+
+        ready = true;
+        clock.tick(300);
+        expect(visibility).to.deep.equal([true, false, false]);
+        expect(asset.get("displayReady")).to.be.true;
+      } finally {
+        clock.restore();
+      }
     });
 
     it("styles vector entities once when an opacity change shows the layer", () => {

@@ -4,6 +4,7 @@ define([
   "collections/maps/MapAssets",
   "collections/maps/AssetCategories",
   "models/maps/assets/MapAsset",
+  "models/maps/assets/CesiumImagery",
   "cesium",
   "/test/js/specs/shared/clean-state.js",
 ], (
@@ -12,6 +13,7 @@ define([
   MapAssets,
   AssetCategories,
   MapAsset,
+  CesiumImagery,
   Cesium,
   cleanState,
 ) => {
@@ -306,6 +308,48 @@ define([
     });
 
     describe("render", () => {
+      [
+        {
+          type: "GeoJsonDataSource",
+          cesiumOptions: { data: { type: "FeatureCollection", features: [] } },
+        },
+        { type: "CesiumGeohash" },
+      ].forEach((config) => {
+        it(`draws ${config.type} once when added and cancels the pending retry on reload`, async () => {
+          const { view } = state;
+          const clock = sinon.useFakeTimers();
+          try {
+            const update = sinon.stub().returns(true);
+            view.dataSourceCollection = new Cesium.DataSourceCollection();
+            view.dataSourceCollection.dataSourceAdded.addEventListener(
+              (_collection, source) => {
+                source._visualizers = [{ update }];
+              },
+            );
+            const layers = new MapAssets([{ ...config, visible: false }]);
+            layers.setMapModel(view.model);
+            const layer = layers.at(0);
+            view.addAsset(layer);
+            layer.show();
+            await layer.whenDisplayReady();
+            clock.tick(300);
+            expect(update.callCount).to.equal(1);
+
+            // Reload while the opacity change is still waiting for a retry.
+            update.onSecondCall().returns(false);
+            layer.set("opacity", 0.5);
+            expect(update.callCount).to.equal(2);
+
+            layer.createCesiumModel(true);
+            await layer.whenDisplayReady();
+            clock.tick(300);
+            expect(update.callCount).to.equal(3);
+          } finally {
+            clock.restore();
+          }
+        });
+      });
+
       it("requests a frame on each map as soon as a layer changes appearance", () => {
         const otherView = new CesiumWidgetView();
         [state.view, otherView].forEach((view) => {
@@ -585,6 +629,267 @@ define([
 
         expect(state.view.enableDebugMode.calledOnce).to.equal(true);
         expect(state.view.render3DTilesInspector.calledOnce).to.equal(true);
+      });
+    });
+
+    describe("Compound layers", () => {
+      let sandbox;
+      const imagery = { type: "OpenStreetMapImageryProvider" };
+      const dataset = {
+        layerId: "water",
+        type: "CompoundLayer",
+        label: "Water",
+        assets: [
+          { ...imagery, layerId: "coast" },
+          { type: "CustomDataSource", layerId: "stations" },
+          { ...imagery, layerId: "lakes" },
+        ],
+      };
+
+      beforeEach(() => {
+        sandbox = sinon.createSandbox();
+        sandbox.stub(CesiumImagery.prototype, "getThumbnail");
+        sandbox
+          .stub(Cesium.OpenStreetMapImageryProvider.prototype, "requestImage")
+          .returns(Cesium.when.resolve(document.createElement("canvas")));
+        state.view.model.set("layers", new MapAssets());
+      });
+
+      afterEach(() => {
+        state.view.onClose();
+        sandbox.restore();
+      });
+
+      it("keeps imagery in order when you move, remove and add the dataset again", async () => {
+        const { view } = state;
+        const categories = new AssetCategories([
+          { layers: [dataset] },
+          { layers: [{ ...imagery, layerId: "land" }] },
+        ]);
+        categories.setMapModel(view.model);
+        view.model.set("layerCategories", categories);
+        view.render();
+        const [water] = view.model.getAllLayers();
+        const stations = water.assets.at(1);
+        await stations.whenDisplayReady();
+        const layers = view.scene.imageryLayers;
+        const order = () =>
+          Array.from({ length: layers.length }, (_, index) =>
+            layers.get(index).mapAssetModel.get("layerId"),
+          );
+        expect(order()).to.deep.equal(["land", "lakes", "coast"]);
+        expect(view.dataSourceCollection.length).to.equal(1);
+
+        view.model.moveAsset(water, view.model.getLayerGroups()[1], 1);
+        expect(order()).to.deep.equal(["lakes", "coast", "land"]);
+        view.model.removeAsset(water);
+        expect(order()).to.deep.equal(["land"]);
+        expect(view.dataSourceCollection.length).to.equal(0);
+        const refreshed = new Promise((resolve) =>
+          stations.once("appearanceChanged", resolve),
+        );
+        view.model.addAsset(water);
+        await refreshed;
+        expect(order()).to.deep.equal(["land", "lakes", "coast"]);
+        expect(layers.get(1).isDestroyed()).to.be.false;
+        expect(view.dataSourceCollection.length).to.equal(1);
+        expect(view.dataSourceCollection.get(0)).to.equal(
+          stations.get("cesiumModel"),
+        );
+      });
+
+      it("waits until the camera is back in range to reload imagery after a dataset returns", () => {
+        const { view } = state;
+        view.render();
+        view.interactions.setCameraPosition({ height: 20000 });
+        const water = view.model.addAsset({
+          ...dataset,
+          assets: [
+            { ...dataset.assets[0], minCameraHeight: 20000 },
+            dataset.assets[1],
+          ],
+        });
+        const coast = water.assets.at(0);
+        const original = coast.get("cesiumModel");
+        view.model.removeAsset(water);
+        expect(original.isDestroyed()).to.be.true;
+        view.interactions.setCameraPosition({ height: 100 });
+        view.model.addAsset(water);
+        expect(coast.get("cesiumModel")).to.be.null;
+        view.interactions.setCameraPosition({ height: 20000 });
+        expect(view.scene.imageryLayers.length).to.equal(1);
+        expect(coast.get("cesiumModel").show).to.be.true;
+      });
+
+      it("draws GeoJSON once when a dataset returns during a reload", async () => {
+        const { view } = state;
+        const data = { type: "FeatureCollection", features: [] };
+        view.render();
+        const water = view.model.addAsset({
+          ...dataset,
+          assets: [
+            dataset.assets[0],
+            { type: "GeoJsonDataSource", cesiumOptions: { data } },
+          ],
+        });
+        const rivers = water.assets.at(1);
+        await rivers.whenDisplayReady();
+
+        const response = Cesium.when.defer();
+        sandbox
+          .stub(Cesium.Resource.prototype, "fetchJson")
+          .returns(response.promise);
+        rivers.set("cesiumOptions", { data: "rivers.geojson" });
+        view.model.removeAsset(water);
+        view.model.addAsset(water);
+
+        const draw = sinon.spy();
+        rivers.on("appearanceChanged", draw);
+        response.resolve(data);
+        await rivers.whenDisplayReady();
+        expect(draw.calledOnce).to.be.true;
+      });
+
+      for (const action of ["hide", "remove", "close"]) {
+        it(`adds late GeoJSON to the map only when the dataset returns (${action})`, async () => {
+          const { view } = state;
+          const response = Cesium.when.defer();
+          sandbox
+            .stub(Cesium.Resource.prototype, "fetchJson")
+            .returns(response.promise);
+          view.render();
+          const water = view.model.addAsset({
+            ...dataset,
+            visible: false,
+            assets: [
+              { ...dataset.assets[0], minCameraHeight: 20000 },
+              {
+                type: "GeoJsonDataSource",
+                layerId: "rivers",
+                maxCameraHeight: 20000,
+                cesiumOptions: { data: "rivers.geojson" },
+              },
+            ],
+          });
+          const [overview, rivers] = water.assets.models;
+          expect(view.scene.imageryLayers.length).to.equal(0);
+          expect(overview.get("status")).to.be.null;
+          expect(rivers.get("status")).to.be.null;
+          water.show();
+          expect(view.scene.imageryLayers.length).to.equal(1);
+          view.interactions.setCameraPosition({ height: 100 });
+          expect(overview.get("cesiumModel").show).to.be.false;
+          expect(view.model.get("isLoadingLayers")).to.be.true;
+
+          if (action === "hide") water.setVisibility(false);
+          if (action === "remove") view.model.removeAsset(water);
+          if (action === "close") view.onClose();
+          response.resolve({
+            type: "Feature",
+            properties: { id: "river" },
+            geometry: { type: "Point", coordinates: [-123, 48] },
+          });
+          await rivers.whenReady();
+          expect(view.dataSourceCollection.length).to.equal(0);
+          if (action === "close") {
+            expect(overview.loadingStateTrackerCancel).to.be.null;
+            state.view = new CesiumWidgetView({ model: view.model }).render();
+          } else {
+            expect(view.model.get("isLoadingLayers")).to.be.false;
+            if (action === "hide") water.show();
+            else view.model.addAsset(water);
+          }
+          state.view.interactions.setCameraPosition({ height: 20000 });
+          expect(overview.get("cesiumModel").show).to.be.true;
+          expect(overview.get("cesiumModel").isDestroyed()).to.be.false;
+          state.view.interactions.setCameraPosition({ height: 100 });
+          await rivers.whenDisplayReady();
+          expect(overview.get("cesiumModel").show).to.be.false;
+          expect(rivers.getEntityCollection().show).to.be.true;
+          expect(state.view.dataSourceCollection.length).to.equal(1);
+          expect(state.view.model.get("isLoadingLayers")).to.be.false;
+        });
+      }
+
+      it("hides a tileset without zoom limits and recreates it when the map reopens", () => {
+        const { view } = state;
+        sandbox.stub(Cesium, "Cesium3DTileset").callsFake(() =>
+          Object.assign(new Cesium.PrimitiveCollection(), {
+            readyPromise: Cesium.when.resolve(),
+            tileVisible: new Cesium.Event(),
+            loadProgress: new Cesium.Event(),
+          }),
+        );
+        const water = view.model.addAsset({
+          ...dataset,
+          assets: [
+            { type: "Cesium3DTileset", layerId: "reefs" },
+            dataset.assets[1],
+          ],
+        });
+        view.render();
+        const [reefs, stations] = water.assets.models;
+        const tiles = reefs.get("cesiumModel");
+        const source = stations.get("cesiumModel");
+        expect(view.scene.primitives.contains(tiles)).to.be.true;
+        water.setVisibility(false);
+        expect(tiles.show).to.be.false;
+        water.show();
+        expect(tiles.show).to.be.true;
+        view.onClose();
+        expect(view.dataSourceCollection.length).to.equal(0);
+        expect(view.dataSourceDisplay.isDestroyed()).to.be.true;
+        expect(tiles.tileVisible.numberOfListeners).to.equal(0);
+        expect(tiles.loadProgress.numberOfListeners).to.equal(0);
+        state.view = new CesiumWidgetView({ model: view.model }).render();
+        const reopened = reefs.get("cesiumModel");
+        expect(reopened.isDestroyed()).to.be.false;
+        expect(state.view.scene.primitives.contains(reopened)).to.be.true;
+        expect(state.view.dataSourceCollection.get(0)).to.equal(source);
+      });
+
+      it("cancels a queued zoom when its view or dataset disappears before the next frame", () => {
+        const { view } = state;
+        const water = view.model.addAsset(dataset);
+        view.render();
+        const coast = water.assets.at(0);
+        view.model.zoomTo(coast);
+        water.assets.at(2).setVisibility(false);
+        expect(view.zoomTarget).to.equal(coast);
+        coast.setVisibility(false);
+        expect(view.zoomTarget).to.be.null;
+        coast.show();
+        view.model.zoomTo(coast);
+        water.setVisibility(false);
+        expect(view.zoomTarget).to.be.null;
+        water.show();
+        view.model.zoomTo(coast);
+        view.model.removeAsset(water);
+        expect(view.zoomTarget).to.be.null;
+      });
+
+      it("skips the flight to a view's bounds if the dataset is hidden before the next frame", async () => {
+        const { view } = state;
+        const water = view.model.addAsset(dataset);
+        view.render();
+        const coast = water.assets.at(0);
+        const bounds = new Cesium.BoundingSphere();
+        sandbox.stub(coast, "getBoundingSphere").resolves(bounds);
+        const fly = sandbox.spy(view.camera, "flyToBoundingSphere");
+        await view.completeFlight(coast);
+        expect(view.zoomTarget).to.equal(bounds);
+        water.setVisibility(false);
+        view.postRender();
+        expect(fly.called).to.be.false;
+      });
+
+      it("clears a queued zoom to a dataset view when the map closes", () => {
+        const { view } = state;
+        const water = view.model.addAsset(dataset);
+        view.render();
+        view.model.zoomTo(water.assets.at(0));
+        view.onClose();
+        expect(view.interactions.get("zoomTarget")).to.be.null;
       });
     });
 

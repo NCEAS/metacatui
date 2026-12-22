@@ -20,6 +20,7 @@ define([
   { getIdFromProperties, propertyMatchesId },
 ) {
   const READY_STATUS = "ready";
+  const VISUALIZER_RETRY_MS = 300;
   // Source: https://fontawesome.com/v6/icons/location-dot?f=classic&s=solid
   const PIN_SVG_STRING =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--!Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M215.7 499.2C267 435 384 279.4 384 192C384 86 298 0 192 0S0 86 0 192c0 87.4 117 243 168.3 307.2c12.3 15.3 35.1 15.3 47.4 0zM192 128a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></svg>';
@@ -180,8 +181,6 @@ define([
           const label = model.get("label") || "";
           const dataSourceFunction = Cesium[type];
 
-          // If the cesium model already exists, don't create it again unless
-          // specified
           let dataSource = model.get("cesiumModel");
           if (dataSource) {
             if (!recreate) {
@@ -193,7 +192,8 @@ define([
             }
           }
 
-          model.set("displayReady", false);
+          clearTimeout(model.visualizerRetry);
+          model.visualizerRetry = null;
           model.resetStatus();
 
           if (typeof dataSourceFunction !== "function") {
@@ -213,8 +213,9 @@ define([
             dataSource.mapAssetModel = model;
             model.set("cesiumModel", dataSource);
             model.setListeners();
+            const wasAttached = dataSource._visualizers?.length > 0;
             model.setReady();
-            model.runVisualizers();
+            if (wasAttached) model.runVisualizers();
             return;
           }
 
@@ -240,7 +241,11 @@ define([
                 model.setListeners();
               }
               model.updateAppearance();
+              // setReady can attach the source and trigger its first draw.
+              // Redraw here only if the source was already on the map.
+              const wasAttached = loadedData._visualizers?.length > 0;
               model.setReady();
+              if (wasAttached) model.runVisualizers();
             })
             .otherwise((error) => {
               console.log("Failed to load Cesium Vector Data.", error);
@@ -473,7 +478,11 @@ define([
             }
           }
 
-          this.runVisualizers();
+          // The widget handles the first draw. During retries, a visibility
+          // change still needs to hide any features Cesium has already drawn.
+          if (this.get("displayReady") || this.visualizerRetry) {
+            this.runVisualizers();
+          }
         } catch (e) {
           console.log("Failed to update CesiumVectorData model styles.", e);
         }
@@ -487,55 +496,29 @@ define([
        * @see {@link https://cesium.com/learn/cesiumjs/ref-doc/Visualizer.html}
        */
       runVisualizers: function () {
-        const dataSource = this.get("cesiumModel");
-        if (!dataSource) return;
-
-        const visualizers = dataSource._visualizers;
-        if (!visualizers?.length) {
-          this.whenVisualizersReady(this.runVisualizers.bind(this));
-          return;
-        }
+        clearTimeout(this.visualizerRetry);
+        this.visualizerRetry = null;
+        const visualizers = this.get("cesiumModel")?._visualizers;
+        if (!visualizers?.length) return;
         const time = Cesium.JulianDate.now();
         let displayReadyNow = true;
         for (let x = 0; x < visualizers.length; x++) {
           displayReadyNow = visualizers[x].update(time) && displayReadyNow;
         }
         if (!displayReadyNow) {
-          setTimeout(this.runVisualizers.bind(this), 300);
+          /**
+           * Timer for the next draw while Cesium is still loading features.
+           * @type {number|null}
+           * @since 0.0.0
+           */
+          this.visualizerRetry = setTimeout(
+            () => this.runVisualizers(),
+            VISUALIZER_RETRY_MS,
+          );
         } else {
           this.set("displayReady", true);
         }
         this.trigger("appearanceChanged");
-      },
-
-      /**
-       * Check for the existence of visualizers and run the callback when they
-       * are ready. This is useful for waiting to run code that depends on the
-       * visualizers being ready. It will attempt to run the callback every
-       * pingRate ms until the visualizers are ready, or until the maxPings is
-       * reached.
-       * @param {Function} callBack - The function to run when the visualizers
-       * are ready
-       * @param {Number} [pingRate=100] - The number of milliseconds to wait
-       * between pings - pings are used to check if the visualizers are ready
-       * @param {Number} [maxPings=30] - The maximum number of pings to wait
-       * before giving up
-       */
-      whenVisualizersReady: function (callBack, pingRate = 100, maxPings = 30) {
-        const model = this;
-        let pings = 0;
-        const interval = setInterval(function () {
-          pings++;
-          if (pings > maxPings) {
-            clearInterval(interval);
-            return;
-          }
-          const visualizers = model.get("cesiumModel")?._visualizers;
-          if (visualizers && visualizers.length) {
-            clearInterval(interval);
-            callBack();
-          }
-        }, pingRate);
       },
 
       /**
