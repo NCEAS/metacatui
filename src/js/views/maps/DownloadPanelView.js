@@ -19,6 +19,10 @@ define([
   GeoPoints,
   LayerDownloadView,
 ) => {
+  const LAYER_EVENTS = "change:visible viewVisibilityChanged update reset";
+  const WMTS_PROVIDER = "WebMapTileServiceImageryProvider";
+  const EXCLUDED_LAYER_LABEL = "Alaska High Resolution Imagery";
+
   // Classes used in the view
   const CLASS_NAMES = {
     // Block
@@ -344,24 +348,23 @@ define([
       objectServiceUrl: "",
 
       /**
-       * Initializes the DrawTool
-       * @param {object} options - A literal object with options to pass to the
-       * view
-       * @param {Map} options.model - The Cesium map model to draw on. This must
-       * be the same model that the mapWidget is using.
-       * @param {CesiumWidgetView} options.cesiumWidgetView - The
-       * CesiumWidgetView that contains the map.
-       * @param {string} [options.mode] - The initial mode of the draw tool.
+       * Set up the drawing tool and track which layers offer downloads.
+       * @param {object} options Panel options
+       * @param {Map} options.model The map used by the Cesium widget
        */
       initialize(options) {
         this.dataDownloadLinks = {};
         this.buttonEls = {};
         this.mapModel = options.model || new Map();
         this.objectServiceUrl = MetacatUI.appModel.get("objectServiceUrl");
-        // Add models & collections, interactions, layer, connector, points
         this.setUpMapModel();
         this.setUpLayer();
         this.setUpConnectors();
+        this.mapModel.getLayerGroups().forEach((layers) => {
+          this.listenTo(layers, LAYER_EVENTS, () => {
+            if (this.points.length && !this.draw) this.generatePreviewPanel();
+          });
+        });
       },
 
       /** Adds reference to interaction model to view */
@@ -477,18 +480,24 @@ define([
         this.mapModel.removeAsset(this.layer);
       },
 
-      /** @inheritdoc */
-      remove() {
+      /**
+       * Release the drawing tool and download rows when the map replaces
+       * the toolbar or closes.
+       * @since 0.0.0
+       */
+      onClose() {
+        // Removing the drawing layer triggers an update on its layer group.
+        this.stopListening();
         this.removeLayer();
         this.removeClickListeners();
-        if (this.layerDownloadViews) {
-          this.layerDownloadViews.forEach((ldv) => {
-            this.stopListening(ldv);
-            ldv.remove();
-          });
-          this.layerDownloadViews = [];
-        }
-        Backbone.View.prototype.remove.call(this);
+        this.layerDownloadViews?.forEach((row) => row.remove());
+        this.layerDownloadViews = [];
+      },
+
+      /** @inheritdoc */
+      remove() {
+        this.onClose();
+        return Backbone.View.prototype.remove.call(this);
       },
 
       /**
@@ -814,45 +823,21 @@ define([
       },
 
       /**
-       * Generates the preview panel for downloading selected map layers.
-       * Retrieves the selected layers, removes duplicates, and dynamically
-       * creates a user interface for selecting resolution, file type, and
-       * initiating downloads. It also handles UI interactions such as toggling
-       * panels, enabling/disabling buttons, and updating file size information
-       * based on user selections.
+       * List the download options for enabled imagery in the drawn area.
+       * Keep the current selections if the same products are still available.
        */
       generatePreviewPanel() {
         const view = this;
 
-        // Get the selected layers from the Layer Panel View and retreive the
-        // following information
-        //  - layerID - layer identifier
-        //  - downloadLink - the link for accesssing dataset that is tiled
-        //  - layerName - full name of the layer
-        //  - fullDownloadLink - download link for the entire dataset
         let selectedLayersList = [];
 
-        const allLayers =
-          typeof this.mapModel.getAllLayers === "function"
-            ? this.mapModel.getAllLayers()
-            : this.mapModel.get("allLayers")?.models || [];
-
-        allLayers.forEach((value) => {
-          // value is the map layer
-
-          // Re-generate the preview panel when the layer visibility changes.
-          view.stopListening(
-            value,
-            "change:visible",
-            view.generatePreviewPanel,
-          );
-          view.listenTo(value, "change:visible", view.generatePreviewPanel);
+        // Enabled views stay available for download outside their zoom range.
+        this.mapModel.getRenderLayers().forEach((value) => {
           if (
-            value.attributes?.visible === true &&
-            value.attributes.type === "WebMapTileServiceImageryProvider" &&
-            value.attributes.label !== "Alaska High Resolution Imagery"
-            // &&
-            // "metadataPid" in value.attributes // Instead of not including data layers without metadataPid, rather during download skip the metadata doc download
+            value.get("visible") &&
+            value.compoundLayer?.get("visible") !== false &&
+            value.get("type") === WMTS_PROVIDER &&
+            value.get("label") !== EXCLUDED_LAYER_LABEL
           ) {
             let wmtsDownloadLink;
             // Get WMTS service from map config
@@ -919,7 +904,10 @@ define([
         );
         if (!this.dataListEl) return;
 
-        // Clean up tracked view instances from the previous render.
+        const products = _.pluck(this.layerDownloadViews, "item");
+        if (products.length && _.isEqual(products, selectedLayersList)) return;
+
+        // Clear old links so Download only requests products still listed.
         if (this.layerDownloadViews) {
           this.layerDownloadViews.forEach((ldv) => {
             this.stopListening(ldv);
@@ -928,6 +916,7 @@ define([
         }
         this.dataListEl.innerHTML = "";
         this.layerDownloadViews = [];
+        this.dataDownloadLinks = {};
 
         // If there is no polygon on the map, quit here.
         if (!this.points.length) return;
@@ -1198,17 +1187,6 @@ define([
           totalFileSize = null;
         }
 
-        // Sync dataDownloadLinks: remove entries for layers no longer selected.
-        const selectedLayerIDs = (this.layerDownloadViews || [])
-          .filter((ldv) => ldv.isSelected)
-          .map((ldv) => ldv.item.layerID);
-        if (selectedLayerIDs.length > 1) {
-          Object.keys(this.dataDownloadLinks).forEach((existingLayerID) => {
-            if (!selectedLayerIDs.includes(existingLayerID)) {
-              delete this.dataDownloadLinks[existingLayerID];
-            }
-          });
-        }
         // Store or update URLs for the given layerID
         this.dataDownloadLinks[layerID] = {
           urls, // URLs for the data

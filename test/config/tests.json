@@ -150,6 +150,7 @@
     "./js/specs/unit/collections/maps/ViewfinderCards.spec.js",
     "./js/specs/unit/models/maps/Map.spec.js",
     "./js/specs/unit/views/maps/CesiumWidgetView.spec.js",
+    "./js/specs/unit/views/maps/DownloadPanelView.spec.js",
     "./js/specs/unit/views/maps/LayersPanelView.spec.js",
     "./js/specs/unit/views/maps/LayerDetailsView.spec.js",
     "./js/specs/unit/views/maps/CompoundLayerDetails.spec.js",
