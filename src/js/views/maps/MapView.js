@@ -96,7 +96,9 @@ define([
        * @returns {MapView} This view
        */
       render() {
-        // Let jQuery clean up the toolbar and layer widgets on re-render.
+        // The next render may hide the toolbar and skip renderLayerDetails().
+        this.layerDetails?.remove();
+        this.layerDetails = null;
         this.$el.html(this.template());
 
         // Ensure the view's main element has the given class name
@@ -256,33 +258,34 @@ define([
       },
 
       /**
-       * Renders the layer details view that is displayed when a user clicks on
-       * a layer in the toolbar.
-       * @returns {LayerDetailsView} Returns the rendered view
+       * Open the panel for the selected layer and follow changes in selection.
+       * @returns {LayerDetailsView} The panel for this map
        */
       renderLayerDetails() {
-        this.layerDetails = new LayerDetailsView({
-          el: this.subElements.layerDetailsContainer,
+        const selectedLayer = this.model
+          .getAllLayers()
+          .find((layer) => layer.get("selected"));
+        const panel = new LayerDetailsView({
+          model: selectedLayer,
+          isOpen: Boolean(selectedLayer),
         });
-        this.layerDetails.render();
+        this.layerDetails = panel;
+        this.subElements.layerDetailsContainer.append(panel.el);
+        panel.render();
 
-        // Selecting a layer can deselect the previous layer after this panel
-        // has switched. Only close the panel for the layer it still shows.
+        // The previous layer can fire its deselection event after the switch.
         this.model.getLayerGroups().forEach((layers) => {
-          this.stopListening(layers);
-          this.listenTo(layers, "change:selected", (layerModel, selected) => {
-            if (selected === false) {
-              if (this.layerDetails.model !== layerModel) return;
-              this.layerDetails.updateModel(null);
-              this.layerDetails.close();
-            } else {
-              this.layerDetails.updateModel(layerModel);
-              this.layerDetails.open();
+          panel.listenTo(layers, "change:selected", (layerModel, selected) => {
+            if (selected) {
+              panel.updateModel(layerModel);
+              panel.open();
+            } else if (panel.model === layerModel) {
+              panel.updateModel(null);
             }
           });
         });
 
-        return this.layerDetails;
+        return panel;
       },
 
       /**
@@ -312,6 +315,16 @@ define([
             subView.onClose();
           }
         });
+      },
+
+      /**
+       * Remove the Layer Details panel before removing the map.
+       * @returns {MapView} This view
+       * @since 0.0.0
+       */
+      remove() {
+        this.layerDetails?.remove();
+        return Backbone.View.prototype.remove.call(this);
       },
     },
   );

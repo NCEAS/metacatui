@@ -1,3 +1,17 @@
-<h5 class="layer-details__label"><%=label%></h5>
-<button class="layer-details__toggle map-view__button"><i class="icon-remove"></i></button>
-<div class="layer-details__sections"></div>
+<div class="<%= classNames.header %>">
+  <h5 class="<%= classNames.label %>">
+    <% if (notice?.badge) { %>
+      <span class="<%= classNames.badge %> <%- notice.style ? classNames.badge + '--' + notice.style : '' %>"><%- notice.badge %></span>
+    <% } %>
+  </h5>
+  <button type="button" class="<%= classNames.toggle %> <%= classNames.button %>" aria-label="<%- labels.close %>">
+    <i class="<%= classNames.closeIcon %>" aria-hidden="true"></i>
+  </button>
+</div>
+<div class="<%= classNames.body %>">
+  <div class="<%= classNames.actions %>">
+    <button type="button" class="<%= classNames.zoom %> <%= classNames.button %> <%= classNames.emphasis %>">
+      <i class="<%= classNames.zoomIcon %> <%= classNames.iconOnLeft %>" aria-hidden="true"></i> <%- labels.zoom %>
+    </button>
+  </div>
+</div>

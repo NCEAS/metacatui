@@ -10,14 +10,10 @@ define([
 ], ($, _, Backbone, Feature, { FEATURE_ID_KEYS }, Template) => {
   /**
    * @class FeatureInfoView
-   * @classdesc An info-box / panel that shows more details about a specific geo-spatial
-   * feature that is highlighted or in focus in a Map View, as specified by a given
-   * {@link Feature} model. The format and content of the info-box varies based on which
-   * template is configured in the parent {@link MapAsset} model, but at a minimum a link
-   * is included that opens the associated {@link LayerInfoView}. Unless otherwise
-   * configured, the title of the panel will use the value of the feature's 'name',
-   * 'title', 'id', 'identifier', or 'assetId' property, if it has one (case
-   * insensitive).
+   * @classdesc Shows the highlighted {@link Feature}. When the feature has a
+   * {@link MapAsset}, the panel uses the layer's configured template and
+   * includes a button to open {@link LayerDetailsView}. If the feature has no
+   * label, the title uses a feature property or the feature ID.
    * @classcategory Views/Maps
    * @name FeatureInfoView
    * @augments Backbone.View
@@ -447,12 +443,7 @@ define([
         return title;
       },
 
-      /**
-       * Show details about the layer that contains this feature. The function does this
-       * by setting the associated layer model's 'selected' attribute to true. The
-       * parent Map view has a listener set to show the Layer Details view when this
-       * attribute is changed.
-       */
+      /** Select the feature's layer to open its Layer Details panel */
       showLayerDetails() {
         if (this.model && this.model.get("mapAsset")) {
           this.model.get("mapAsset").set("selected", true);
