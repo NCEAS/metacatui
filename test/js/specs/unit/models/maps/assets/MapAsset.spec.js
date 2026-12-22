@@ -1,5 +1,6 @@
 define([
   "collections/maps/VectorFilters",
+  "models/maps/Map",
   "models/maps/assets/MapAsset",
   "models/maps/assets/CesiumImagery",
   "models/maps/assets/CesiumVectorData",
@@ -8,6 +9,7 @@ define([
   "cesium",
 ], (
   VectorFilters,
+  MapModel,
   MapAsset,
   CesiumImagery,
   CesiumVectorData,
@@ -16,6 +18,27 @@ define([
   Cesium,
 ) => {
   const expect = chai.expect;
+
+  const colorPalettes = [
+    {
+      property: "count",
+      label: "Count",
+      paletteType: "continuous",
+      colors: [
+        { value: 0, color: "#000000" },
+        { value: 100, color: "#0000ff" },
+      ],
+    },
+    {
+      property: "percent_cover",
+      label: "Percent coverage (%)",
+      paletteType: "continuous",
+      colors: [
+        { value: 0, color: "#000000" },
+        { value: 10, color: "#00ff00" },
+      ],
+    },
+  ];
 
   describe("MapAsset toConfig", () => {
     it("uses the configured layer ID as model identity and preserves the package ID", () => {
@@ -120,6 +143,66 @@ define([
           expect(asset.toConfig().icon).to.equal("urn:uuid:icon");
         })
         .finally(() => fetchIcon.restore());
+    });
+
+    it("prefers a single entry in colorPalettes over colorPalette and saves both", () => {
+      const config = {
+        colorPalette: colorPalettes[1],
+        colorPalettes: [colorPalettes[0]],
+      };
+      const asset = new MapAsset(config);
+      expect(asset.getColorFields()).to.deep.equal(["count"]);
+      expect(asset.getColor({ count: 50 }).blue).to.equal(0.5);
+      expect(asset.toConfig()).to.deep.include(config);
+    });
+
+    it("fills in missing colour channels without changing the palette config", () => {
+      const color = { red: 1 };
+      const asset = new MapAsset({
+        colorPalettes: [
+          colorPalettes[0],
+          { property: "year", colors: [{ value: 2020, color }] },
+        ],
+      });
+
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+      expect(asset.getColor({ year: 2020 })).to.deep.equal({
+        red: 1,
+        green: 0,
+        blue: 0,
+        alpha: 1,
+      });
+      expect(color).to.deep.equal({ red: 1 });
+    });
+
+    it("falls back to the legacy palette for missing or duplicate property names", () => {
+      const legacy = {
+        property: "year",
+        colors: [{ value: 2019, color: "#ff0000" }],
+      };
+      const warning = sinon.stub(console, "warn");
+      try {
+        for (const invalid of [
+          [],
+          [{}],
+          [colorPalettes[0], colorPalettes[0]],
+        ]) {
+          const asset = new MapAsset({
+            colorPalettes: invalid,
+            colorPalette: legacy,
+            filters: [{ property: "year" }],
+          });
+          expect(asset.has("colorPalettes")).to.be.false;
+          expect(asset.getColorFields()).to.deep.equal(["year"]);
+          expect(asset.get("filters").at(0).get("allValues")).to.deep.equal([
+            2019,
+          ]);
+          expect(asset.toConfig().colorPalettes).to.deep.equal(invalid);
+        }
+        expect(warning.callCount).to.equal(3);
+      } finally {
+        warning.restore();
+      }
     });
 
     it("keeps configured filters and palette before model normalization", () => {
@@ -580,6 +663,100 @@ define([
       expect(appearanceChanged.callCount).to.equal(1);
     });
 
+    it("recolours vector entities from the new property without changing filters or opacity", () => {
+      const cesiumModel = new Cesium.CustomDataSource();
+      const entities = [2019, 2020].map((year) =>
+        cesiumModel.entities.add({
+          properties: { year, count: 25, percent_cover: 5 },
+          point: { pixelSize: 10 },
+        }),
+      );
+      const asset = new CesiumVectorData({
+        type: "CustomDataSource",
+        cesiumModel,
+        visible: false,
+        opacity: 0.6,
+        colorPalettes,
+        filters: [{ property: "year", values: [2019] }],
+      });
+      sinon.stub(asset, "runVisualizers");
+      asset.show();
+      const [visible, hidden] = entities;
+      expect(visible.point.color.getValue()).to.deep.include({
+        blue: 0.25,
+        alpha: 0.6,
+      });
+      const count = sinon.spy(visible.properties.count, "getValue");
+      const cover = sinon.spy(visible.properties.percent_cover, "getValue");
+
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+
+      expect(count.called).to.be.false;
+      expect(cover.calledOnce).to.be.true;
+      expect(visible.point.color.getValue()).to.deep.include({
+        green: 0.5,
+        blue: 0,
+        alpha: 0.6,
+      });
+      expect(visible.show).to.be.true;
+      expect(hidden.show).to.be.false;
+    });
+
+    it("keeps styling other features when a selected marker becomes transparent", () => {
+      const cesiumModel = new Cesium.CustomDataSource();
+      const marker = cesiumModel.entities.add({
+        properties: { count: 100, year: 2019 },
+        billboard: {},
+      });
+      const other = cesiumModel.entities.add({
+        properties: { count: 100, year: 2020 },
+        point: { pixelSize: 10 },
+      });
+      const year = {
+        property: "year",
+        colors: [
+          { value: 2019, color: "#ffffff00" },
+          { value: 2020, color: "#00ff00" },
+        ],
+      };
+      const map = new MapModel({
+        layers: [
+          {
+            type: "CustomDataSource",
+            cesiumModel,
+            colorPalettes: [colorPalettes[0], year],
+          },
+        ],
+      });
+      const [asset] = map.getAllLayers();
+      sinon.stub(asset, "runVisualizers");
+      map.selectFeatures([marker]);
+      const [countPalette, yearPalette] = asset.get("colorPalettes");
+      expect(other.point.color.getValue().blue).to.equal(1);
+
+      asset.set("colorPalette", yearPalette);
+      expect(marker.show).to.be.false;
+      expect(other.point.color.getValue().green).to.equal(1);
+
+      asset.set("colorPalette", countPalette);
+      expect(marker.show).to.be.true;
+      expect(asset.featureIsSelected(marker)).to.be.true;
+    });
+
+    it("waits for a data source before polling for visualizers", () => {
+      const asset = new CesiumVectorData({
+        type: "CustomDataSource",
+        visible: false,
+        colorPalettes,
+      });
+      const poll = sinon.stub(asset, "whenVisualizersReady");
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+      expect(poll.called).to.be.false;
+
+      asset.show();
+      expect(poll.called).to.be.true;
+    });
+
     it("styles vector entities once when an opacity change shows the layer", () => {
       const cesiumModel = new Cesium.CustomDataSource();
       cesiumModel.entities.add({ id: "site" });
@@ -721,6 +898,72 @@ define([
       asset.get("filters").at(0).set("values", [2019]);
       expect(cesiumModel.style).to.not.equal(initialStyle);
       expect(cesiumModel.style.show.evaluate(feature)).to.be.true;
+    });
+
+    it("recolours tileset features by the new property and keeps filtered features hidden", () => {
+      const cesiumModel = { statistics: {} };
+      const content = { tileset: cesiumModel };
+      content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 1, {
+        count: [25],
+        percent_cover: [5],
+        year: [2019],
+      });
+      const feature = new Cesium.Cesium3DTileFeature(content, 0);
+      const asset = new Cesium3DTileset({
+        cesiumModel,
+        visible: false,
+        opacity: 0.4,
+        colorPalettes,
+        filters: [{ property: "year", values: [2020] }],
+      });
+      asset.show();
+      const read = sinon.spy(feature, "getProperty");
+      expect(cesiumModel.style.color.evaluateColor(feature).blue).to.equal(
+        0.25,
+      );
+      expect(read.args).to.deep.equal([["count"]]);
+      read.resetHistory();
+
+      asset.set("colorPalette", asset.get("colorPalettes")[1]);
+
+      expect(cesiumModel.style.color.evaluateColor(feature)).to.deep.include({
+        green: 0.5,
+        blue: 0,
+        alpha: 0.4,
+      });
+      expect(read.args).to.deep.equal([["percent_cover"]]);
+      expect(cesiumModel.style.show.evaluate(feature)).to.be.false;
+      asset.setVisibility(false);
+      asset.set("colorPalette", asset.get("colorPalettes")[0]);
+      expect(asset.isVisible()).to.be.false;
+      expect(cesiumModel.style.show.evaluate()).to.be.false;
+    });
+
+    it("combines palette and layer opacity except for selected features", () => {
+      const cesiumModel = { statistics: {} };
+      const content = { tileset: cesiumModel };
+      content.batchTable = new Cesium.Cesium3DTileBatchTable(content, 2, {
+        year: [2019, 2020],
+      });
+      const feature = new Cesium.Cesium3DTileFeature(content, 0);
+      const transparent = new Cesium.Cesium3DTileFeature(content, 1);
+      const asset = new Cesium3DTileset({
+        cesiumModel,
+        opacity: 0.5,
+        colorPalette: {
+          property: "year",
+          colors: [
+            { value: 2019, color: "#17c0d366" },
+            { value: 2020, color: "#ff000000" },
+          ],
+        },
+      });
+      const evaluate = asset.getColorFunction();
+      expect(evaluate(feature).alpha).to.equal(0.2);
+      expect(evaluate(transparent).alpha).to.equal(0);
+
+      sinon.stub(asset, "featureIsSelected").withArgs(feature).returns(true);
+      expect(evaluate(feature).alpha).to.equal(0.996);
     });
 
     it("reads only the tile properties that styling needs", () => {

@@ -6,6 +6,8 @@ define([
   "backbone",
   "collections/maps/AssetColors",
 ], function ($, _, Backbone, AssetColors) {
+  const CATEGORICAL = "categorical";
+
   /**
    * @classdesc An AssetColorPalette Model represents a color scale that is
    * mapped to some attribute of a Map Asset. For vector assets, like 3D
@@ -64,7 +66,7 @@ define([
        */
       defaults: function () {
         return {
-          paletteType: "categorical",
+          paletteType: CATEGORICAL,
           property: null,
           label: null,
           colors: new AssetColors(),
@@ -134,7 +136,7 @@ define([
             this.get("paletteType") === "continuous" &&
             this.get("colors").length === 1
           ) {
-            this.set("paletteType", "categorical");
+            this.set("paletteType", CATEGORICAL);
           }
         } catch (error) {
           console.log(
@@ -174,7 +176,7 @@ define([
           // Do nothing
         } else if (colors.length === 1) {
           color = colors.at(0).get("color");
-        } else if (type === "categorical") {
+        } else if (type === CATEGORICAL) {
           color = this.getCategoricalColor(propValue);
         } else if (type === "classified") {
           color = this.getClassifiedColor(propValue);
@@ -203,20 +205,83 @@ define([
       },
 
       /**
+       * Use minVal and maxVal for colour stops marked "min" and "max".
+       * @returns {number[]} The value at each colour stop
+       * @since 0.0.0
+       */
+      getContinuousValues() {
+        const values = this.get("colors").pluck("value");
+        const last = values.length - 1;
+        if (values[0] === "min") values[0] = this.get("minVal");
+        if (values[last] === "max") values[last] = this.get("maxVal");
+        return values;
+      },
+
+      /**
+       * Build the gradient for the legend or Color by preview. Space continuous
+       * stops by value and give each category an equal band.
+       * @param {string} [direction] CSS gradient direction
+       * @returns {object|null} CSS properties or null for an empty palette
+       * @since 0.0.0
+       */
+      getGradientStyle(direction = "to bottom") {
+        const colors = this.get("colors");
+        if (!colors.length) return null;
+
+        const categorical = this.get("paletteType") === CATEGORICAL;
+        let positions;
+        let hasDuplicateMax = false;
+        if (categorical) {
+          const width = 100 / colors.length;
+          positions = colors.map(
+            (_color, index) => ` ${index * width}% ${(index + 1) * width}%`,
+          );
+        } else {
+          const values = this.getContinuousValues();
+          const min = values[0];
+          const max = values.at(-1);
+          const range = max - min;
+          // When [0, 1, "max"] resolves to [0, 1, 1], two stops at 100%
+          // would hide the final colour that getContinuousColor() uses.
+          hasDuplicateMax =
+            values.length > 2 &&
+            colors.last().get("value") === "max" &&
+            values.at(-2) === max;
+          positions = values.map((value, index) => {
+            if (!range || index === 0 || index === values.length - 1) return "";
+            return ` ${((value - min) / range) * 100}%`;
+          });
+        }
+
+        const gradient = (opacity) => {
+          const stops = colors.map(
+            (color, index) => `${color.getCss(opacity)}${positions[index]}`,
+          );
+          if (hasDuplicateMax) stops.splice(-2, 1);
+          return `linear-gradient(${direction}, ${stops.join(", ")})`;
+        };
+
+        // CSS gives more weight to opaque colours. Use a mask to blend opacity
+        // separately from RGB, just as interpolate() does for map features.
+        const firstAlpha = colors.first().get("color").alpha;
+        if (
+          !categorical &&
+          colors.some((color) => color.get("color").alpha !== firstAlpha)
+        ) {
+          return { backgroundImage: gradient(1), maskImage: gradient() };
+        }
+        return { backgroundImage: gradient() };
+      },
+
+      /**
        * Get the color for a continuous color palette for a given value.
        * @param {Number|string} value The value to get the color for.
        */
       getContinuousColor: function (value) {
         const collection = this.get("colors");
         collection.sort();
-        const values = collection.getAttr("value");
+        const values = this.getContinuousValues();
         const colors = collection.getAttr("color");
-        if (values.indexOf("min") > -1) {
-          values[values.indexOf("min")] = this.get("minVal");
-        }
-        if (values.indexOf("max") > -1) {
-          values[values.indexOf("max")] = this.get("maxVal");
-        }
         const numColors = colors.length;
         let i = 0;
         while (i < numColors && value >= values[i]) {

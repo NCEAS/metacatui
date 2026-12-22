@@ -45,15 +45,13 @@ define([
 
       /** @inheritdoc */
       render() {
-        const colors = this.model.get("colors");
-        const min =
-          colors.first().get("value") === "min"
-            ? this.model.get("minVal")
-            : colors.first().get("value");
-        const max =
-          colors.last().get("value") === "max"
-            ? this.model.get("maxVal")
-            : colors.last().get("value");
+        const values = this.model.getContinuousValues();
+        const min = values[0];
+        const max = values.at(-1);
+        const hasRange = min != null && max != null;
+        this.el.style.display = hasRange ? "" : "none";
+        if (!hasRange) return;
+
         const mid = (min + max) / 2;
         const range = max - min;
         this.$el.html(
@@ -65,15 +63,7 @@ define([
           }),
         );
 
-        const gradient = colors.reduce(
-          (memo, color) => memo + (memo ? ", " : "") + color.getCss(),
-          "",
-        );
-
-        this.$(`.${CLASS_NAMES.swatch}`).css(
-          "background-image",
-          `linear-gradient(${gradient})`,
-        );
+        this.$(`.${CLASS_NAMES.swatch}`).css(this.model.getGradientStyle());
       },
     },
   );

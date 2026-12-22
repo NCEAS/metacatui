@@ -10,6 +10,14 @@
       </h5>
     </div>
   <% } %>
+  <% if (hasPaletteChoices) { %>
+    <div class="<%= classNames.colorBy %>">
+      <label for="<%- paletteId %>" class="<%= classNames.label %>">
+        <i class="<%= classNames.colorIcon %>" aria-hidden="true"></i> <%- labels.colorBy %>
+      </label>
+      <div class="<%= classNames.palette %>"></div>
+    </div>
+  <% } %>
   <div class="<%= classNames.opacity %>">
     <h5 class="<%= classNames.label %>">
       <i class="<%= classNames.opacityIcon %>" aria-hidden="true"></i>

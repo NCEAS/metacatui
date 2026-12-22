@@ -13,7 +13,9 @@ define([
 
   describe("CategoricalSwatchView Test Suite", () => {
     const state = cleanState(() => {
-      const view = new CategoricalSwatchView({ model: new AssetColor() });
+      const view = new CategoricalSwatchView({
+        model: new AssetColor({ color: "#17c0d366" }),
+      });
       const harness = new CategoricalSwatchViewHarness(view);
 
       return { view, harness };
@@ -26,11 +28,12 @@ define([
     });
 
     describe("render", () => {
-      it("sets the background of the swatch", () => {
+      it("preserves the opacity of an eight-digit hex colour", () => {
         state.view.render();
 
-        expect(state.harness.getSwatch().css("background-color")).to.not.be
-          .empty;
+        expect(state.harness.getSwatch().css("background-color")).to.equal(
+          "rgba(23, 192, 211, 0.4)",
+        );
       });
     });
   });

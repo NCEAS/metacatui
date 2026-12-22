@@ -21,6 +21,7 @@ define([
     header: ".legend-container__header",
     label: ".categorical-swatch__value",
     swatch: ".categorical-swatch__swatch",
+    continuousSwatch: ".continuous-swatch__swatch",
     filterIcon: ".list-item__filter-icon",
   };
 
@@ -89,6 +90,63 @@ define([
         layers.at(0).set("visible", true);
 
         expect(state.harness.getContent().children()).to.have.lengthOf(2);
+      });
+
+      it("switches the legend between the count scale and the year filter", () => {
+        const layer = new MapAsset({
+          label: "Sites",
+          colorPalettes: [
+            {
+              property: "count",
+              label: "Count",
+              paletteType: "continuous",
+              colors: [
+                { value: 0, color: "#ffffff" },
+                { value: 25, color: "#bbbbff" },
+                { value: 100, color: "#0000ff" },
+              ],
+            },
+            {
+              property: "year",
+              colors: [
+                { value: 2019, color: "#ff0000" },
+                { value: 2020, color: "#00ff00" },
+              ],
+            },
+          ],
+          filters: [{ property: "year", values: [2019] }],
+        });
+        const [count, year] = layer.get("colorPalettes");
+        const filter = layer.get("filters").at(0);
+        expect(filter.get("allValues")).to.deep.equal([2019, 2020]);
+        state.view.model.set("layers", new MapAssets([layer]));
+        state.view.render();
+        const content = state.harness.getContent();
+        expect(content.text()).to.include("Sites (Count)").and.include("100");
+        const swatch = content.find(SELECTORS.continuousSwatch)[0];
+        expect(swatch.style.backgroundImage).to.include("25%");
+        expect(content.find("button")).to.have.length(0);
+
+        layer.set("colorPalette", year);
+        expect(content.text())
+          .to.include("Sites (year)")
+          .and.not.include("Count");
+        const buttons = content.find("button");
+        expect(buttons).to.have.length(2);
+        expect(buttons[1].getAttribute("aria-pressed")).to.equal("false");
+        buttons[1].click();
+        expect(filter.get("values")).to.deep.equal([2019, 2020]);
+
+        layer.set("colorPalette", count);
+        expect(content.find("button")).to.have.length(0);
+        // The removed year buttons should no longer respond to filter changes.
+        filter.set("values", [2019]);
+        expect(buttons[1].getAttribute("aria-pressed")).to.equal("true");
+
+        layer.set("colorPalette", year);
+        expect(content.find("button")[1].getAttribute("aria-pressed")).to.equal(
+          "false",
+        );
       });
 
       it("updates legend content when hideInLegend changes", () => {

@@ -106,9 +106,11 @@ define([
         this.model.get("geohashes").length.should.equal(3);
       });
 
-      it("should empty the geohashes", function () {
+      it("clears the geohashes and palette maximum for empty results", function () {
+        this.model.replaceGeohashes([{ hashString: "9q", count: 10 }]);
         this.model.replaceGeohashes();
         this.model.get("geohashes").length.should.equal(0);
+        expect(this.model.get("colorPalette").get("maxVal")).to.be.null;
       });
 
       it("should get the precision", function () {
@@ -137,6 +139,53 @@ define([
         this.model.updateColorRangeValues();
         this.model.get("colorPalette").get("minVal").should.equal(10);
         this.model.get("colorPalette").get("maxVal").should.equal(50);
+      });
+
+      it("uses the latest counts for colours and labels after reset", async function () {
+        const layer = new CesiumGeohash({
+          colorPalettes: [
+            this.model.toConfig().colorPalette,
+            { property: "hashString", colors: [{ color: "#ffffff" }] },
+          ],
+        });
+        const [counts, hashes] = layer.get("colorPalettes");
+        sinon.stub(layer, "runVisualizers");
+        this.map.get("interactions").setViewExtent({
+          north: 46,
+          south: 30,
+          east: -110,
+          west: -125,
+        });
+        layer.set("mapModel", this.map);
+        await layer.whenReady();
+        layer.replaceGeohashes([
+          { hashString: "9q", properties: { count: 10 } },
+          { hashString: "9r", properties: { count: 50 } },
+          { hashString: "9w" },
+        ]);
+        await layer.whenReady();
+        expect(counts.get("maxVal")).to.equal(50);
+
+        const labels = () =>
+          layer.getEntities().map((entity) => entity.label.text.getValue());
+        layer.set("colorPalette", hashes);
+        expect(labels()).to.deep.equal(["9q", "9r", "9w"]);
+
+        layer.replaceGeohashes([
+          { hashString: "9q", properties: { count: 100 } },
+          { hashString: "9r", properties: { count: 500 } },
+        ]);
+        await layer.whenReady();
+        expect(counts.get("minVal")).to.equal(100);
+        expect(counts.get("maxVal")).to.equal(500);
+        expect(hashes.get("maxVal")).to.be.null;
+
+        layer.resetVisibility();
+        expect(labels()).to.deep.equal(["100", "500"]);
+        const [q, r] = layer.getEntities();
+        expect(q.polygon.material.color.getValue()).not.to.deep.equal(
+          r.polygon.material.color.getValue(),
+        );
       });
     });
   });
