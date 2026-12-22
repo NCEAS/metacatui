@@ -7,11 +7,21 @@ define([
   "semantic",
   "models/ontologies/Bioontology",
   "text!templates/bioportalAnnotationTemplate.html",
-], ($, _, Backbone, _Semantic, Bioontology, AnnotationPopupTemplate) => {
+], ($, _, Backbone, Semantic, Bioontology, AnnotationPopupTemplate) => {
   const CLASS_NAMES = {
+    findMore: "annotation-popup-findmore",
     property: ["annotation-property"],
     value: ["annotation-value", "annotation-value-text"],
   };
+  const POPUP_OPTIONS = {
+    variation: Semantic.CLASS_NAMES.variations.mini,
+    inline: true,
+    exclusive: true,
+    preserve: true,
+  };
+  const LOADING_MESSAGE = "Loading...";
+  const CATALOG_ROUTE = "data";
+
   /**
    * @class AnnotationView
    * @classdesc A view of a single semantic annotation for a metadata field. It
@@ -42,7 +52,7 @@ define([
       /** @inheritdoc */
       events: {
         click: "handleClick",
-        "click .annotation-popup-findmore": "findMore",
+        [`click .${CLASS_NAMES.findMore}`]: "findMore",
       },
 
       /**
@@ -234,16 +244,9 @@ define([
         this.$el.css("position", "relative");
 
         popupTarget.el.popup({
+          ...POPUP_OPTIONS,
           on: "click",
-          content: "Loading...",
-          variation: "mini",
-          // Create popup within this view (rather than at the end of the body)
-          inline: true,
-          // Close all other popups when this one is shown
-          exclusive: true,
-          // Keep the content in the DOM even when hidden so we don't need to
-          // recreate it every time
-          preserve: true,
+          content: LOADING_MESSAGE,
         });
 
         popupTarget.popup = popupTarget.el.popup("get popup");
@@ -378,24 +381,12 @@ define([
       },
 
       /**
-       * Send the user to a pre-canned search for a term.
-       * @param {Event} e - Click event
+       * Search for the annotation term selected in the popup.
+       * @param {Event} e Click on the search link
        */
       findMore(e) {
         e.preventDefault();
-
-        const { uri, label } = e.target.dataset;
-        if (!label || !uri) return;
-
-        // Direct the user towards a search for the annotation
-        MetacatUI.appSearchModel.clear();
-        MetacatUI.appSearchModel.set("annotation", [
-          {
-            label,
-            value: uri,
-          },
-        ]);
-        MetacatUI.uiRouter.navigate("data", { trigger: true });
+        AnnotationView.searchForAnnotation(e.currentTarget.dataset);
       },
 
       /**
@@ -406,6 +397,23 @@ define([
       getFriendlyOntologyName(uri) {
         if (typeof uri !== "string") return uri;
         return uri.replace("http://data.bioontology.org/ontologies/", "");
+      },
+    },
+    /** @lends AnnotationView */ {
+      POPUP_OPTIONS,
+
+      /**
+       * Clear the current filters and search by annotation property or value.
+       * @param {object} term The property or value to search for
+       * @param {string} term.label Label to show in the catalog
+       * @param {string} term.uri Original URI to match in the index
+       */
+      searchForAnnotation({ label, uri }) {
+        if (!label || !uri) return;
+
+        MetacatUI.appSearchModel.clear();
+        MetacatUI.appSearchModel.set("annotation", [{ label, value: uri }]);
+        MetacatUI.uiRouter.navigate(CATALOG_ROUTE, { trigger: true });
       },
     },
   );
