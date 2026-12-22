@@ -8,6 +8,9 @@ define([
   "models/maps/featureIdHelpers",
   "text!templates/maps/feature-info/feature-info.html",
 ], ($, _, Backbone, Feature, { FEATURE_ID_KEYS }, Template) => {
+  const IFRAME_RESIZE_DELAY_MS = 250;
+  const TILESET_TYPE = "Cesium3DTileset";
+
   /**
    * @class FeatureInfoView
    * @classdesc Shows the highlighted {@link Feature}. When the feature has a
@@ -36,8 +39,8 @@ define([
       className: "feature-info",
 
       /**
-       * The model that this view uses
-       * @type {Feature}
+       * The feature shown in the panel.
+       * @type {Feature|null|undefined}
        */
       model: undefined,
 
@@ -228,45 +231,31 @@ define([
         // iframe height before content is rendered.
         this.collapseiFrame();
 
-        view.update();
+        view.changeModel(view.model);
 
         // Ensure the view's main element has the given class name
         view.el.classList.add(view.className);
 
-        // When the model changes, update the view
-        view.stopListening(view.model, "change");
-        view.listenTo(view.model, "change", view.update);
         return view;
       },
 
       /**
-       * Updates the view with information from the current Feature model
-       * @param {object} [options] - Options that control content update behavior
-       * @param {boolean} [options.collapseBeforeLoad] - Whether to collapse the
-       * content iframe before loading new content
+       * Show the feature's title, content and actions.
+       * @param {object} [options] Display options
+       * @param {boolean} [options.collapseBeforeLoad] Collapse the iframe while
+       * the first feature loads
        */
       updateContent({ collapseBeforeLoad = false } = {}) {
-        const view = this;
-
-        // Elements to update
-        const title = this.getFeatureTitle();
-        const { iFrame } = this.elements;
-        const iFrameDiv = this.elements.iFrameContentContainer;
-        const { layerDetailsButton } = this.elements;
-        const { zoomButton } = this.elements;
-        const mapAsset = this.model.get("mapAsset");
-        const mapAssetLabel = mapAsset ? mapAsset.get("label") : null;
-        const layerButtonDisplay = mapAsset ? null : "none";
-        const layerButtonText = `See ${mapAssetLabel} layer details`;
-        // The Cesium Map Widget can't zoom to Cesium3DTileFeatures, so for now, hide
-        // the 'zoom to feature' button
-        const zoomButtonDisplay =
-          !mapAsset || mapAsset.get("type") === "Cesium3DTileset"
-            ? "none"
-            : null;
-
-        // Insert the title into the title element
-        this.elements.title.innerHTML = title;
+        const feature = this.model;
+        const {
+          iFrame,
+          iFrameContentContainer,
+          layerDetailsButton,
+          zoomButton,
+        } = this.elements;
+        const mapAsset = feature.get("mapAsset");
+        const detailsLayer = this.getDetailsLayer();
+        this.elements.title.innerHTML = this.getFeatureTitle();
 
         // Collapse only when opening from a closed state. When switching between
         // selected features, keep the current height and transition directly to the
@@ -275,45 +264,41 @@ define([
           this.collapseiFrame();
         }
 
-        // Update the iFrame content
         this.getContent().then((html) => {
-          iFrameDiv.innerHTML = html;
+          if (feature !== this.model || !iFrame.isConnected) return;
+          iFrameContentContainer.innerHTML = html;
           iFrame.style.opacity = 1;
-          // Not the ideal solution, but check the height of the iFrame
-          // again after some time to allow external content to load. This
-          // is necessary for content that loads asynchronously, like
-          // images. Difficult to set listeners for this, since the content
-          // may be from a different domain.
-          setTimeout(() => {
-            view.updateIFrameHeight();
-          }, 250);
+          clearTimeout(this.resizeTimer);
+          /**
+           * Give images time to load before measuring the iframe.
+           * @type {number|undefined}
+           * @since 0.0.0
+           */
+          this.resizeTimer = setTimeout(
+            () => this.updateIFrameHeight(),
+            IFRAME_RESIZE_DELAY_MS,
+          );
         });
 
-        // Show or hide the layer details button, update the text
-        layerDetailsButton.style.display = layerButtonDisplay;
-        layerDetailsButton.innerText = layerButtonText;
+        layerDetailsButton.style.display = detailsLayer ? "" : "none";
+        if (detailsLayer) {
+          layerDetailsButton.innerText = `See ${detailsLayer.get("label")} layer details`;
+        }
 
-        // Show or hide the zoom to feature button
-        zoomButton.style.display = zoomButtonDisplay;
+        // Cesium can't zoom to an individual feature in a 3D tileset.
+        zoomButton.style.display =
+          !mapAsset || mapAsset.get("type") === TILESET_TYPE ? "none" : "";
       },
 
       /**
-       * Update the height of the iFrame to match the height of the content
-       * within it.
+       * Fit the iframe to the content within the available window height.
        * @since 2.27.0
        */
       updateIFrameHeight() {
-        const iFrame = this.elements?.iFrame;
-        // 336 includes the maximum height of the top bars, bottom padding, and other
-        // content of feature info like label on top and buttons at the bottom. This is
-        // only an estimate and a temporary approach. Eventually we should move away
-        // from iFrame so that css layout can figure this out without us doing math
-        // here.
+        const { iFrame, iFrameContentContainer } = this.elements;
+        // Reserve space for the top bars, panel title, buttons and padding.
         const maxHeight = window.innerHeight - 336;
-        const height = Math.min(
-          maxHeight,
-          iFrame.contentWindow.document.getElementById("content").scrollHeight,
-        );
+        const height = Math.min(maxHeight, iFrameContentContainer.scrollHeight);
         iFrame.style.height = `${height / 16}rem`;
         iFrame.style.opacity = 1;
       },
@@ -443,11 +428,22 @@ define([
         return title;
       },
 
+      /**
+       * Find the feature's layer for the details button. Skip datasets hidden
+       * from the Layers list.
+       * @returns {MapAsset|null|undefined} The dataset or standalone layer, if any
+       * @since 0.0.0
+       */
+      getDetailsLayer() {
+        const owner = this.model?.get("mapAsset");
+        const dataset = owner?.compoundLayer;
+        if (dataset?.get("hideInLayerList")) return null;
+        return dataset || owner;
+      },
+
       /** Select the feature's layer to open its Layer Details panel */
       showLayerDetails() {
-        if (this.model && this.model.get("mapAsset")) {
-          this.model.get("mapAsset").set("selected", true);
-        }
+        this.getDetailsLayer()?.set("selected", true);
       },
 
       /**
@@ -475,9 +471,11 @@ define([
        * Hide the feature info box from view
        */
       close() {
+        clearTimeout(this.resizeTimer);
         this.el.classList.remove(this.classes.open);
         this.isOpen = false;
-        if (this.mapModel) {
+        // After deselection, other features may still be loading from the URL.
+        if (this.model && this.mapModel) {
           this.mapModel.clearFeatureRestoreSession();
         }
         // When the feature info panel is closed, remove the Feature model from the
@@ -486,6 +484,17 @@ define([
         if (this.model && this.model.collection) {
           this.model.collection.remove(this.model);
         }
+      },
+
+      /**
+       * Close the panel without clearing the map's selection.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.stopListening();
+        this.undelegateEvents();
+        this.model = null;
+        this.close();
       },
 
       /**
@@ -506,43 +515,15 @@ define([
       },
 
       /**
-       * Stops listening to the previously set model, replaces it with a new Feature
-       * model, re-sets the listeners and re-renders the content in this view based on
-       * the new model.
-       * @param {Feature} newModel The new Feature model to display content for
+       * Follow the selected feature and close the panel if the selection is empty.
+       * @param {Feature|null|undefined} newModel The feature to show, if any
        */
       changeModel(newModel) {
-        const view = this;
-        const currentModel = view.model;
-        const currentMapAsset = currentModel
-          ? currentModel.get("mapAsset")
-          : null;
-
-        // Stop listening to the current Feature & Map Asset models before they're removed
-        view.stopListening(currentModel, "change");
-        if (currentMapAsset) {
-          view.stopListening(currentMapAsset, "change:visible");
-        }
-
-        // Update the model
-        view.model = newModel;
-        // Listen to the new model
-        view.stopListening(newModel, "change");
-        view.listenTo(newModel, "change", view.update);
-
-        // If the Map Asset layer is ever hidden, then de-select the Feature and close
-        // the view view
-        const newMapAsset = newModel ? newModel.get("mapAsset") : null;
-        if (newMapAsset) {
-          view.listenTo(newMapAsset, "change:visible", () => {
-            if (!newMapAsset.get("visible")) {
-              view.close();
-            }
-          });
-        }
-
-        // Update
-        view.update();
+        // The map removes hidden views' features from the selection.
+        if (this.model) this.stopListening(this.model, "change");
+        this.model = newModel;
+        if (newModel) this.listenTo(newModel, "change", this.update);
+        this.update();
       },
     },
   );

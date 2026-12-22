@@ -27,6 +27,7 @@ define([
   // CSS
   MapCSS,
 ) => {
+  const FEATURE_COLLECTION_CHANGED = "change:selectedFeatures";
   const CLASS_NAMES = {
     mapWidgetContainer: "map-view__map-widget-container",
     featureInfoContainer: "map-view__feature-info-container",
@@ -92,18 +93,14 @@ define([
       },
 
       /**
-       * Renders this view
+       * Close the previous widget and panels before rendering the map.
        * @returns {MapView} This view
        */
       render() {
-        // Remove the previous layer rows before replacing their DOM.
-        if (this.toolbar) {
-          this.stopListening(this.toolbar);
-          this.toolbar.onClose();
-          this.toolbar = null;
-        }
-        this.layerDetails?.remove();
+        this.onClose();
+        this.toolbar = null;
         this.layerDetails = null;
+        this.featureInfo = null;
         this.$el.html(this.template());
 
         // Ensure the view's main element has the given class name
@@ -236,29 +233,29 @@ define([
        * @returns {FeatureInfoView} The feature info panel
        */
       renderFeatureInfo() {
-        const view = this;
-        const interactions = view.model.get("interactions");
-        const features = view.model.getSelectedFeatures();
+        const interactions = this.model.get("interactions");
+        const features = this.model.getSelectedFeatures();
 
-        view.featureInfo = new FeatureInfoView({
-          el: view.subElements.featureInfoContainer,
-          mapModel: view.model,
+        this.featureInfo?.onClose();
+        const panel = new FeatureInfoView({
+          el: this.subElements.featureInfoContainer,
+          mapModel: this.model,
           model: features.at(0),
         }).render();
+        this.featureInfo = panel;
 
-        // When the selectedFeatures collection changes, update the feature info
-        // view
-        view.stopListening(features, "update");
-        view.listenTo(features, "update", () => {
-          view.featureInfo.changeModel(features.at(-1));
+        // Replacing the panel detaches it from the old feature collection.
+        panel.listenTo(features, "update", () => {
+          panel.changeModel(features.at(-1));
         });
 
-        // Rebuild the panel if the map replaces the selected features
-        // collection.
-        const event = "change:selectedFeatures";
-        view.stopListening(interactions, event);
-        view.listenTo(interactions, event, view.renderFeatureInfo);
-        return view.featureInfo;
+        this.stopListening(interactions, FEATURE_COLLECTION_CHANGED);
+        this.listenTo(
+          interactions,
+          FEATURE_COLLECTION_CHANGED,
+          this.renderFeatureInfo,
+        );
+        return panel;
       },
 
       /**
@@ -313,10 +310,11 @@ define([
       },
 
       /**
-       * Executed when the view is closed. This will close all of the sub-views.
+       * Stop listening for map changes and close the widget and panels.
        * @since 2.27.0
        */
       onClose() {
+        this.stopListening();
         const subViews = this.getSubViews();
         subViews.forEach((subView) => {
           if (subView && typeof subView.onClose === "function") {
@@ -326,13 +324,12 @@ define([
       },
 
       /**
-       * Clean up the toolbar and layer details before removing the map.
+       * Close the map and its panels before removing their DOM.
        * @returns {MapView} This view
        * @since 0.0.0
        */
       remove() {
-        this.toolbar?.onClose();
-        this.layerDetails?.remove();
+        this.onClose();
         return Backbone.View.prototype.remove.call(this);
       },
     },

@@ -109,8 +109,9 @@ define([
         );
       },
 
-      /** Call the onClose method of each subview. */
+      /** Stop listening for changes and close the widget and overlays */
       onClose() {
+        this.stopListening();
         const subViews = [
           this.statusBar,
           this.legendContainerView,
