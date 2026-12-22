@@ -3,6 +3,9 @@ define([
   "views/MetadataView",
   "models/AppModel",
   "views/MetadataDocumentView",
+  "views/MetadataIndexView",
+  "models/CrossRefModel",
+  "models/viewService/ViewServiceDoc",
   "models/dataPackage/DataPackage",
   "models/dataPackage/DataPackageRecovery",
   "models/dataPackage/UploadRecoveryStore",
@@ -18,6 +21,9 @@ define([
   MetadataView,
   AppModel,
   MetadataDocumentView,
+  MetadataIndexView,
+  CrossRefModel,
+  ViewServiceDoc,
   DataPackage,
   DataPackageRecovery,
   UploadRecoveryStore,
@@ -79,6 +85,7 @@ define([
       resolveInput: MetadataView.prototype.resolveInput,
       loadPackageMembers: MetadataView.prototype.loadPackageMembers,
       startMetadataRender: MetadataView.prototype.startMetadataRender,
+      renderAnnotationTables: MetadataView.prototype.renderAnnotationTables,
       closeMetadataView: MetadataView.prototype.closeMetadataView,
       teardownFileTableScrollIndicators:
         MetadataView.prototype.teardownFileTableScrollIndicators,
@@ -3048,6 +3055,209 @@ define([
     });
 
     describe("modifyMetadataView()", () => {
+      describe("annotation tables", () => {
+        const references =
+          "https://datacite-metadata-schema.readthedocs.io/en/4.5/appendices/appendix-1/relationType/#references";
+        const sameAs = "http://www.w3.org/2002/07/owl#sameAs";
+        const derivedFrom = "http://www.w3.org/ns/prov#wasDerivedFrom";
+        const work = "https://doi.org/10.3390/metabo10120518";
+        const pill = (property, label, uri = work) => `
+          <div class="annotation">
+            <span class="annotation-property" data-uri="${property}" data-label="${label}">${label}</span>
+            <span class="annotation-value" data-uri="${uri}" data-label="River metabolism">River metabolism</span>
+          </div>`;
+        const annotations = (pills) => `
+          <div class="control-group">
+            <label>Annotations</label>
+            <div class="annotations-container">${pills}</div>
+          </div>`;
+        const reference = pill(references, "References");
+        const canonicalPair = (uri) =>
+          pill(sameAs, "Same as", uri) + pill(derivedFrom, "Derived from", uri);
+        const pillSelector = `.${ViewServiceDoc.CLASS_NAMES.annotation}`;
+        const citationSelector = ".canonical-citation";
+        const workLink = `a[href="${work}"]`;
+        let context;
+        let anchor;
+        let metadataContainer;
+        let getTables;
+
+        beforeEach(() => {
+          getTables = sandbox
+            .stub(MetacatUI.appModel, "get")
+            .callThrough()
+            .withArgs("annotationTables");
+          getTables.returns([
+            {
+              title: "Related works",
+              placement: "afterFileTable",
+              properties: [references, sameAs, derivedFrom].map(
+                (propertyURI) => ({ propertyURI }),
+              ),
+            },
+          ]);
+          MetacatUI.appView = { schemaOrg: { setSchema: sandbox.stub() } };
+          sandbox.stub(CrossRefModel.prototype, "fetch");
+          context = withRenderContext({
+            tableContainer: MetadataView.prototype.tableContainer,
+            subviews: [],
+            insertCitation: sandbox.stub(),
+            insertDataSource: sandbox.stub(),
+            showVersionNavigation: sandbox.stub().resolves(),
+            renderInfoIcons: sandbox.stub().resolves(),
+            renderControls: sandbox.stub(),
+            addInfoIcon: () => document.createElement("i"),
+            citationModal: new Backbone.View(),
+            trigger: sandbox.stub(),
+            insertCitationMetaTags: sandbox.stub(),
+            scrollToFragment: sandbox.stub(),
+          });
+          context.el.innerHTML = MetadataView.prototype.template();
+          anchor = context.el.querySelector(context.tableContainer);
+          metadataContainer = context.el.querySelector(
+            MetadataView.prototype.metadataContainerSelector,
+          );
+        });
+
+        afterEach(() => {
+          context.closeMetadataView();
+          context.canonicalDatasetHandler?.onClose();
+        });
+
+        async function renderDocument(body) {
+          context.closeMetadataView();
+          const metadataView = new MetadataDocumentView({
+            pid: "meta.1",
+            dataPackage: new DataPackage(),
+          });
+          const download = sandbox.stub(metadataView.viewService, "download");
+          if (body) {
+            download.resolves(
+              ViewServiceDoc.fromHtml(
+                `<article id="Metadata"><form class="form-horizontal">${body}</form></article>`,
+              ),
+            );
+          } else {
+            download.rejects(new Error("Offline"));
+            sandbox
+              .stub(MetadataIndexView.prototype, "getIndexMetadata")
+              .resolves([{ id: "meta.1", title: "Indexed dataset" }]);
+          }
+          context.metadataView = await metadataView.render();
+          metadataContainer.append(metadataView.el);
+          await MetadataView.prototype.modifyMetadataView.call(
+            context,
+            { renderId: context.renderId },
+            metadataView,
+          );
+          return metadataView;
+        }
+
+        it("keeps the dataset annotation table in place when the file list loads", async () => {
+          const group = annotations(reference);
+          const numeric = pill(references, "References", "123");
+          const documentView = await renderDocument(
+            `${group}
+             <section class="entitydetails">
+               ${group}
+               <div class="attributeListTable">${group}</div>
+             </section>${annotations(numeric)}`,
+          );
+
+          const section = anchor.nextElementSibling;
+          expect(section.textContent).to.include("Related works");
+          expect(section.nextElementSibling).to.equal(metadataContainer);
+          expect(section.querySelectorAll(workLink)).to.have.length(1);
+          const [dataset, entity, attribute, unsupported] =
+            documentView.el.querySelectorAll(pillSelector);
+          expect(dataset.style.display).to.equal("none");
+          const groupSelector = `.${ViewServiceDoc.CLASS_NAMES.controlGroup}`;
+          expect(dataset.closest(groupSelector).style.display).to.equal("none");
+          expect(entity.style.display).to.equal("");
+          expect(attribute.style.display).to.equal("");
+          expect(unsupported.style.display).to.equal("");
+
+          const view = new MetadataView({ el: context.el });
+          view.subviews = [];
+          view.dataPackage = createViewerDataPackage();
+          sandbox.stub(view, "setupFileTableScrollIndicators");
+          sandbox.stub(view, "loadNestedPackageTitles");
+          sandbox.stub(view, "enrichFileTableMemberDetails");
+          sandbox.stub(view, "loadFileTableMetrics");
+
+          await view.insertPackageTable();
+
+          expect(anchor.textContent).to.include("data.csv");
+          expect(anchor.nextElementSibling).to.equal(section);
+          expect(section.querySelectorAll(workLink)).to.have.length(1);
+          view.closeFileTableView();
+          view.remove();
+        });
+
+        it("removes the table for a dataset with no matches and shows it once on return", async () => {
+          const group = annotations(reference);
+          await renderDocument(group);
+          const other = await renderDocument(
+            annotations(pill("https://example.org/other", "Other")),
+          );
+          expect(anchor.nextElementSibling).to.equal(metadataContainer);
+          expect(other.el.querySelector(pillSelector).style.display).to.equal(
+            "",
+          );
+
+          await renderDocument(group);
+          expect(context.el.querySelectorAll(workLink)).to.have.length(1);
+        });
+
+        it("keeps the canonical citation and lists a reference to the same DOI", async () => {
+          await renderDocument(annotations(canonicalPair(work) + reference));
+
+          const citation = context.el.querySelector(citationSelector);
+          expect(citation.textContent).to.equal(work);
+          const section = anchor.nextElementSibling;
+          expect(section.querySelectorAll(workLink)).to.have.length(1);
+          expect(section.textContent).to.include("References");
+        });
+
+        it("lists all four annotations when two DOIs qualify as canonical", async () => {
+          const other = "https://doi.org/10.1234/other";
+          await renderDocument(
+            annotations(canonicalPair(work) + canonicalPair(other)),
+          );
+
+          expect(context.el.querySelector(citationSelector)).to.be.null;
+          const section = anchor.nextElementSibling;
+          expect(section.querySelectorAll(workLink)).to.have.length(2);
+          expect(section.querySelectorAll(`a[href="${other}"]`)).to.have.length(
+            2,
+          );
+        });
+
+        it("keeps the pills when no annotation tables are configured", async () => {
+          getTables.returns([]);
+          const documentView = await renderDocument(annotations(reference));
+          expect(anchor.nextElementSibling).to.equal(metadataContainer);
+          expect(
+            documentView.el.querySelector(pillSelector).style.display,
+          ).to.equal("");
+        });
+
+        it("keeps the pills when the file table container is missing", async () => {
+          anchor.remove();
+          const documentView = await renderDocument(annotations(reference));
+          expect(
+            documentView.el.querySelector(pillSelector).style.display,
+          ).to.equal("");
+          expect(context.el.textContent).not.to.include("Related works");
+        });
+
+        it("skips the table when metadata comes from the index", async () => {
+          await renderDocument(null);
+          expect(anchor.nextElementSibling).to.equal(metadataContainer);
+          expect(context.el.textContent).to.include("Indexed dataset");
+        });
+      });
+
       it("keeps dataset JSON-LD synchronized with package metadata", async () => {
         setPackageAppModel({ isJSONLDEnabled: true });
         globalThis.MetacatUI.appModel.DOItoURL = () => null;
@@ -3197,6 +3407,7 @@ define([
             }),
           ),
           renderControls: sandbox.stub(),
+          renderAnnotationTables: sandbox.stub(),
           canonicalDatasetHandler: null,
           trigger: sandbox.stub(),
           insertCitationMetaTags: sandbox.stub(),
@@ -3213,6 +3424,7 @@ define([
         await modifying;
 
         sinon.assert.notCalled(context.renderControls);
+        sinon.assert.notCalled(context.renderAnnotationTables);
         sinon.assert.notCalled(context.trigger);
       });
     });

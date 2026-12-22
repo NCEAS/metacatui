@@ -2199,6 +2199,37 @@ define(["jquery", "underscore", "backbone"], ($, _, Backbone) => {
           showAnnotationIndicator: false,
 
           /**
+           * Group dataset annotations by relationship below the file table.
+           * Leave the array empty to keep the annotation pills.
+           *
+           * Each entry defines a section. Annotations with a DOI or an absolute
+           * HTTP or HTTPS URL appear in the first section that lists their
+           * property URI. MetacatUI skips empty sections and groups, as well as
+           * annotations used for the canonical citation.
+           * @type {object[]}
+           * @property {string} title Section title
+           * @property {string} placement Must be "afterFileTable"
+           * @property {object[]} properties Relationships in display order
+           * @property {string} properties[].propertyURI Exact property URI from the metadata
+           * @property {string} [properties[].heading] Defaults to the property label or URI
+           * @property {string} [properties[].definition] Text for the relationship popup
+           * @default []
+           * @example
+           * MetacatUI.AppConfig.annotationTables = [{
+           *   title: "Related works",
+           *   placement: "afterFileTable",
+           *   properties: [{
+           *     propertyURI:
+           *       "https://datacite-metadata-schema.readthedocs.io/en/4.5/" +
+           *       "appendices/appendix-1/relationType/#references",
+           *     heading: "This dataset references",
+           *     definition: "This dataset points readers to the related work."
+           *   }]
+           * }];
+           */
+          annotationTables: [],
+
+          /**
            * The list of Bioportal ontologies that are available for searching &
            * labeling data in the repository. These are the ontologies that will
            * be displayed in the bioontology browser, and the ontologies that a
