@@ -2712,6 +2712,224 @@ section#user-citations {
   white-space: normal;
 }
 
+/* Dataset annotation tables */
+.annotation-table {
+  margin-top: 40px;
+  overflow-wrap: anywhere;
+}
+
+.annotation-table h2 {
+  display: inline-block;
+  margin: 0 12px 0 0;
+  font-size: 1.25em;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.annotation-table__summary,
+.annotation-table__term,
+.annotation-table__identifier {
+  font-size: 13px;
+  color: #52616b;
+}
+
+.annotation-table__summary {
+  display: inline-block;
+  margin: 0 0 10px;
+}
+
+.annotation-table .ui.accordion {
+  margin-bottom: 0.5em;
+  border: 1px solid #e3e3e3;
+  border-radius: 4px;
+}
+
+.annotation-table .ui.accordion > .title,
+.annotation-table li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.annotation-table .ui.accordion > .title {
+  font-family: inherit;
+  padding: 0 8px;
+  color: #555;
+  background: #f9f9f9;
+  cursor: default;
+}
+
+/* Round the headings without clipping popups that extend past the accordion. */
+.annotation-table .ui.accordion > .title:first-child {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+}
+
+/* The last heading is followed by its content panel, even when collapsed. */
+.annotation-table .ui.accordion > .title:nth-last-child(2):not(.active) {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.annotation-table button {
+  min-height: 44px;
+  padding: 0.5em;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
+@media (pointer: fine) {
+  .annotation-table .title > button {
+    min-height: 40px;
+  }
+}
+
+.annotation-table .annotation-table__toggle {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 20px;
+  padding-right: 0;
+  text-align: left;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* Keep the whole heading clickable except for the separate info button. */
+.annotation-table__toggle::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.annotation-table__toggle > i {
+  flex: 0 0 14px;
+  margin-right: 10px;
+  text-align: center;
+  color: #166194;
+}
+
+.annotation-table__term {
+  display: inline-block;
+  margin-left: 8px;
+  line-height: 18px;
+  font-weight: normal;
+}
+
+.annotation-table .annotation-table__info {
+  position: relative;
+  flex: 0 0 44px;
+  color: #166194;
+}
+
+/* Match the file table's circle while keeping a 44px click target. */
+.annotation-table .annotation-table__work-search {
+  flex: 0 0 44px;
+  padding: 0;
+  color: #146660;
+}
+
+.annotation-table__work-search > i {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 31px;
+  height: 31px;
+  border: 1px solid #146660;
+  border-radius: 50%;
+}
+
+.annotation-table__work-search:hover > i,
+.annotation-table__work-search[aria-expanded="true"] > i {
+  background: #146660;
+  color: white;
+}
+
+.annotation-table .ui.popup,
+.annotation-table .ui.popup button {
+  text-align: left;
+}
+
+.annotation-table .ui.popup a {
+  white-space: nowrap;
+}
+
+.annotation-table .ui.popup button {
+  display: block;
+  padding: 0;
+}
+
+.annotation-table .ui.popup button strong,
+.annotation-table li .ui.popup button {
+  color: var(--c-major-accent-6, #166194);
+  font-weight: 600;
+}
+
+.annotation-table li .ui.popup {
+  text-wrap: balance;
+}
+
+.annotation-table li .annotation-popover-definition {
+  color: #52616b;
+}
+
+.annotation-table li .ui.popup button {
+  width: 100%;
+}
+
+.annotation-table .ui.accordion > .title:hover,
+.annotation-table .ui.popup button:hover {
+  color: #064c53;
+  background-color: #e4eef1;
+}
+
+.annotation-table :focus-visible {
+  outline: 2px solid #116367;
+  outline-offset: 2px;
+}
+
+.annotation-table ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* Align each work with the relationship label above it. */
+.annotation-table li {
+  justify-content: space-between;
+  gap: 0.75em;
+  padding: 0.625em 12px 0.625em 52px;
+}
+
+.annotation-table .ui.accordion > .content,
+.annotation-table .ui.accordion > .content + .title,
+.annotation-table li + li {
+  border-top: 1px solid #d5e5f2;
+}
+
+.annotation-table__identifier {
+  display: block;
+}
+
+@media (max-width: 650px) {
+  .annotation-table__summary {
+    display: block;
+    margin-top: 4px;
+  }
+
+  .annotation-table__term {
+    display: block;
+    margin-left: 0;
+  }
+
+  .annotation-table .annotation-table__work-search {
+    align-self: flex-start;
+    margin-top: -9px;
+  }
+}
+
 /* Annotation pill stuff */
 .annotations-container {
   display: flex;

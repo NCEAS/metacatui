@@ -110,6 +110,18 @@ define(["../../../../../../../../src/js/models/Search"], function (Search) {
             );
         });
 
+        it("quotes the exact property or value URI in sem_annotation", function () {
+          for (const uri of [
+            "https://datacite-metadata-schema.readthedocs.io/en/4.5/appendices/appendix-1/relationType/#issupplementto",
+            "https://doi.org/10.3390/metabo10120518",
+          ]) {
+            search.set("annotation", [{ label: "Example", value: uri }]);
+            expect(search.getQuery("annotation", { forPOST: true })).to.equal(
+              `sem_annotation:"${uri}"`,
+            );
+          }
+        });
+
         it("should add a creator filter", function () {
           let filter = {
             value: "Homer Simpson",

@@ -5,6 +5,7 @@ define([
   "backbone",
   "models/dataPackage/DataPackage",
   "models/SolrResult",
+  "models/viewService/ViewServiceDoc",
   "models/CitationModel",
   "models/dataONEServices/ObjectService",
   "models/dataONEServices/SysMetaService",
@@ -21,6 +22,7 @@ define([
   "views/fileTable/FileTableView",
   "views/CitationHeaderView",
   "views/CanonicalDatasetHandlerView",
+  "views/metadataView/AnnotationTablesView",
   "views/metadataView/DatasetControlsView",
   "views/VersionNavigationView",
   "views/MetadataDocumentView",
@@ -37,6 +39,7 @@ define([
   Backbone,
   DataPackage,
   SolrResult,
+  ViewServiceDoc,
   CitationModel,
   ObjectService,
   SysMetaService,
@@ -53,6 +56,7 @@ define([
   FileTableView,
   CitationHeaderView,
   CanonicalDatasetHandlerView,
+  AnnotationTablesView,
   ControlsView,
   VersionNavigationView,
   MetadataDocumentView,
@@ -76,6 +80,7 @@ define([
     alertInfo: "alert-info",
     alertSuccess: "alert-success",
     alertWarning: "alert-warning",
+    annotationsContainer: "annotations-container",
     archived: "archived",
     btnDisabled: "btn-disabled",
     collapse: "collapse",
@@ -107,6 +112,12 @@ define([
     saveSpinner: "icon icon-spinner icon-spin",
     VERSION_NAVIGATION_CONTAINER: "top-info",
   };
+
+  const { formHorizontal, controlGroup, annotation } =
+    ViewServiceDoc.CLASS_NAMES;
+  const DATASET_ANNOTATION_SELECTOR =
+    `#${ViewServiceDoc.IDS.metadata} > form.${formHorizontal} > .${controlGroup}` +
+    ` > .${CLASS_NAMES.annotationsContainer} > .${annotation}`;
 
   const FILE_LISTING_STATES = {
     ambiguous: "ambiguousListing",
@@ -1584,8 +1595,8 @@ define([
 
         // Insert the metadata controls (edit, cite, etc)
         this.renderControls();
-        // Modifies the view to indicate that this is a dataset is essentially
-        // a duplicate of another dataset, if applicable
+
+        // Render the canonical citation first so the tables can skip its pills.
         if (this.canonicalDatasetHandler) {
           this.canonicalDatasetHandler.onClose();
           this.canonicalDatasetHandler.remove();
@@ -1594,6 +1605,7 @@ define([
           metadataView: this,
         }).render();
         this.subviews.push(this.canonicalDatasetHandler);
+        this.renderAnnotationTables(metadataView);
 
         this.isRendering = false;
         this.trigger("renderComplete");
@@ -1609,6 +1621,38 @@ define([
         // resolve on the initial page load.
         this.scrollToFragment();
         return this;
+      },
+
+      /**
+       * Show dataset annotations after the file table. Leave entity and
+       * attribute annotations with the fields they describe.
+       * @param {MetadataDocumentView} metadataView Rendered metadata document
+       */
+      renderAnnotationTables(metadataView) {
+        const tables = MetacatUI.appModel.get("annotationTables");
+        if (!tables?.length) return;
+        const anchor = this.el.querySelector(this.tableContainer);
+        if (!anchor) return;
+
+        // Skip the citation's pills. Other relationships can share the DOI.
+        const canonical = this.canonicalDatasetHandler;
+        const hiddenPills = new Set([
+          ...(canonical.hiddenSameAs || []),
+          ...(canonical.hiddenDerivedFrom || []),
+        ]);
+        const annotations = canonical
+          .getAnnotationViews()
+          .filter(
+            (pill) =>
+              !hiddenPills.has(pill) &&
+              pill.el.matches(DATASET_ANNOTATION_SELECTOR),
+          );
+        if (!annotations.length) return;
+
+        // The tables sit outside the document but must close with it.
+        const tableView = new AnnotationTablesView({ tables, annotations });
+        metadataView.addSubview(tableView);
+        tableView.mountAfter(anchor);
       },
 
       /**
