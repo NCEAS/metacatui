@@ -7,7 +7,7 @@ define([
   describe("ViewfinderCards Test Suite", () => {
     const state = cleanState(() => {
       const mapModel = {
-        getAllLayers() {
+        getRenderLayers() {
           return [];
         },
       };

@@ -376,6 +376,136 @@ define([
         expect(layer.getFeatureById.called).to.be.false;
       });
 
+      describe("map actions for compound layers", () => {
+        let map, interactions, group, outlines, card;
+
+        beforeEach(() => {
+          map = state.model.mapModel;
+          interactions = map.get("interactions");
+          interactions.setCameraPosition({ height: 150 });
+          group = map.addAsset({
+            type: "CompoundLayer",
+            layerId: "survey",
+            label: "Survey",
+            visible: false,
+            assets: [
+              {
+                layerId: "outlines",
+                label: "Outlines",
+                maxCameraHeight: 100,
+                status: "loading",
+              },
+              { label: "Coverage" },
+              { layerId: "summary", label: "Summary", minCameraHeight: 100 },
+            ],
+          });
+          outlines = group.assets.at(0);
+          outlines.getFeatureById = sinon.stub().returns(null);
+          outlines.getFeatureAttributes = () => ({
+            mapAsset: outlines,
+            featureID: "plot",
+            properties: { id: "plot" },
+          });
+          card = new ViewfinderCards(
+            [
+              {
+                featureLayerId: "outlines",
+                featureId: "plot",
+                buttons: [
+                  {
+                    type: "map",
+                    layerIds: ["outlines", "summary"],
+                    latitude: 48,
+                    longitude: -123,
+                    height: 50,
+                  },
+                  { type: "map", layerIds: ["survey"] },
+                ],
+              },
+            ],
+            { mapModel: map, parse: true },
+          ).at(0);
+        });
+
+        function applyActionAndArrive() {
+          state.model.applyMapAction(card, card.get("buttons")[0]);
+          const target = interactions.get("zoomTarget");
+          interactions.set("zoomTarget", null);
+          interactions.setCameraPosition({ height: 50 });
+          target.complete();
+        }
+
+        it("selects the feature when its view loads and keeps only the listed views enabled as you zoom", () => {
+          expect(card.get("enabledLayerLabels")).to.deep.equal([
+            "Survey · Outlines",
+            "Survey · Summary",
+          ]);
+          expect(card.get("featureLayer")).to.equal(outlines);
+          applyActionAndArrive();
+          expect(map.getSelectedFeatures()).to.have.length(0);
+          outlines.getFeatureById.withArgs("plot").returns({});
+          outlines.setReady();
+          expect(map.getSelectedFeatures().at(0).get("mapAsset")).to.equal(
+            outlines,
+          );
+          interactions.setCameraPosition({ height: 100 });
+          expect(group.assets.map((view) => view.isVisible())).to.deep.equal([
+            false,
+            false,
+            true,
+          ]);
+          interactions.setCameraPosition({ height: 50 });
+          expect(group.assets.map((view) => view.isVisible())).to.deep.equal([
+            true,
+            false,
+            false,
+          ]);
+        });
+
+        it("leaves all views off and skips feature lookup when the action lists only the dataset ID", () => {
+          state.model.applyMapAction(card, card.get("buttons")[1]);
+          expect(group.get("visible")).to.be.false;
+          expect(group.assets.pluck("visible")).to.deep.equal([
+            false,
+            false,
+            false,
+          ]);
+          expect(map.featureRestoreSession).to.be.null;
+          expect(outlines.getFeatureById.called).to.be.false;
+        });
+
+        it("skips the card's feature lookup after the dataset is removed", () => {
+          interactions.setCameraPosition({ height: 50 });
+          group.show();
+          outlines.getFeatureById.returns({});
+          outlines.setReady();
+          map.removeAsset(group);
+          state.model.applyMapAction(card, {
+            type: "map",
+            layerIds: ["outlines"],
+          });
+          expect(outlines.getFeatureById.called).to.be.false;
+          expect(map.getSelectedFeatures()).to.have.length(0);
+        });
+
+        for (const [reason, interrupt] of [
+          ["the dataset is switched off", () => group.setVisibility(false)],
+          ["the dataset is removed", () => map.removeAsset(group)],
+          ["the camera flies home", () => map.flyHome()],
+        ]) {
+          it(`cancels the pending feature selection when ${reason}`, () => {
+            applyActionAndArrive();
+            expect(map.featureRestoreSession).to.exist;
+            interrupt();
+            expect(map.featureRestoreSession).to.be.null;
+            outlines.getFeatureById.returns({});
+            outlines.setReady();
+            expect(map.getSelectedFeatures()).to.have.length(0);
+            expect(map.get("isLoadingLayers")).to.be.false;
+          });
+        }
+      });
+
       describe("selecting a feature at the card's destination", () => {
         let map, layer, card, interactions, feature;
 

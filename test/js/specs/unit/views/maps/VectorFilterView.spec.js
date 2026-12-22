@@ -1,6 +1,6 @@
 define([
   "jquery",
-  "backbone",
+  "models/maps/Map",
   "models/maps/assets/MapAsset",
   "views/maps/LayerItemView",
   "views/maps/VectorFilterView",
@@ -9,7 +9,7 @@ define([
   `text!${MetacatUI.root}/css/map-view.css`,
 ], (
   $,
-  Backbone,
+  MapModel,
   MapAsset,
   LayerItemView,
   VectorFilterView,
@@ -164,11 +164,9 @@ define([
     });
 
     it("keeps the legend and dropdown in sync with one filter update per click", () => {
-      legend = new LegendContainerView({
-        model: new Backbone.Model({
-          allLayers: new Backbone.Collection([asset]),
-        }),
-      });
+      const map = new MapModel();
+      map.addAsset(asset);
+      legend = new LegendContainerView({ model: map });
       document.body.append(legend.el);
       legend.render();
       const select = view.valuesSelect;

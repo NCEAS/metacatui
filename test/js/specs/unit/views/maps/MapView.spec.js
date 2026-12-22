@@ -32,10 +32,7 @@ define([
     });
 
     afterEach(() => {
-      renderedMaps.forEach((view) => {
-        view.onClose();
-        view.remove();
-      });
+      renderedMaps.forEach((view) => view.remove());
       SearchParams.clearStateInUrl();
     });
 
@@ -47,6 +44,23 @@ define([
     });
 
     describe("Portal map", () => {
+      it("destroys replaced map widgets and stops updating the old status bar", () => {
+        const model = new MapModel({ layers: [], showToolbar: false });
+        const view = renderMap({ model });
+        const original = view.mapWidgetContainer;
+        const widget = original.mapWidget.widget;
+        const statusBar = original.statusBar;
+
+        view.render();
+        expect(widget.isDestroyed()).to.be.true;
+        model.setUpInteractions();
+        expect(original.statusBar).to.equal(statusBar);
+
+        const replacement = view.mapWidgetContainer.mapWidget.widget;
+        view.remove();
+        expect(replacement.isDestroyed()).to.be.true;
+      });
+
       it("has an additional portal indicator class", () => {
         const { portalIndicator } = MapView.CLASS_NAMES;
         const nonPortalMap = renderMap();
@@ -155,6 +169,35 @@ define([
         });
       }
 
+      it("closes Layer Details only when the selected dataset is removed", () => {
+        const map = new MapModel({
+          layers: [
+            {
+              label: "Water",
+              layerId: "water",
+              type: "CompoundLayer",
+              assets: [
+                { label: "Rivers", layerId: "rivers" },
+                { label: "Lakes", layerId: "lakes" },
+              ],
+            },
+            { label: "Forests" },
+          ],
+        });
+        const [water, forests] = map.getAllLayers();
+        const { layerDetails } = renderMap({ model: map });
+        water.set("selected", true);
+        map.removeAsset(forests);
+        expectOpenFor(layerDetails, water);
+        expect(layerDetails.$(opacitySlider)).to.have.length(2);
+        map.removeAsset(water);
+        water.assets.at(0).setError("Late failure");
+        expect(layerDetails.isOpen).to.be.false;
+        expect(layerDetails.$(opacitySlider)).to.have.length(0);
+        map.addAsset(water);
+        expect(water.get("selected")).to.be.false;
+      });
+
       it("opens, switches, and closes layer details within one category", () => {
         const map = new MapModel({
           showFeatureInfo: false,
@@ -218,7 +261,6 @@ define([
         });
         const [layer] = map.getAllLayers();
         const { toolbar, featureInfo } = renderMap({ model: map });
-        sinon.stub(featureInfo, "updateIFrameHeight");
         layer.setFilterValues(layer.get("filters").at(0), [2019, 2020]);
         map.selectFeatures([
           { mapAsset: layer, properties: { id: "survey", year: 2020 } },
@@ -249,8 +291,6 @@ define([
         });
         const [rivers, forests] = map.getAllLayers();
         const { layerDetails, featureInfo } = renderMap({ model: map });
-        // The feature iframe schedules a resize after the test removes the map.
-        sinon.stub(featureInfo, "updateIFrameHeight");
 
         rivers.set("selected", true);
         map.selectFeatures([
@@ -263,6 +303,106 @@ define([
         expectOpenFor(layerDetails, forests);
         expect(rivers.get("selected")).to.be.false;
         expect(forests.get("selected")).to.be.true;
+      });
+
+      it("opens the feature's dataset and deselects it when switching categories", () => {
+        const map = new MapModel({
+          showShareUrl: true,
+          layerCategories: [
+            {
+              label: "Water",
+              layers: [
+                {
+                  label: "Lakes",
+                  layerId: "lakes",
+                  type: "CompoundLayer",
+                  assets: [
+                    {
+                      label: "Outlines",
+                      layerId: "outlines",
+                      hideInLayerList: true,
+                    },
+                    { label: "Coverage", layerId: "coverage" },
+                  ],
+                },
+              ],
+            },
+            { label: "Land", layers: [{ label: "Forests" }] },
+          ],
+        });
+        const [lakes, forests] = map.getAllLayers();
+        const outlines = lakes.assets.at(0);
+        const { layerDetails, featureInfo } = renderMap({ model: map });
+        map.selectFeatures([
+          { featureID: "lake", mapAsset: outlines, properties: { id: "lake" } },
+        ]);
+        const button = featureInfo.elements.layerDetailsButton;
+        expect(button.style.display).not.to.equal("none");
+        expect(button.textContent).to.equal("See Lakes layer details");
+        button.click();
+        expectOpenFor(layerDetails, lakes);
+        expect(outlines.get("selected")).to.be.false;
+        forests.set("selected", true);
+        expectOpenFor(layerDetails, forests);
+        expect(lakes.get("selected")).to.be.false;
+        lakes.setVisibility(false);
+        expect(featureInfo.isOpen).to.be.false;
+        expect(outlines.get("visible")).to.be.true;
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+          [],
+        );
+        expectOpenFor(layerDetails, forests);
+      });
+
+      it("stops updating and resizing old feature iframes after rerender or removal", async () => {
+        const map = new MapModel({
+          layers: [
+            {
+              type: "CompoundLayer",
+              layerId: "lakes",
+              assets: [{ layerId: "outlines" }, { layerId: "coverage" }],
+            },
+          ],
+        });
+        const view = renderMap({ model: map });
+        const [mapAsset] = map.getRenderLayers();
+        const first = view.featureInfo;
+        const content = sinon.stub(first, "getContent").resolves("Outline");
+        map.selectFeatures([{ mapAsset, properties: { id: "lake" } }]);
+        await Promise.resolve();
+        expect(first.elements.iFrameContentContainer.textContent).to.equal(
+          "Outline",
+        );
+        const resize = sinon.spy(first, "updateIFrameHeight");
+        const feature = map.getSelectedFeatures().at(0);
+        view.render();
+        const second = view.featureInfo;
+        expect(second.isOpen).to.be.true;
+        view.remove();
+        feature.set("label", "Changed");
+        expect(content.calledOnce).to.be.true;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(resize.called).to.be.false;
+        expect(second.elements.iFrameContentContainer.textContent).to.equal("");
+      });
+
+      it("hides the layer details button for a dataset hidden from the list", () => {
+        const map = new MapModel({
+          layers: [
+            {
+              type: "CompoundLayer",
+              layerId: "lakes",
+              hideInLayerList: true,
+              assets: [{ layerId: "outlines" }, { layerId: "coverage" }],
+            },
+          ],
+        });
+        const { featureInfo } = renderMap({ model: map });
+        const [mapAsset] = map.getRenderLayers();
+        map.selectFeatures([{ mapAsset, properties: { id: "lake" } }]);
+        expect(featureInfo.elements.layerDetailsButton.style.display).to.equal(
+          "none",
+        );
       });
     });
 

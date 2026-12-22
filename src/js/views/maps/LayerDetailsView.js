@@ -6,6 +6,7 @@ define([
   "showdownXssFilter",
   "common/TrustedContentUtilities",
   "views/maps/LayerControlsView",
+  "views/maps/LayerItemView",
   "views/citations/CitationModalView",
   "text!templates/maps/layer-details.html",
 ], (
@@ -14,11 +15,15 @@ define([
   sanitizeHTML,
   trustedContent,
   LayerControlsView,
+  LayerItemView,
   CitationModalView,
   Template,
 ) => {
   const BASE_CLASS = "layer-details";
   const HTTP_PREFIX = /^https?:\/\//i;
+  const VIEW_NAME_ID_SUFFIX = "name";
+  const ERROR_STATUS = "error";
+  const VIEW_EVENTS = "change:zoomRangeStatus change:status";
   const ACTION_EVENTS =
     "change:status change:zoomRangeStatus change:loadingZoomExtent";
   const CLASS_NAMES = {
@@ -29,6 +34,7 @@ define([
     toggle: `${BASE_CLASS}__toggle`,
     body: `${BASE_CLASS}__body`,
     actions: `${BASE_CLASS}__actions`,
+    view: `${BASE_CLASS}__view`,
     zoom: `${BASE_CLASS}__zoom`,
     cite: `${BASE_CLASS}__cite`,
     // Skip the fade so switching layers can close the dialog immediately.
@@ -95,7 +101,11 @@ define([
         const { model } = this;
         if (!this.isOpen || !model) return this;
 
-        const attribution = model.get("attribution");
+        const credits = [
+          model.get("attribution"),
+          ...(model.assets?.pluck("attribution") || []),
+        ];
+        const attribution = _.uniq(credits.filter(Boolean)).join("<br>");
         if (attribution) {
           /**
            * Citation dialog for the selected layer.
@@ -109,13 +119,20 @@ define([
           }).render();
         }
         const credit = this.citationModal?.citationContainer;
+        /**
+         * Zoom to the layer itself or the dataset's configured view.
+         * @type {MapAsset|null|undefined}
+         * @since 0.0.0
+         */
+        this.zoomTarget = model.assets ? model.zoomTarget : model;
         this.el.classList.add(this.classes.open);
         this.$el.html(
           this.template({
             classNames: CLASS_NAMES,
-            labels: model.hasZoomRange()
-              ? { ...LABELS, zoom: LABELS.zoomToLayer }
-              : LABELS,
+            labels:
+              model.assets || model.hasZoomRange()
+                ? { ...LABELS, zoom: LABELS.zoomToLayer }
+                : LABELS,
             notice: model.get("notification"),
             hasAttribution: Boolean(
               credit?.textContent.trim() || credit?.querySelector("img[src]"),
@@ -134,10 +151,71 @@ define([
          * @since 0.0.0
          */
         this.controls = new LayerControlsView({ model });
-        this.$el.children(`.${this.classes.body}`).prepend(this.controls.el);
+        const body = this.el.querySelector(`:scope > .${CLASS_NAMES.body}`);
+        body.prepend(this.controls.el);
         this.controls.render();
+        const actions = body.querySelector(`:scope > .${CLASS_NAMES.actions}`);
+        /**
+         * Each dataset view keeps its row when it moves out of zoom range.
+         * @type {object[]|null|undefined}
+         * @since 0.0.0
+         */
+        this.views = model.assets?.map((asset) =>
+          this.renderView(asset, actions),
+        );
         this.renderActions();
         return this;
+      },
+
+      /**
+       * Keep the view's row in place and show its controls only in zoom range.
+       * @param {MapAsset} model One view of the dataset
+       * @param {HTMLElement} actions Shared actions below the views
+       * @returns {{item: LayerItemView, controls: (LayerControlsView|null)}}
+       * The row and its current controls
+       * @since 0.0.0
+       */
+      renderView(model, actions) {
+        const section = document.createElement("section");
+        section.className = CLASS_NAMES.view;
+        actions.before(section);
+        const item = new LayerItemView({ model }).render();
+        section.append(item.el);
+        const name = item.el.querySelector(
+          `.${LayerItemView.CLASS_NAMES.LABEL_TEXT}`,
+        );
+        name.id = `${item.cid}-${VIEW_NAME_ID_SUFFIX}`;
+        name.setAttribute("role", "heading");
+        name.setAttribute("aria-level", "6");
+        section.setAttribute("aria-labelledby", name.id);
+
+        const view = { item };
+        const update = () => {
+          const outOfRange = model.has("zoomRangeStatus");
+          const failed = model.get("status") === ERROR_STATUS;
+          const focused = document.activeElement;
+          // A load error hides the settings but leaves the description in place.
+          if (
+            (outOfRange && view.controls?.el.contains(focused)) ||
+            (failed && view.controls?.settingsEl.contains(focused))
+          ) {
+            item.eye.focus();
+          }
+          if (outOfRange) {
+            view.controls?.remove();
+            view.controls = null;
+            return;
+          }
+          if (!view.controls) {
+            view.controls = new LayerControlsView({ model });
+            section.append(view.controls.el);
+            view.controls.render(name.id);
+          }
+          view.controls.settingsEl.hidden = failed;
+        };
+        item.listenTo(model, VIEW_EVENTS, update);
+        update();
+        return view;
       },
 
       /**
@@ -167,18 +245,27 @@ define([
           zoom.before(link);
         });
 
+        const target = this.zoomTarget;
+        if (!target) {
+          zoom.remove();
+          return;
+        }
         const { settingsEl } = this.controls;
         const updateStatus = () => {
-          const hasError = model.get("status") === "error";
+          const hasError = model.get("status") === ERROR_STATUS;
+          const canZoom = target.canZoomToExtent();
           const focused = document.activeElement;
-          if (hasError && (focused === zoom || settingsEl.contains(focused))) {
+          if (
+            (!canZoom && focused === zoom) ||
+            (hasError && settingsEl.contains(focused))
+          ) {
             this.el.querySelector(`button.${CLASS_NAMES.toggle}`).focus();
           }
           settingsEl.hidden = hasError;
           zoom.hidden = hasError;
-          const loading = model.get("loadingZoomExtent") === true;
+          const loading = target.get("loadingZoomExtent") === true;
           // Keep focus on Zoom while the layer's bounds load.
-          zoom.disabled = !model.canZoomToExtent();
+          zoom.disabled = !canZoom;
           zoom.setAttribute("aria-disabled", zoom.disabled || loading);
           zoom.setAttribute("aria-busy", loading);
           zoomIcon.classList.toggle(classes.zoomIcon, !loading);
@@ -186,7 +273,7 @@ define([
           zoomIcon.classList.toggle(classes.spinning, loading);
         };
         updateStatus();
-        this.listenTo(model, ACTION_EVENTS, updateStatus);
+        this.listenTo(target, ACTION_EVENTS, updateStatus);
       },
 
       /**
@@ -203,18 +290,15 @@ define([
       },
 
       /**
-       * Show the layer before zooming to its extent.
+       * Show the target layer or view before zooming to its extent.
        * @since 0.0.0
        */
       zoomToExtent() {
-        if (
-          this.model.get("loadingZoomExtent") ||
-          !this.model.canZoomToExtent()
-        ) {
+        const target = this.zoomTarget;
+        if (!target?.canZoomToExtent() || target.get("loadingZoomExtent"))
           return;
-        }
-        this.model.show();
-        this.model.zoomTo(this.model);
+        target.show();
+        target.zoomTo(target);
       },
 
       /**
@@ -268,6 +352,12 @@ define([
       clearPanel() {
         // Keep listening for layer selections while the panel is closed.
         this.stopListening(null, ACTION_EVENTS);
+        this.zoomTarget = null;
+        this.views?.forEach(({ item, controls }) => {
+          item.remove();
+          controls?.remove();
+        });
+        this.views = null;
         this.controls?.remove();
         this.controls = null;
         this.$el.empty();

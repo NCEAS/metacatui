@@ -150,6 +150,36 @@ define(["jquery", "models/portals/PortalModel", "models/portals/PortalImage"], (
       ).to.equal(true);
     });
 
+    it("keeps the map editable and preserves an invalid dataset when saving the portal", () => {
+      const dataset = {
+        type: "CompoundLayer",
+        layerId: "cities",
+        label: "Cities",
+        assets: [{ layerId: "districts" }, null],
+      };
+      xml.getElementsByTagName("optionValue")[2].textContent = JSON.stringify({
+        layers: [dataset, { layerId: "roads", label: "Roads" }],
+      });
+      portal.fetch({ objectOnly: true });
+      ajax.firstCall.args[0].success(xml);
+      delete window.filterXML;
+      const section = portal.get("sections")[0];
+      expect(section.get("mapConfigError")).to.be.null;
+      const [cities, roads] = section.get("mapModel").getAllLayers();
+      expect(cities.get("status")).to.equal("error");
+      roads.set("label", "Highways");
+
+      const saved = new DOMParser().parseFromString(
+        portal.serialize(),
+        "application/xml",
+      );
+      const { layers } = JSON.parse(
+        saved.getElementsByTagName("optionValue")[2].textContent,
+      );
+      expect(layers[0]).to.deep.equal(dataset);
+      expect(layers[1].label).to.equal("Highways");
+    });
+
     it("loads a valid map config and fires sync event", () => {
       xml.getElementsByTagName("optionValue")[2].textContent =
         '{"showToolbar":false}';

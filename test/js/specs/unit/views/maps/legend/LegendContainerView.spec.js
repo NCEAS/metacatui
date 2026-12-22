@@ -3,6 +3,7 @@ define([
   "models/maps/Map",
   "models/maps/assets/MapAsset",
   "collections/maps/MapAssets",
+  "views/maps/VectorFilterView",
   "/test/js/specs/shared/clean-state.js",
   "/test/js/specs/unit/views/maps/legend/LegendContainerViewHarness.js",
   `text!${MetacatUI.root}/css/map-view.css`,
@@ -11,14 +12,23 @@ define([
   Map,
   MapAsset,
   MapAssets,
+  VectorFilterView,
   cleanState,
   LegendContainerViewHarness,
   mapCSS,
 ) => {
   const expect = chai.expect;
   const COLORS_CONFIG = [{ color: "#1be3ee", value: 0 }];
+  const YEAR_PALETTE = {
+    property: "year",
+    colors: [
+      { value: 2019, color: "#ff0000" },
+      { value: 2020, color: "#00ff00" },
+    ],
+  };
   const SELECTORS = {
     header: ".legend-container__header",
+    layerName: ".layer-legend__layer-name",
     label: ".categorical-swatch__value",
     swatch: ".categorical-swatch__swatch",
     continuousSwatch: ".continuous-swatch__swatch",
@@ -90,6 +100,115 @@ define([
         layers.at(0).set("visible", true);
 
         expect(state.harness.getContent().children()).to.have.lengthOf(2);
+      });
+
+      it("keeps legends in order and focus on another layer's swatch as views change", () => {
+        const { view, harness } = state;
+        const group = view.model.addAsset({
+          type: "CompoundLayer",
+          label: "Water",
+          assets: [
+            {
+              label: "Summary",
+              minCameraHeight: 200,
+              colorPalette: YEAR_PALETTE,
+            },
+            {
+              label: "Lakes",
+              maxCameraHeight: 200,
+              colorPalettes: [
+                { property: "area", label: "Area", colors: COLORS_CONFIG },
+                YEAR_PALETTE,
+              ],
+            },
+            { label: "Rivers", hideInLegend: true, colorPalette: YEAR_PALETTE },
+          ],
+        });
+        view.model.addAsset({
+          label: "Roads",
+          colorPalette: YEAR_PALETTE,
+          filters: [{ property: "year" }],
+        });
+        const [summary, lakes, rivers] = group.assets.models;
+        document.body.append(view.el);
+        view.render();
+        view.el.querySelector(SELECTORS.header).click();
+        const content = harness.getContent();
+        const headings = () =>
+          content
+            .find(SELECTORS.layerName)
+            .get()
+            .map((el) => el.textContent.trim());
+        const roadSwatch = content.find("button")[0];
+        roadSwatch.focus();
+
+        summary.updateCameraHeight(200);
+        expect(headings()).to.deep.equal([
+          "Water · Summary (year)",
+          "Roads (year)",
+        ]);
+        lakes.set("status", "loading");
+        group.assets.each((layer) => layer.updateCameraHeight(100));
+        expect(headings()).to.deep.equal(["Roads (year)"]);
+        lakes.setReady();
+        rivers.set("hideInLegend", false);
+        expect(headings()).to.deep.equal([
+          "Water · Lakes (Area)",
+          "Water · Rivers (year)",
+          "Roads (year)",
+        ]);
+        const riverLegend = content.children()[1];
+        lakes.set("colorPalette", lakes.get("colorPalettes")[1]);
+        expect(headings()[0]).to.equal("Water · Lakes (year)");
+        expect(content.children()[1]).to.equal(riverLegend);
+        group.setVisibility(false);
+        expect(headings()).to.deep.equal(["Roads (year)"]);
+        expect(document.activeElement).to.equal(roadSwatch);
+        group.show();
+        lakes.setError("Offline");
+        expect(headings()).to.deep.equal([
+          "Water · Rivers (year)",
+          "Roads (year)",
+        ]);
+        lakes.setReady();
+        expect(headings()[0]).to.equal("Water · Lakes (year)");
+        expect(document.activeElement).to.equal(roadSwatch);
+      });
+
+      it("filters only the view whose legend swatch the viewer clicks", () => {
+        const { view, harness } = state;
+        const group = view.model.addAsset({
+          type: "CompoundLayer",
+          label: "Water",
+          assets: ["Lakes", "Rivers"].map((label) => ({
+            label,
+            colorPalette: YEAR_PALETTE,
+            filters: [{ property: "year" }],
+          })),
+        });
+        const [lakes, rivers] = group.assets.models;
+        view.render();
+        const content = harness.getContent();
+        expect(content.find(SELECTORS.filterIcon)).to.have.length(2);
+        const filter = new VectorFilterView({ model: lakes }).render();
+        try {
+          const swatch = content.find("button")[0];
+          swatch.click();
+          expect(swatch.getAttribute("aria-pressed")).to.equal("false");
+          expect(filter.valuesSelect.placeholderEl.textContent).to.equal(
+            "1 of 2 selected",
+          );
+          const feature = { year: 2019 };
+          expect(lakes.get("filters").featureIsVisible(feature)).to.be.false;
+          expect(rivers.get("filters").featureIsVisible(feature)).to.be.true;
+          group.setVisibility(false);
+          group.show();
+          expect(
+            content.find("button")[0].getAttribute("aria-pressed"),
+          ).to.equal("false");
+        } finally {
+          filter.remove();
+        }
       });
 
       it("switches the legend between the count scale and the year filter", () => {

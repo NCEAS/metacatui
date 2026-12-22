@@ -4,14 +4,15 @@ define([
   "jquery",
   "underscore",
   "backbone",
-  "models/maps/assets/MapAsset",
-  "common/IconUtilities",
+  "collections/maps/MapAssets",
   "showdownXssFilter",
   "text!templates/maps/layer-item.html",
-], ($, _, Backbone, MapAsset, IconUtilities, sanitizeHTML, Template) => {
+], ($, _, Backbone, MapAssets, sanitizeHTML, Template) => {
   const CLASS_NAMES = {
     BASE: "list-item",
     LABEL: "list-item__label",
+    TEXT: "list-item__text",
+    TITLE: "list-item__title",
     ICON: "list-item__icon",
     ICON_FONT: "icon",
     VISIBILITY_TOGGLE: "list-item__visibility-toggle",
@@ -19,7 +20,6 @@ define([
     SHOWN: "list-item--shown",
     LABEL_TEXT: "list-item__label-text",
     HIGHLIGHTED_TEXT: "list-item__highlighted-text",
-    CATEGORIZED: "list-item__categorized",
     SETTINGS: "list-item__settings",
     SETTINGS_TOGGLE: "list-item__settings-toggle",
     BADGE: "map-view__badge",
@@ -29,11 +29,13 @@ define([
     FILTER_ICON_ACTIVE: "list-item__filter-icon--active",
     STATUS_ICON: "list-item__status-icon",
     STATUS_ICON_VISIBLE: "list-item__status-icon--visible",
+    VIEW_STATUS: "list-item__view-status",
     VISIBILITY_ICON: "icon-eye-open",
+    CLOSED_ICON: "list-item__closed-eye",
     UNAVAILABLE_ICON: "icon-eye-close",
+    ERROR: "list-item__error",
     SETTINGS_ICON: "icon-gear",
     FILTER_GLYPH: "icon-filter",
-    WARNING_ICON: "icon-warning-sign",
     SPINNER_ICON: "icon-spinner",
     SPINNING: "icon-spin",
     SMALL_ICON: "icon-small",
@@ -42,10 +44,23 @@ define([
     TOOLTIP_ARROW: "tooltip-arrow",
     TOOLTIP_INNER: "tooltip-inner",
   };
-  const LAYER_STATUS = { ERROR: "error", READY: "ready" };
+  const ERROR_STATUS = "error";
+  const ICON_STATUS = { FETCHING: "fetching", SUCCESS: "success" };
+  const ERROR_ATTRIBUTE = "data-error";
+  const FILTER_EVENTS =
+    "change:filters change:visible change:zoomRangeStatus parentVisibilityChanged";
+  const STATUS_EVENTS =
+    "change:visible change:visibilityBeforeError change:zoomRangeStatus change:status change:isLoadingLayer";
+  const VIEW_STATUS_EVENTS = `${STATUS_EVENTS} change:colorPalette`;
   const ZOOM_HINTS = {
-    tooHigh: "Zoom in to see this layer",
-    tooLow: "Zoom out to see this layer",
+    tooHigh: "Available when zoomed in",
+    tooLow: "Available when zoomed out",
+  };
+  const MESSAGES = {
+    filtersApplied: "Filters applied",
+    noViewsAvailable: "No views are available.",
+    selectView: "Select a view",
+    unavailable: "Unavailable",
   };
   const TOGGLE_TITLE = "Toggle layer visibility";
   const TOGGLE_LABEL_PREFIX = "Toggle visibility of";
@@ -83,13 +98,6 @@ define([
       model: undefined,
 
       /**
-       * Whether the layer item is a under a category. Flat layer item and categorized
-       * layer item are styled differently.
-       * @type {boolean}
-       */
-      isCategorized: undefined,
-
-      /**
        * The primary HTML template for this view
        * @type {Underscore.template}
        */
@@ -122,144 +130,109 @@ define([
         return events;
       },
 
-      /**
-       * Executed when a new LayerItemView is created
-       * @param {object} [options] - A literal object with options to pass to the view
-       */
-      initialize(options) {
-        // Get all the options and apply them to this view
-        if (typeof options === "object") {
-          Object.assign(this, options);
-        }
-      },
-
       /** @inheritdoc */
       render() {
         if (!this.model) {
           return this;
         }
 
-        this.stopListening(this.model);
+        this.stopListening();
+        const isView = Boolean(this.model.compoundLayer);
         this.$el.html(
           this.template({
             label: sanitizeHTML(this.model.get("label")),
             classNames: CLASS_NAMES,
+            isView,
+            notice: isView ? null : this.model.get("notification"),
           }),
         );
         this.labelEl = this.el.querySelector(`.${CLASS_NAMES.LABEL}`);
+        /**
+         * Show view names, zoom hints or errors below the layer name.
+         * @type {HTMLSpanElement}
+         * @since 0.0.0
+         */
+        this.statusEl = this.el.querySelector(`.${CLASS_NAMES.VIEW_STATUS}`);
+        this.statusIconSlot = this.el.querySelector(
+          `.${CLASS_NAMES.STATUS_ICON}`,
+        );
         /**
          * The visibility button stays focusable when the layer is unavailable.
          * @type {HTMLButtonElement}
          * @since 0.0.0
          */
         this.eye = this.el.querySelector(`.${CLASS_NAMES.VISIBILITY_TOGGLE}`);
-        const label = this.labelEl.textContent.trim();
+        const label = this.el
+          .querySelector(`.${CLASS_NAMES.LABEL_TEXT}`)
+          .textContent.trim();
         this.eye.setAttribute("aria-label", `${TOGGLE_LABEL_PREFIX} ${label}`);
-        this.$(`.${CLASS_NAMES.SETTINGS}`).attr(
-          "aria-label",
-          `${DETAILS_LABEL_PREFIX} ${label}`,
-        );
-
-        // Insert the icon on the left
-        if (!this.isCategorized) {
+        if (!isView) {
+          this.$(`.${CLASS_NAMES.SETTINGS}`).attr(
+            "aria-label",
+            `${DETAILS_LABEL_PREFIX} ${label}`,
+          );
           this.insertIcon();
-        }
-
-        if (this.model.get("filters")?.getEditableFilters().length) {
+          this.showSelection();
+          this.listenTo(this.model, "change:selected", this.showSelection);
           this.insertFilterIcon();
         }
-
-        // Reserve a fixed-size slot for the status icon up front so that it
-        // showing/hiding later never shifts the filter icon or label text.
-        this.insertStatusIconSlot();
 
         // Ensure the view's main element has the given class name
         this.el.classList.add(this.className);
 
-        // Show the item as hidden and/or selected depending on the model properties
-        // that are set initially
-        this.showVisibility();
-        this.showSelection();
-        // Show the current status of this layer
         this.showStatus();
-
-        this.listenTo(this.model, "change:selected", this.showSelection);
-        this.listenTo(
-          this.model,
-          "change:visible change:zoomRangeStatus",
-          () => {
-            this.showVisibility();
-            this.showStatus();
-            this.toggleFilterIconVisibility();
-          },
-        );
-        this.listenTo(
-          this.model,
-          "change:status change:isLoadingLayer",
-          this.showStatus,
-        );
-        this.listenTo(
-          this.model,
-          "change:filters",
-          this.toggleFilterIconVisibility,
-        );
-
-        // Set the initial visibility of the filter icon
-        this.toggleFilterIconVisibility();
+        this.listenTo(this.model, STATUS_EVENTS, this.showStatus);
+        if (this.model.assets) {
+          this.listenTo(this.model.assets, VIEW_STATUS_EVENTS, this.showStatus);
+        }
 
         return this;
       },
 
-      /** Replace only the open eye so the unavailable icon stays in place */
+      /** Show the layer type's icon until a custom SVG is ready */
       insertIcon() {
-        const { model } = this;
-        let icon = model.get("icon");
-        if (!icon || typeof icon !== "string" || !IconUtilities.isSVG(icon)) {
-          icon = model.defaults().icon;
-        }
         const iconContainer = document.createElement("span");
         iconContainer.classList.add(CLASS_NAMES.ICON);
-        iconContainer.innerHTML = icon;
-        this.eye.firstElementChild.replaceWith(iconContainer);
-
-        const iconStatus = model.get("iconStatus");
-        if (iconStatus && iconStatus === "fetching") {
-          this.listenToOnce(model, "change:iconStatus", this.insertIcon);
+        iconContainer.setAttribute("aria-hidden", "true");
+        const showIcon = () => {
+          iconContainer.innerHTML =
+            this.model.get("iconStatus") === ICON_STATUS.SUCCESS
+              ? this.model.get("icon")
+              : this.model.defaults().icon;
+        };
+        showIcon();
+        if (this.model.get("iconStatus") === ICON_STATUS.FETCHING) {
+          this.listenToOnce(this.model, "change:iconStatus", showIcon);
         }
+        this.labelEl.prepend(iconContainer);
       },
 
       /**
-       * Insert the filter icon to the right of the label element text. This
-       * icon appears for layers that are "filterable" based on their
-       * atrributes. Filter attributes for each layer are defined in the map
-       * model. Layer items with this icon will have the Filter feature (built
-       * using VectorFilterView).
+       * Add a filter indicator beside the name if Layer Details offers filters.
        * @since 2.34.0
        */
       insertFilterIcon() {
+        const layers = MapAssets.renderLayersFor(this.model);
+        const hasEditableFilters = layers.some(
+          (layer) => layer.get("filters")?.getEditableFilters().length,
+        );
+        if (!hasEditableFilters) return;
+
         const filterIconEl = document.createElement("span");
-        const classes = [CLASS_NAMES.ICON, CLASS_NAMES.FILTER_ICON];
-        filterIconEl.classList.add(...classes);
-        filterIconEl.title = "Filter by property"; // add tooltip
+        filterIconEl.classList.add(CLASS_NAMES.FILTER_ICON);
+        filterIconEl.title = MESSAGES.filtersApplied;
         filterIconEl.innerHTML = `<i class="${CLASS_NAMES.ICON_FONT} ${CLASS_NAMES.FILTER_GLYPH}"></i>`;
-        this.labelEl.appendChild(filterIconEl);
+        this.statusIconSlot.before(filterIconEl);
+        this.toggleFilterIconVisibility();
+        this.listenTo(
+          this.model.assets || this.model,
+          FILTER_EVENTS,
+          this.toggleFilterIconVisibility,
+        );
       },
 
       /**
-       * Create the (always-present, fixed-size) slot used to show the loading
-       * spinner or error icon next to the label. Kept in the DOM permanently
-       * and toggled via visibility so it never changes the label row's layout.
-       * @since 2.41.0
-       */
-      insertStatusIconSlot() {
-        const statusIconEl = document.createElement("span");
-        statusIconEl.classList.add(CLASS_NAMES.STATUS_ICON);
-        this.statusIconSlot = statusIconEl;
-        this.labelEl.appendChild(statusIconEl);
-      },
-
-      /**
-       * Highlight the filter icon when a visible layer has an active filter.
+       * Show one filter icon if the layer or any of its visible views is filtered.
        * @since 2.34.0
        */
       toggleFilterIconVisibility() {
@@ -268,8 +241,10 @@ define([
 
         icon.classList.toggle(
           CLASS_NAMES.FILTER_ICON_ACTIVE,
-          this.model.get("filters").hasActiveFilters() &&
-            this.model.isVisible(),
+          MapAssets.renderLayersFor(this.model).some(
+            (layer) =>
+              layer.isVisible() && layer.get("filters")?.hasActiveFilters(),
+          ),
         );
       },
 
@@ -297,7 +272,7 @@ define([
           return;
         }
 
-        this.model.setVisibility(!this.model.get("visible"));
+        this.model.setVisibility(!this.model.isSwitchedOn());
       },
 
       /** Show whether the layer details are open */
@@ -309,74 +284,120 @@ define([
       },
 
       /**
-       * Keep the button pressed when the layer is on, even outside its zoom
-       * range. Highlight the row only when the layer is also in range.
+       * Keep the eye pressed when the layer is on, even if the button is disabled.
+       * @param {boolean} failed Whether the layer or all of its views failed
+       * @param {boolean} outsideRange Whether the current zoom disables the button
+       * @since 0.0.0
        */
-      showVisibility() {
-        this.eye.setAttribute("aria-pressed", this.model.get("visible"));
-        this.$el.toggleClass(
-          CLASS_NAMES.SHOWN,
-          this.model.isEnabledAtCurrentHeight(),
-        );
+      updateEye(failed, outsideRange) {
+        const unavailable = failed || outsideRange;
+        const on = this.model.isSwitchedOn();
+        this.$el.toggleClass(CLASS_NAMES.SHOWN, on && !unavailable);
+        this.eye.setAttribute("aria-pressed", on);
+        this.eye.setAttribute("aria-disabled", unavailable);
+        this.eye.toggleAttribute(ERROR_ATTRIBUTE, failed);
+        this.eye.title = unavailable ? "" : TOGGLE_TITLE;
       },
 
-      /** Show layer errors before zoom hints, loading or badges */
+      /** Give errors priority over zoom hints and the loading spinner */
       showStatus() {
         this.removeStatuses();
-        const status = this.model.get("status");
+        if (this.model.assets) {
+          this.showDatasetStatus();
+          return;
+        }
         const range = this.model.get("zoomRangeStatus");
-        const unavailable = status === LAYER_STATUS.ERROR || Boolean(range);
-        this.eye.setAttribute("aria-disabled", unavailable);
-        this.eye.title = unavailable ? "" : TOGGLE_TITLE;
+        const failed = this.model.get("status") === ERROR_STATUS;
+        this.updateEye(failed, Boolean(range));
 
-        if (status === LAYER_STATUS.ERROR) {
+        if (failed) {
           this.showError(this.model.get("statusDetails"));
         } else if (range) {
           const hint = ZOOM_HINTS[range];
-          if (hint) this.describeUnavailable(hint);
+          if (hint) {
+            this.statusEl.textContent = hint;
+            this.describeUnavailable(hint);
+          }
         } else if (this.model.get("isLoadingLayer")) {
           this.showLoading();
-        } else if (status === LAYER_STATUS.READY) {
-          const notice = this.model.get("notification");
-          if (notice?.badge) this.showBadge(notice.badge, notice.style);
         }
       },
 
-      /** Clear the status icon, badge, tooltip and button description */
+      /**
+       * List the visible views or explain why none are showing.
+       * @since 0.0.0
+       */
+      showDatasetStatus() {
+        const [failed, working] = _.partition(
+          this.model.assets.models,
+          (view) => view.get("status") === ERROR_STATUS,
+        );
+        // An unselected view in range can still keep the dataset eye enabled.
+        const outsideRange = working.every((view) =>
+          view.has("zoomRangeStatus"),
+        );
+        this.updateEye(!working.length, outsideRange);
+
+        if (!working.length) {
+          this.showError(MESSAGES.noViewsAvailable);
+          return;
+        }
+        if (!this.model.isSwitchedOn() && !outsideRange) return;
+
+        const visible = working.filter((view) =>
+          view.isEnabledAtCurrentHeight(),
+        );
+        if (visible.length) {
+          if (visible.some((view) => view.get("isLoadingLayer")))
+            this.showLoading();
+          const names = visible.map((view) => {
+            let name = view.get("label");
+            if (view.get("colorPalettes")?.length > 1) {
+              const palette = view.get("colorPalette");
+              name += ` · ${palette.get("label") || palette.get("property")}`;
+            }
+            return name;
+          });
+          this.statusEl.innerHTML = sanitizeHTML(names.join(", "));
+          return;
+        }
+
+        // If every selected view failed, zooming won't help.
+        const selected = working.find((view) => view.isSwitchedOn());
+        const failedSelection = failed.find((view) => view.isSwitchedOn());
+        let message;
+        if (!selected && failedSelection) {
+          message = `${failedSelection.get("label")} unavailable`;
+        } else if (!selected && !outsideRange) {
+          message = MESSAGES.selectView;
+        } else {
+          // With no selections, turning the dataset back on selects all views.
+          const target = selected || working[0];
+          const hint = ZOOM_HINTS[target.get("zoomRangeStatus")];
+          if (!hint) return;
+          message = `${target.get("label")} · ${hint}`;
+        }
+        this.statusEl.innerHTML = sanitizeHTML(message);
+        if (outsideRange) this.describeUnavailable(this.statusEl.textContent);
+      },
+
+      /** Clear the status, spinner, tooltip and button description */
       removeStatuses() {
+        this.statusEl.replaceChildren();
+        this.statusEl.classList.remove(CLASS_NAMES.ERROR);
         this.statusIconSlot.replaceChildren();
         this.statusIconSlot.classList.remove(CLASS_NAMES.STATUS_ICON_VISIBLE);
-        this.badge?.remove();
-        this.badge = null;
         this.eye.removeAttribute("aria-describedby");
         this.$el.tooltip("destroy");
       },
 
       /**
-       * Create a badge element and insert it to the right of the layer label.
-       * @param {string} text - The text to display in the badge
-       * @param {string} [style] - The style of the badge. Can be any of the styles
-       * defined in the {@link MapConfig#Notification} style property, e.g. 'green'
-       */
-      showBadge(text, style) {
-        this.badge = document.createElement("span");
-        this.badge.classList.add(CLASS_NAMES.BADGE);
-        this.badge.innerText = text;
-        this.labelEl.append(this.badge);
-        if (style) {
-          const badgeClass = `${CLASS_NAMES.BADGE}--${style}`;
-          this.badge.classList.add(badgeClass);
-        }
-      },
-
-      /**
-       * Show a warning icon and explain why the layer failed to load.
+       * Mark the layer unavailable and explain why it failed to load.
        * @param {string} [message] Error details to include in the tooltip
        */
       showError(message = "") {
-        // Show a warning icon in the reserved status icon slot
-        this.statusIconSlot.innerHTML = `<i class="${CLASS_NAMES.WARNING_ICON} ${CLASS_NAMES.ICON_FONT}"></i>`;
-        this.statusIconSlot.classList.add(CLASS_NAMES.STATUS_ICON_VISIBLE);
+        this.statusEl.textContent = MESSAGES.unavailable;
+        this.statusEl.classList.add(CLASS_NAMES.ERROR);
 
         // Show a tooltip with the error message
         let fullMessage = this.errorMessage;
@@ -397,7 +418,7 @@ define([
         description.id = `${this.cid}${UNAVAILABLE_ID_SUFFIX}`;
         description.hidden = true;
         description.textContent = message;
-        this.statusIconSlot.append(description);
+        this.statusEl.append(description);
         this.eye.setAttribute("aria-describedby", description.id);
         this.$el.tooltip({
           placement: "top",
@@ -431,10 +452,10 @@ define([
       },
 
       /**
-       * Searches and only displays self if layer label matches the text. Highlights the
-       * matched text.
-       * @param {string} [text] - The search text from user input.
-       * @returns {boolean} - True if a layer label matches the text
+       * Show the row if the layer or any of its views matches the search.
+       * Highlight matches in the layer name.
+       * @param {string} [text] Search text
+       * @returns {boolean} Whether to show the row
        */
       search(text) {
         const label = this.labelEl.querySelector(`.${CLASS_NAMES.LABEL_TEXT}`);
@@ -458,6 +479,13 @@ define([
               range.surroundContents(highlight);
             });
           });
+          if (!matched && this.model.assets) {
+            const viewLabel = document.createElement("template");
+            matched = this.model.assets.some((view) => {
+              viewLabel.innerHTML = sanitizeHTML(view.get("label"));
+              return viewLabel.content.textContent.search(regex) !== -1;
+            });
+          }
           if (!matched) {
             this.$el.hide();
             return false;

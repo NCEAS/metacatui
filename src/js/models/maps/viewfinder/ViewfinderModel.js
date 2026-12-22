@@ -249,13 +249,21 @@ define([
         }
 
         map.getAllLayers().forEach((layer) => {
-          layer.setVisibility(enabledLayerIds.includes(layer.get("layerId")));
+          if (layer.assets) {
+            layer.applyLayerIds(enabledLayerIds);
+          } else {
+            layer.setVisibility(enabledLayerIds.includes(layer.get("layerId")));
+          }
         });
 
         const layer = card.get("featureLayer");
         const featureId = card.get("featureId");
         const canSelect =
-          featureId && layer?.getFeatureById && layer.get("visible");
+          featureId &&
+          layer?.getFeatureById &&
+          layer.get("mapModel") === map &&
+          layer.get("visible") &&
+          enabledLayerIds.includes(layer.get("layerId"));
         // Only layers with zoom limits need the camera height on arrival.
         const flyFirst = geoPoint && canSelect && layer.hasZoomRange();
         if (geoPoint && !flyFirst) map.zoomTo(geoPoint);

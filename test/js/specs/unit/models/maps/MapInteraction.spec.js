@@ -95,7 +95,41 @@ define([
       });
     });
 
-    it("should set feature with one map assets collection", () => {
+    for (const action of ["hide", "remove"]) {
+      it(`stops waiting for the view's bounds when you ${action} its dataset`, () => {
+        const map = new Map({
+          layers: [
+            {
+              type: "CompoundLayer",
+              layerId: "survey",
+              zoomToLayerId: "plots",
+              assets: [
+                {
+                  layerId: "plots",
+                  type: "Cesium3DTileset",
+                  maxCameraHeight: 100,
+                },
+                { layerId: "summary" },
+              ],
+            },
+          ],
+        });
+        const [dataset] = map.getAllLayers();
+        const target = dataset.zoomTarget;
+        const retry = sinon.spy();
+        target.resetStatus();
+        map.get("interactions").prepareLayerZoom(target, retry);
+        expect(target.get("loadingZoomExtent")).to.be.true;
+        if (action === "hide") dataset.setVisibility(false);
+        else map.removeAsset(dataset);
+        expect(target.get("visible")).to.be.true;
+        expect(target.get("loadingZoomExtent")).to.be.false;
+        target.setReady();
+        expect(retry.called).to.be.false;
+      });
+    }
+
+    it("passes the original map assets from every category to feature parsing", () => {
       const model = new MapInteraction();
       model.set(
         "mapModel",
@@ -115,8 +149,9 @@ define([
       );
 
       expect(spy.callCount).to.equal(1);
-      expect(spy.args[0][1].assets).to.be.instanceof(MapAssets);
-      expect(spy.args[0][1].assets.length).to.equal(3);
+      expect(spy.args[0][1].assets).to.deep.equal(
+        model.get("mapModel").getRenderLayers(),
+      );
     });
   });
   it("should do nothing if the action is not LEFT_CLICK", function () {

@@ -24,6 +24,9 @@ define([
   Template,
 ) => {
   const READY_STATUS = "ready";
+  const LAYER_VISIBILITY_EVENTS = "change:visible viewVisibilityChanged";
+  const LAYER_RENDER_EVENTS =
+    "change:visible change:zoomRangeStatus change:status parentVisibilityChanged";
 
   /**
    * @class CesiumWidgetView
@@ -446,12 +449,7 @@ define([
        * @since 2.37.0
        */
       logDebugLayerSummary() {
-        const allLayers =
-          typeof this.model.getAllLayers === "function"
-            ? this.model.getAllLayers()
-            : this.model.get("allLayers")?.models || [];
-
-        const layers = allLayers.map((layer) => ({
+        const layers = this.model.getRenderLayers().map((layer) => ({
           label: layer.get("label"),
           type: layer.get("type"),
           status: layer.get("status"),
@@ -622,6 +620,16 @@ define([
             view.stopListening(layers);
             view.listenTo(layers, "add", view.addAsset);
             view.listenTo(layers, "remove", view.removeAsset);
+            view.listenTo(layers, "reset", view.sortImagery);
+            view.listenTo(layers, LAYER_VISIBILITY_EVENTS, (layer, visible) => {
+              const target = view.zoomLayer;
+              if (
+                !visible &&
+                (target === layer || target?.compoundLayer === layer)
+              ) {
+                view.cancelQueuedZoom();
+              }
+            });
 
             // Each layer fires 'appearanceChanged' whenever the color, opacity,
             // etc. has been updated. Re-render the scene when this happens.
@@ -737,10 +745,7 @@ define([
        * @since 0.0.0
        */
       handleViewerInput() {
-        if (this.zoomTarget) {
-          this.zoomTarget.cancel?.();
-          this.resetZoomTarget();
-        }
+        this.cancelQueuedZoom();
         this.interactions.trigger("viewerInput");
       },
 
@@ -907,8 +912,9 @@ define([
        * @param {MapAsset|Cesium.BoundingSphere|object|Feature|GeoPoint} target
        * Layer, bounding sphere, position, vector feature or Cesium flight options
        * @param {object} [options] Additional options for the camera flight
+       * @param {MapAsset} [layer] Owner of feature geometry or resolved bounds
        */
-      flyTo(target, options) {
+      flyTo(target, options, layer) {
         this.interactions.cancelPendingZoom();
         // Cesium can't cancel a flight that's still queued for the next frame.
         if (typeof this.zoomTarget?.cancel === "function") {
@@ -916,6 +922,13 @@ define([
         }
         this.zoomTarget = target;
         this.zoomOptions = options;
+        /**
+         * Keep the owning layer so hiding it can cancel a zoom to its bounds.
+         * @type {MapAsset|null|undefined}
+         * @since 0.0.0
+         */
+        this.zoomLayer = target instanceof MapAsset ? target : layer;
+        if (target instanceof Feature) this.zoomLayer = target.get("mapAsset");
         this.requestRender();
       },
 
@@ -974,7 +987,7 @@ define([
               });
               return;
             }
-            view.flyTo(target.get("featureObject"), options);
+            view.flyTo(target.get("featureObject"), options, layer);
             return;
           }
 
@@ -1047,10 +1060,10 @@ define([
             !Cesium.defined(options.offset)
           ) {
             const offset = new Cesium.HeadingPitchRange(0, -0.5, bounds.radius);
-            this.flyTo(bounds, { ...options, offset });
+            this.flyTo(bounds, { ...options, offset }, layer);
             return;
           }
-          this.flyTo(bounds, options);
+          this.flyTo(bounds, options, layer);
         } finally {
           if (!signal.aborted) this.interactions.cancelPendingZoom();
         }
@@ -1187,9 +1200,20 @@ define([
         return camera.positionCartographic;
       },
 
+      /**
+       * Cancel a zoom before the next frame starts the camera flight.
+       * @since 0.0.0
+       */
+      cancelQueuedZoom() {
+        if (!this.zoomTarget) return;
+        this.zoomTarget.cancel?.();
+        this.resetZoomTarget();
+      },
+
       resetZoomTarget() {
         const view = this;
         view.zoomTarget = null;
+        view.zoomLayer = null;
         view.interactions.set("zoomTarget", null);
         view.zoomOptions = null;
       },
@@ -1698,6 +1722,14 @@ define([
           if (!mapAsset) {
             return;
           }
+          if (mapAsset.assets) {
+            // Use the same back-to-front order as the containing category.
+            mapAsset.assets.models
+              .slice()
+              .reverse()
+              .forEach((asset) => this.addAsset(asset));
+            return;
+          }
           var view = this;
           var type = mapAsset.get("type");
           // Find the render option from the options configured in the view,
@@ -1721,7 +1753,21 @@ define([
             return;
           }
 
-          const events = "change:visible change:zoomRangeStatus change:status";
+          // Cesium destroys imagery and tilesets when the layer or map closes.
+          if (mapAsset.get("cesiumModel")?.isDestroyed?.()) {
+            mapAsset.set({
+              cesiumModel: null,
+              status: null,
+              displayReady: false,
+            });
+            // The camera may have moved while the layer was off the map.
+            const height = this.interactions.get("cameraPosition")?.height;
+            if (mapAsset.hasZoomRange() && Number.isFinite(height)) {
+              mapAsset.updateCameraHeight(height);
+            }
+            mapAsset.createCesiumModelWhenVisible();
+          }
+
           let rendered = false;
           const renderWhenReady = () => {
             const cesiumModel = mapAsset.get("cesiumModel");
@@ -1736,11 +1782,11 @@ define([
             }
 
             rendered = true;
-            view.stopListening(mapAsset, events, renderWhenReady);
+            view.stopListening(mapAsset, LAYER_RENDER_EVENTS, renderWhenReady);
             renderFunction.call(view, cesiumModel);
             view.logDebugLayerEvent("Rendered layer", mapAsset);
           };
-          view.listenTo(mapAsset, events, renderWhenReady);
+          view.listenTo(mapAsset, LAYER_RENDER_EVENTS, renderWhenReady);
           renderWhenReady();
         } catch (e) {
           console.error("Error rendering an asset", e, mapAsset);
@@ -1759,7 +1805,11 @@ define([
        */
       removeAsset(mapAsset) {
         if (!mapAsset) return;
-        if (this.zoomTarget === mapAsset) this.resetZoomTarget();
+        if (mapAsset.assets) {
+          mapAsset.assets.each((asset) => this.removeAsset(asset));
+          return;
+        }
+        if (this.zoomLayer === mapAsset) this.cancelQueuedZoom();
         this.stopListening(mapAsset);
         // Get the cesium model from the asset
         const cesiumModel = mapAsset.get("cesiumModel");
@@ -1838,12 +1888,17 @@ define([
             this.alwaysOnTopDataSources.push(cesiumModel);
           }
         }
-        // dataSourceCollection.add() resolves asynchronously, so the source
-        // isn't actually in the collection yet when this method returns.
+        // Even a cached source needs the new scene's visualizers before it
+        // can draw. The layer may have been removed while we waited.
         Promise.resolve(addPromise)
           .then(() => {
-            // Skip if the view was closed while the add was still pending.
-            if (this.isClosed) return;
+            if (
+              this.isClosed ||
+              !this.dataSourceCollection.contains(cesiumModel)
+            ) {
+              return;
+            }
+            cesiumModel.mapAssetModel.runVisualizers();
             this.raiseAlwaysOnTopVectorData();
           })
           .catch((e) => {
@@ -1909,8 +1964,6 @@ define([
         if (mapAsset?.stopLoadingStateTracking) {
           mapAsset.stopLoadingStateTracking();
         }
-        console.log("Removing imagery from map", cesiumModel);
-        console.log("Imagery layers", this.scene.imageryLayers);
         this.scene.imageryLayers.remove(cesiumModel);
       },
 
@@ -2016,9 +2069,11 @@ define([
 
       /** Remove listeners and destroy the widget when the view is closed */
       onClose() {
+        if (this.isClosed) return;
         this.isClosed = true;
         this.undelegateEvents();
         this.model.setUrlSyncPaused(true);
+        this.cancelQueuedZoom();
         this.interactions.cancelPendingZoom();
         this.destroy3DTilesInspector();
         this.removeMouseListeners();
@@ -2030,6 +2085,8 @@ define([
         }
         this.stopAllLoadingStateTracking();
         this.stopListening();
+        this.dataSourceCollection?.removeAll();
+        this.dataSourceDisplay?.destroy();
         if (this.widget && !this.widget.isDestroyed()) {
           this.widget.destroy();
           this.widget = null;
@@ -2044,16 +2101,9 @@ define([
        * @since 2.41.0
        */
       stopAllLoadingStateTracking() {
-        const allLayers =
-          typeof this.model.getAllLayers === "function"
-            ? this.model.getAllLayers()
-            : this.model.get("allLayers")?.models || [];
-
-        allLayers.forEach((mapAsset) => {
-          if (mapAsset?.stopLoadingStateTracking) {
-            mapAsset.stopLoadingStateTracking();
-          }
-        });
+        this.model
+          .getRenderLayers()
+          .forEach((asset) => asset.stopLoadingStateTracking());
       },
     },
   );

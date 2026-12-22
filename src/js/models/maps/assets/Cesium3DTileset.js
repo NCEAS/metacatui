@@ -219,7 +219,7 @@ define([
 
           // Cesium still requests tiles if only the style hides the features.
           const visible = model.isVisible();
-          if (model.hasZoomRange()) {
+          if (model.hasZoomRange() || model.compoundLayer) {
             cesiumModel.show =
               visible && model.get("cesiumOptions")?.show !== false;
           }

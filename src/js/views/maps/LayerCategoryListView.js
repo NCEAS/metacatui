@@ -71,7 +71,6 @@ define([
             const panel = new ExpansionPanelView({
               contentViewInstance: new LayerListView({
                 collection: categoryModel.get("mapAssets"),
-                isCategorized: true,
               }),
               icon,
               isSvgIcon: IconUtilities.isSVG(icon),

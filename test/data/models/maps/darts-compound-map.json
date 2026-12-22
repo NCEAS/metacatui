@@ -1,0 +1,89 @@
+{
+  "showShareUrl": true,
+  "showViewfinder": true,
+  "homePosition": { "latitude": 68.5, "longitude": -135, "height": 60000 },
+  "layers": [
+    {
+      "type": "CompoundLayer",
+      "label": "DARTS",
+      "layerId": "darts",
+      "description": "Zoom in to see the mapped outlines and survey coverage. The year filter applies only to the outlines.",
+      "zoomToLayerId": "darts-hex",
+      "assets": [
+        {
+          "label": "Hex Summary",
+          "layerId": "darts-hex",
+          "type": "Cesium3DTileset",
+          "minCameraHeight": 20000,
+          "cesiumOptions": {
+            "url": "https://example.org/darts/summary/tileset.json",
+            "rectangle": [-136, 68, -134, 69]
+          },
+          "colorPalettes": [
+            {
+              "property": "count",
+              "label": "Polygon count",
+              "paletteType": "continuous",
+              "colors": [
+                { "value": 0, "color": "#deebf7" },
+                { "value": 100, "color": "#08519c" }
+              ]
+            },
+            {
+              "property": "area_km2",
+              "label": "Area (km²)",
+              "paletteType": "continuous",
+              "colors": [
+                { "value": 0, "color": "#e5f5e0" },
+                { "value": 5, "color": "#006d2c" }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Year Outlines",
+          "layerId": "darts-outlines",
+          "type": "GeoJsonDataSource",
+          "maxCameraHeight": 20000,
+          "cesiumOptions": {
+            "data": "https://example.org/darts/outlines.geojson"
+          },
+          "filters": [{ "property": "year", "allValues": [2020, 2021, 2022] }],
+          "colorPalette": {
+            "property": "year",
+            "label": "Year",
+            "colors": [
+              { "value": 2020, "color": "#0072b2" },
+              { "value": 2021, "color": "#d55e00" },
+              { "value": 2022, "color": "#009e73" }
+            ]
+          }
+        },
+        {
+          "label": "Coverage",
+          "layerId": "darts-coverage",
+          "type": "GeoJsonDataSource",
+          "maxCameraHeight": 20000,
+          "opacity": 0.35,
+          "cesiumOptions": {
+            "data": "https://example.org/darts/coverage.geojson"
+          },
+          "colorPalette": {
+            "colors": [{ "label": "Survey area", "color": "#8064a2" }]
+          }
+        }
+      ]
+    }
+  ],
+  "viewfinderCards": [
+    {
+      "title": "Survey outlines",
+      "latitude": 68.5,
+      "longitude": -135,
+      "height": 10000,
+      "layerIds": ["darts-outlines", "darts-coverage"],
+      "featureLayerId": "darts-outlines",
+      "featureId": "outline-1"
+    }
+  ]
+}

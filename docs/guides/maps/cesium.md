@@ -99,7 +99,9 @@ Choosing **Percent coverage (%)** switches the features and legend to a green sc
 Palettes set the colours of vector features and 3D Tiles. For imagery, they affect only the legend.
 A categorical filter can use the choices and labels from its property's palette even when the viewer colours the layer by another property.
 
-Changing **Color by** leaves filters, visibility and opacity unchanged.
+Choosing a different **Color by** property turns the layer on, subject to its zoom range.
+Like the eye in the Layers list, it keeps partial filter selections and nonzero opacity, restores cleared filters and raises 0% opacity to 50%.
+Opening or searching the menu leaves visibility unchanged.
 The layer remembers the viewer's choice when they close and reopen Layer Details.
 Saving the map or portal keeps the original palettes and their order. It doesn't save the viewer's choice.
 
@@ -114,7 +116,11 @@ Set the camera heights in metres on each [layer]({{site.url}}/docs/MapConfig#Map
 
 Omit either limit to leave that end open. Omit both to allow all heights. For example, set `"maxCameraHeight": 20000` on a detailed layer and `"minCameraHeight": 20000` on an overview. At exactly 20,000 m, only the overview is available.
 
-Use numbers for the heights. If you set both limits, the minimum must be less than the maximum. A layer with an invalid range stays in the Layers list with a warning and a crossed-out eye. Viewers can open its details, but the map skips loading the data.
+Use numbers for the heights. If you set both limits, the minimum must be less than the maximum. A layer with an invalid range stays in the Layers list marked **Unavailable** with a crossed-out eye. Viewers can open its details, but the map skips loading the data.
+
+The eye shows whether the layer is on or off. In lists without categories, the layer type's default icon appears beside the name. A custom `icon` replaces it once loaded. Categorized lists hide both default and custom layer icons. The funnel appears only when a filter limits a visible layer.
+
+Status text appears below the name. Outside the zoom range, the eye turns grey and the status reads **Available when zoomed in** or **Available when zoomed out**. A crossed-out eye indicates an error. A configured notification badge stays beside the layer name in every state.
 
 Outside its range, a layer disappears from the map and legend. The map keeps the viewer's visibility, opacity and filter settings. Only layers the viewer left on reappear when the camera returns to range.
 
@@ -137,6 +143,82 @@ Set `cesiumOptions.rectangle` to `[west, south, east, north]` in degrees to give
 For vectors and 3D Tiles, the rectangle guides navigation without clipping the data. For imagery, it also limits the provider's geographic extent.
 
 Without a rectangle, Zoom can use the imagery provider's bounds or the 3D Tiles manifest. For GeoJSON and CZML layers outside their range, Zoom stays disabled until the layer has loaded points, lines or polygons. For CZML, Zoom uses only geometry available at the time the map opened.
+
+### Compound layers
+
+Use a `CompoundLayer` to show one or more views of a dataset in a single Layers row. Add it to `layers` or to a category's `layers` array. The views can be ordinary imagery, vector data or 3D Tiles. They can appear together at every height, or you can give each view a [zoom range](#layer-zoom-ranges).
+
+The portal editor lets you rename, describe or move a dataset. Edit individual views in the JSON configuration.
+
+| Dataset field                         | Required? | Effect                                                                                                                                                                                                      |
+| ------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                                | Yes       | Use `"CompoundLayer"`.                                                                                                                                                                                      |
+| `label`                               | Yes       | Give the dataset a display name.                                                                                                                                                                            |
+| `layerId`                             | No        | The portal editor assigns the dataset an ID if you omit it. Use unique IDs across the map for datasets, views and standalone layers.                                                                        |
+| `assets`                              | Yes       | Supply an array of one or more [layer configurations]({{site.url}}/docs/MapConfig#MapAssetConfig) in display order. Give each view a label and a source. Set its `layerId` for shared links and Viewfinder. |
+| `visible`                             | No        | Defaults to `true` independently for the dataset and each view. Switching the dataset off preserves the selected views.                                                                                     |
+| `opacity`                             | No        | Omit for individual sliders. Set a number from 0 to 1 for one shared slider that overrides all view opacities, including an explicit zero on a view.                                                        |
+| `zoomToLayerId`                       | No        | Set to one of the dataset's view IDs. **Zoom to layer** enables that view and the dataset and uses the view's bounds and height limits. Omitting the ID or naming a view outside this dataset hides Zoom.   |
+| `icon`, `notification`, `description` | No        | Describe the dataset once. Each view can also have a description.                                                                                                                                           |
+| `downloadLink`, `moreInfoLink`        | No        | Supply HTTP or HTTPS links for the dataset's shared actions.                                                                                                                                                |
+| `attribution`                         | No        | **Cite** combines this credit with distinct credits from all views, including hidden ones.                                                                                                                  |
+| `hideInLayerList`                     | No        | Set to `true` to hide the dataset row. This leaves the map unchanged.                                                                                                                                       |
+
+If `assets` is missing, empty or not an array, the dataset is unavailable. The same applies if any entry is not a layer object or is itself a `CompoundLayer`. Other layers remain usable.
+
+Set styling, [Color by](#add-a-color-by-menu-to-layer-details), filters, `hideInLegend`, feature templates, custom properties and click actions on each view. An active view with a palette can have its own legend. Its filter affects only that view.
+
+Turning off the last selected view closes the dataset eye. Turning the dataset back on restores the previous selection, or selects all views if none remain. Setting shared opacity to zero hides the dataset and keeps the selections. Raising the slider uses the chosen value. Turning it back on with the eye restores 50% if it was at zero. **Reset** restores configured selections, opacities, filter values and the first palette of each view.
+
+#### DARTS example
+
+This example shows one **DARTS** row in the Layers list. At 20,000 m and above, the map shows **Hex Summary**. Zoom in below 20,000 m to see **Year Outlines**. The year filter applies only to the outlines.
+
+Copy this JSON into the portal's [mapConfig option](cesium-for-portals#how-to-configure-a-cesium-map-section-within-a-portal-document). Replace the example URLs and years with values from your data.
+
+```json
+{
+  "showShareUrl": true,
+  "layers": [
+    {
+      "type": "CompoundLayer",
+      "label": "DARTS",
+      "layerId": "darts",
+      "assets": [
+        {
+          "type": "Cesium3DTileset",
+          "label": "Hex Summary",
+          "layerId": "darts-hex",
+          "minCameraHeight": 20000,
+          "cesiumOptions": { "url": "https://example.org/tileset.json" }
+        },
+        {
+          "type": "GeoJsonDataSource",
+          "label": "Year Outlines",
+          "layerId": "darts-outlines",
+          "maxCameraHeight": 20000,
+          "cesiumOptions": { "data": "https://example.org/outlines.geojson" },
+          "filters": [{ "property": "year", "allValues": [2020, 2021] }]
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Shared links and Viewfinder
+
+Use standalone layer IDs and **view IDs** in the URL's `el` parameter and each Viewfinder map action's `layerIds`. Both can select views outside the current zoom range. The map ignores dataset IDs.
+
+A link without `el` uses the portal defaults. For layers and views with IDs, `el` switches on only those listed. An empty `el=` switches them all off. Layers and views without IDs keep their configured visibility.
+
+Viewfinder map actions switch off all unlisted layers and views, including those without IDs.
+
+For example, `el=darts-outlines,darts-hex` enables both views so the map can switch between them as you zoom. The URL's `f` parameter pairs each selected feature's ID with its view ID.
+
+To select an outline, set the Viewfinder card's `featureLayerId` to `darts-outlines` and its `featureId` to the outline's ID. Include `darts-outlines` in the map action's `layerIds`.
+
+A shared link omits the views of a switched-off dataset. Filter values, opacity and Color by choices stay in the current session. Saving the portal keeps the configured defaults.
 
 ### Detailed example
 
@@ -343,6 +425,8 @@ Generally, the Map views are organized such that the `CesiumWidgetView` could be
 ### Models & collections
 
 All layer and and terrain models are extensions of the more generic `MapAsset` model, which comprises attributes that are common to most of the layer/terrain models. As with the views, models and collections are designed to be as independent from the `Cesium` widget as possible, with the exception of some of the terrain and layer models.
+
+`MapModel.getAllLayers()` returns the rows used by the list and portal editor. `MapModel.getRenderLayers()` expands each compound into its existing child models for rendering, loading, feature lookup and legends.
 
 #### Cesium asset models
 

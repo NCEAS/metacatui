@@ -154,8 +154,11 @@ define([
       expect(selectedMask()).to.include(" 0.2%");
     });
 
-    it("keeps focus and filter selections when the viewer searches Color by", async () => {
+    it("shows the layer only after the viewer picks a Color by property", async () => {
       const asset = new MapAsset({
+        visible: false,
+        configuredVisibility: false,
+        opacity: 0.4,
         colorPalettes: [
           {
             property: "percent_cover",
@@ -210,11 +213,14 @@ define([
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(input.getAttribute("aria-expanded")).to.equal("true");
       expect($(options).filter(":visible").text()).to.equal("kind");
+      expect(asset.isVisible()).to.be.false;
       $(input).trigger($.Event("keydown", { key: "Enter", which: 13 }));
       expect(input.getAttribute("aria-expanded")).to.equal("false");
       expect(document.activeElement).to.equal(input);
       expect(select.placeholderEl.textContent).to.equal("kind");
       expect(asset.getColorFields()).to.deep.equal(["kind"]);
+      expect(asset.isVisible()).to.be.true;
+      expect(asset.get("opacity")).to.equal(0.4);
       const selected = select.placeholderEl.querySelector(preview);
       expect(selected.style.backgroundImage).to.equal(
         kind.style.backgroundImage,
@@ -231,6 +237,30 @@ define([
       );
       asset.setReady();
       expect(select.placeholderEl.textContent).to.equal("kind");
+    });
+
+    it("restores cleared filters and raises zero opacity to 50% when Color by changes", () => {
+      const asset = new MapAsset({
+        configuredVisibility: false,
+        visible: false,
+        opacity: 0,
+        colorPalettes: [{ property: "year" }, { property: "area" }],
+        filters: [{ property: "year", allValues: [2019, 2020] }],
+      });
+      const filter = asset.get("filters").at(0);
+      filter.set("values", []);
+      openPanel(asset);
+      const select = view.controls.paletteSelect;
+      expect(asset.isVisible()).to.be.false;
+      select.model.set("selected", ["area"]);
+      expect(asset.isVisible()).to.be.true;
+      expect(asset.get("opacity")).to.equal(0.5);
+      expect(filter.get("values")).to.deep.equal([2019, 2020]);
+
+      asset.resetVisibility();
+      expect(select.model.get("selected")).to.deep.equal(["year"]);
+      expect(asset.get("visible")).to.be.false;
+      expect(asset.get("opacity")).to.equal(0);
     });
 
     it("shows formatted labels and plain property names in Color by and Filter by", () => {

@@ -3,20 +3,10 @@
 define([
   "backbone",
   "collections/maps/Features",
-  "models/maps/Feature",
   "models/maps/GeoBoundingBox",
   "models/maps/GeoPoint",
   "models/maps/GeoScale",
-  "collections/maps/MapAssets",
-], function (
-  Backbone,
-  Features,
-  Feature,
-  GeoBoundingBox,
-  GeoPoint,
-  GeoScale,
-  MapAssets,
-) {
+], (Backbone, Features, GeoBoundingBox, GeoPoint, GeoScale) => {
   const READY_STATUS = "ready";
   const LOADING_STATUS = "loading";
 
@@ -140,12 +130,17 @@ define([
          */
         this.pendingZoom = new AbortController();
         const { signal } = this.pendingZoom;
-        if (layer) {
-          this.listenTo(layer, "change:visible remove", this.cancelPendingZoom);
+        [layer, layer?.compoundLayer].forEach((target) => {
+          if (!target) return;
+          this.listenTo(
+            target,
+            "change:visible remove",
+            this.cancelPendingZoom,
+          );
           signal.addEventListener("abort", () => {
-            this.stopListening(layer, null, this.cancelPendingZoom);
+            this.stopListening(target, null, this.cancelPendingZoom);
           });
-        }
+        });
         return signal;
       },
 
@@ -462,20 +457,13 @@ define([
             return;
           }
 
-          const assets = _.reduce(
-            this.get("mapModel")?.getLayerGroups(),
-            (mapAssets, layers) => {
-              mapAssets.add(layers.models);
-              return mapAssets;
-            },
-            new MapAssets(),
-          );
-
+          const assets = this.get("mapModel")?.getRenderLayers() || [];
           const newAttrs = features.map((f) => ({ featureObject: f }));
-
-          model
-            .get(type)
-            .set(newAttrs, { remove: replace, parse: true, assets: assets });
+          currentFeatures.set(newAttrs, {
+            remove: replace,
+            parse: true,
+            assets,
+          });
         } catch (e) {
           console.log("Failed to select a Feature in a Map model.", e);
         }
