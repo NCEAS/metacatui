@@ -25,6 +25,13 @@ define([
   LayerLoadingCoordinator,
   { getIdFromProperties },
 ) => {
+  const COMPOUND_LAYER_TYPE = "CompoundLayer";
+  const LAYER_LOADING_EVENTS =
+    "change:status change:displayReady change:tilesLoading viewLoadingChanged";
+  const LAYER_VISIBILITY_EVENTS = "change:visible viewVisibilityChanged";
+  const LAYER_RANGE_EVENTS = "change:zoomRangeStatus viewRangeChanged";
+  const URL_LAYER_EVENTS = `${LAYER_VISIBILITY_EVENTS} update reset`;
+
   // Copy these map-wide config fields from the current model. Layers, terrains,
   // and viewfinder input need separate handling below.
   const MAP_CONFIG_FIELDS_TO_COPY = [
@@ -93,10 +100,15 @@ define([
    * @param {object} layer A layer config
    * @param {{enabledLayerIds: string[], enabledLayerStateProvided: boolean}} [visibilityState]
    * Parsed URL visibility
-   * @returns {object} The layer config with its configured and current visibility
+   * @returns {object|CompoundLayer} The layer config or dataset with the URL choices applied
    * @since 2.38.0
    */
   function normalizeLayerVisibility(layer, visibilityState) {
+    if (layer.type === COMPOUND_LAYER_TYPE) {
+      return visibilityState?.enabledLayerStateProvided
+        ? MapAssets.createCompoundLayer(layer, visibilityState.enabledLayerIds)
+        : layer;
+    }
     const { configuredVisibility: configured, visible } = layer;
     const configuredVisibility = (configured ?? visible ?? true) === true;
     const urlVisible = getUrlVisibilityOverride(layer.layerId, visibilityState);
@@ -498,6 +510,7 @@ define([
           if (visibilityState.enabledLayerIds.length) {
             this.getAllLayers().forEach((layer) => {
               if (
+                !layer.assets &&
                 layer.startsTransparent() &&
                 getUrlVisibilityOverride(layer.get("layerId"), visibilityState)
               ) {
@@ -583,7 +596,7 @@ define([
          * @type {MapAsset[]}
          * @since 0.0.0
          */
-        this.heightLimitedLayers = layers.filter((layer) =>
+        this.heightLimitedLayers = this.getRenderLayers().filter((layer) =>
           layer.hasZoomRange(),
         );
         this.updateLayerZoomRanges();
@@ -647,18 +660,27 @@ define([
       },
 
       /**
-       * Remove any currently selected features that belong to a given layer.
-       * @param {MapAsset} layer The layer being hidden.
-       * @returns {boolean} True when at least one selected feature was removed.
+       * Clear picks and pending URL selections for a hidden or removed layer.
+       * @param {MapAsset} layer The affected layer or dataset
        * @since 2.41.0
        */
-      clearSelectedFeaturesForLayer(layer) {
-        if (!layer) return false;
-
+      clearLayerFeatures(layer) {
+        const views = MapAssets.renderLayersFor(layer);
+        const belongsToLayer = (feature) =>
+          views.includes(feature.get("mapAsset"));
+        const hovered = this.get("interactions").get("hoveredFeatures");
+        hovered.remove(hovered.filter(belongsToLayer));
         const selected = this.getSelectedFeatures();
-        const hidden = selected.where({ mapAsset: layer });
-        selected.remove(hidden);
-        return hidden.length > 0;
+        const removed = selected.remove(selected.filter(belongsToLayer));
+        if (
+          this.shouldSyncUrlState() &&
+          this.get("restoreState")?.activeFeatures?.length
+        ) {
+          this.featureRestoreController.clearFeatureRestoreEntriesForLayers(
+            views,
+            removed,
+          );
+        }
       },
 
       /**
@@ -707,7 +729,7 @@ define([
             ? layerId.trim()
             : null;
 
-        const searchableLayers = this.getAllLayers().filter(
+        const searchableLayers = this.getRenderLayers().filter(
           (layer) => typeof layer.getFeatureById === "function",
         );
         const candidateLayers = normalizedLayerId
@@ -795,19 +817,20 @@ define([
           this.loadingStateLayerGroups.forEach((layers) => {
             this.stopListening(
               layers,
-              "change:status change:displayReady change:tilesLoading",
+              LAYER_LOADING_EVENTS,
               this.handleLayerLoadingStateChange,
             );
             this.stopListening(
               layers,
-              "change:visible",
+              LAYER_VISIBILITY_EVENTS,
               this.handleLayerVisibilityChange,
             );
             this.stopListening(
               layers,
-              "change:zoomRangeStatus",
+              LAYER_RANGE_EVENTS,
               this.handleLayerZoomRangeChange,
             );
+            this.stopListening(layers, "remove", this.handleLayerRemoval);
             this.stopListening(
               layers,
               "update reset",
@@ -826,23 +849,37 @@ define([
         this.loadingStateLayerGroups.forEach((layers) => {
           this.listenTo(
             layers,
-            "change:status change:displayReady change:tilesLoading",
+            LAYER_LOADING_EVENTS,
             this.handleLayerLoadingStateChange,
           );
           this.listenTo(
             layers,
-            "change:visible",
+            LAYER_VISIBILITY_EVENTS,
             this.handleLayerVisibilityChange,
           );
           this.listenTo(
             layers,
-            "change:zoomRangeStatus",
+            LAYER_RANGE_EVENTS,
             this.handleLayerZoomRangeChange,
           );
+          this.listenTo(layers, "remove", this.handleLayerRemoval);
           this.listenTo(layers, "update reset", this.handleLayerGroupMutation);
         });
 
         this.handleLayerGroupMutation();
+      },
+
+      /**
+       * Close the removed row's panel and disconnect its views from the map.
+       * @param {MapAsset} layer The removed layer or dataset
+       * @since 0.0.0
+       */
+      handleLayerRemoval(layer) {
+        this.clearLayerFeatures(layer);
+        layer.set({ selected: false, mapModel: null });
+        MapAssets.renderLayersFor(layer).forEach((view) =>
+          view.set("isLoadingLayer", false),
+        );
       },
 
       /**
@@ -891,25 +928,12 @@ define([
        * @since 2.41.0
        */
       handleLayerVisibilityChange(layer, visible) {
-        const activeFeatures = this.get("restoreState")?.activeFeatures;
-
-        if (
-          visible === false &&
-          this.shouldSyncUrlState() &&
-          isNonEmptyArray(activeFeatures)
-        ) {
-          const removedSelectedFeatures =
-            this.clearSelectedFeaturesForLayer(layer);
-          const removedRestoreFeatures =
-            this.featureRestoreController.clearFeatureRestoreEntriesForLayer(
-              layer,
-            );
-          if (removedRestoreFeatures && !removedSelectedFeatures) {
-            this.syncSelectedFeaturesToUrl();
-          }
+        if (visible) {
+          this.handleLayerLoadingStateChange();
+        } else {
+          this.clearLayerFeatures(layer);
+          LayerLoadingCoordinator.updateLayerLoadingState(this);
         }
-
-        this.handleLayerLoadingStateChange();
       },
 
       /**
@@ -945,7 +969,7 @@ define([
           this.urlStateLayerGroups.forEach((layers) => {
             this.stopListening(
               layers,
-              "change:visible update reset",
+              URL_LAYER_EVENTS,
               this.debouncedUpdateSearchParams,
             );
           });
@@ -989,7 +1013,7 @@ define([
           if (layers) {
             this.listenTo(
               layers,
-              "change:visible update reset",
+              URL_LAYER_EVENTS,
               this.debouncedUpdateSearchParams,
             );
           }
@@ -1080,10 +1104,13 @@ define([
        * @since 2.38.0
        */
       getEnabledLayerIdsForUrlState() {
-        const layers = this.getAllLayers();
-
-        return layers
-          .map((layer) => (layer.get("visible") ? layer.get("layerId") : null))
+        return this.getRenderLayers()
+          .filter((layer) =>
+            layer.compoundLayer
+              ? layer.compoundLayer.get("visible") && layer.isSwitchedOn()
+              : layer.get("visible"),
+          )
+          .map((layer) => layer.get("layerId"))
           .filter((layerId) => typeof layerId === "string" && layerId.length);
       },
 
@@ -1185,6 +1212,15 @@ define([
        */
       getAllLayers() {
         return this.getLayerGroups().flatMap((group) => group?.models || []);
+      },
+
+      /**
+       * Expand each dataset into its views in layer order.
+       * @returns {MapAsset[]} Standalone layers and the original view models
+       * @since 0.0.0
+       */
+      getRenderLayers() {
+        return this.getAllLayers().flatMap(MapAssets.renderLayersFor);
       },
 
       /**

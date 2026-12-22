@@ -433,7 +433,7 @@ define([
       });
       const config = asset.toConfig();
 
-      expect(config.icon).to.contain('viewBox="0 0 448 512"');
+      expect(config).not.to.have.property("icon");
       expect(config.cesiumOptions).to.deep.equal({});
       expect(config.filters).to.deep.equal([]);
       expect(config.colorPalette).to.deep.include({

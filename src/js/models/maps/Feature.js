@@ -89,64 +89,43 @@ define(["jquery", "underscore", "backbone"], function ($, _, Backbone) {
       },
 
       /**
-       * Given an map-widget-specific-object representing a feature, and a
-       * MapAssets collection, this function will attempt to find the
-       * corresponding MapAsset model in the collection, and extract the
-       * feature attributes from that model.
-       * @param {*} feature - An object representing a feature in the map. For
-       * example, in Cesium this could be a Cesium.Cesium3DTileFeature or a
-       * Cesium.Entity.
-       * @param {MapAssets} assets - A MapAssets collection to use to extract
-       * feature attributes from a feature object.
-       * @returns {object} - The JSON object of all the Feature attributes
+       * Extract feature attributes from the layer that owns the picked object.
+       * @param {*} feature A feature model, its attributes or a picked object
+       * @param {MapAsset[]} assets The rendered layers, including dataset views
+       * @returns {object|null|undefined} Feature attributes if available
        * @since 2.27.0
        */
-      attrsFromFeatureObject: function (feature, assets) {
+      attrsFromFeatureObject(feature, assets) {
         if (feature instanceof Feature) {
           return feature.clone().attributes;
         }
-        let attrs = null;
-        // if this is already an object with feature attributes, return it
-        if (typeof feature == "object") {
-          if (
-            feature.hasOwnProperty("mapAsset") &&
-            feature.hasOwnProperty("properties")
-          ) {
-            attrs = feature;
-          } else if (assets) {
-            attrs = assets.getFeatureAttributes([feature])[0];
-          }
+        if (typeof feature !== "object") return null;
+        if (_.has(feature, "mapAsset") && _.has(feature, "properties")) {
+          return feature;
         }
-        return attrs;
+        const owner = assets.find((asset) => asset.containsFeature(feature));
+        return owner?.getFeatureAttributes(feature);
       },
 
       /**
-       * Parses the given input into a JSON object to be set on the model. If
-       * passed a MapAssets collection as an option, and the input includes an
-       * assets property, then the parse function will attempt to find the
-       * feature object's corresponding MapAsset model in the collection, and
-       * extract the feature attributes from that model.
-       *
-       * @param {object} input - The raw response object
-       * @param {object} [options] - Options for the parse function
-       * @property {MapAssets} [options.assets] - A MapAssets collection to use
-       * to extract feature attributes from a feature object.
-       * @return {object} - The JSON object of all the Feature attributes
+       * Populate the model from the picked feature and its owner.
+       * @param {object} input Feature data from the map
+       * @param {object} [options] Backbone parse options
+       * @param {MapAsset[]} [options.assets] Layers to search for the feature
+       * @returns {object|null} The feature attributes
        */
-      parse: function (input, options) {
+      parse(input, options) {
         try {
           if (!input) return null;
-          if (input.featureObject && options.assets) {
-            const attrs = this.attrsFromFeatureObject(
-              input.featureObject,
-              options.assets,
-            );
-            input = Object.assign({}, input, attrs);
-          }
-
-          return input;
+          if (!input.featureObject || !options?.assets) return input;
+          const attrs = this.attrsFromFeatureObject(
+            input.featureObject,
+            options.assets,
+          );
+          return { ...input, ...attrs };
         } catch (error) {
           console.log("Failed to parse a Feature model", error);
+          return null;
         }
       },
     },

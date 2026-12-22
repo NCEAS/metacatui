@@ -1,5 +1,6 @@
 define([
   "backbone",
+  "cesium",
   "models/maps/Map",
   "models/maps/AssetCategory",
   "collections/maps/AssetCategories",
@@ -11,6 +12,7 @@ define([
   "text!/test/data/models/maps/mapConfig.json",
 ], (
   Backbone,
+  Cesium,
   Map,
   AssetCategory,
   AssetCategories,
@@ -396,6 +398,258 @@ define([
           "layer-1",
         ]);
       });
+    });
+
+    describe("sharing a compound layer", () => {
+      const dataset = {
+        type: "CompoundLayer",
+        layerId: "survey",
+        label: "Survey",
+        assets: [
+          { layerId: "outlines", maxCameraHeight: 100 },
+          { layerId: "coverage", visible: false },
+          { layerId: "summary", minCameraHeight: 100 },
+        ],
+      };
+
+      it("keeps defaults without el and clears every view for empty or parent-only lists", () => {
+        const layers = [dataset];
+        const defaults = new Map({ layers });
+        expect(defaults.getEnabledLayerIdsForUrlState()).to.deep.equal([
+          "outlines",
+          "summary",
+        ]);
+        for (const enabledLayerIds of [[], ["survey"]]) {
+          SearchParams.updateStateInUrl({ enabledLayerIds });
+          const map = new Map({ layers });
+          const [group] = map.getAllLayers();
+          expect(group.get("visible")).to.be.false;
+          expect(group.assets.pluck("visible")).to.deep.equal([
+            false,
+            false,
+            false,
+          ]);
+        }
+      });
+
+      it("applies mixed IDs to a transparent dataset and saves the configured defaults", () => {
+        const config = { ...dataset, opacity: 0 };
+        const layerCategories = [{ layers: [config, { layerId: "roads" }] }];
+        SearchParams.updateStateInUrl({
+          enabledLayerIds: ["survey", "coverage", "roads"],
+        });
+        const map = new Map({ layerCategories });
+        const [group] = map.getAllLayers();
+        expect(group.get("opacity")).to.equal(0.5);
+        expect(map.getEnabledLayerIdsForUrlState()).to.deep.equal([
+          "coverage",
+          "roads",
+        ]);
+        expect(map.toConfig().layerCategories[0].layers[0]).to.deep.equal(
+          config,
+        );
+        map.resetLayerVisibility();
+        expect(group.get("opacity")).to.equal(0);
+        expect(group.assets.pluck("visible")).to.deep.equal([
+          true,
+          false,
+          true,
+        ]);
+      });
+
+      it("keeps the linked choices across both zoom boundaries", () => {
+        SearchParams.updateStateInUrl({
+          enabledLayerIds: ["outlines", "summary"],
+        });
+        const linked = new Map({ layers: [dataset] });
+        const [outlines, coverage, summary] = linked.getRenderLayers();
+        for (const height of [99, 100, 99]) {
+          linked.get("interactions").setCameraPosition({ height });
+          expect(outlines.isVisible()).to.equal(height < 100);
+          expect(summary.isVisible()).to.equal(height >= 100);
+          expect(coverage.isVisible()).to.be.false;
+        }
+      });
+
+      it("cancels the shared selection if the dataset disappears before arrival", () => {
+        SearchParams.updateStateInUrl({
+          destination: { longitude: -80, latitude: 45, height: 99 },
+          activeFeatures: [{ layerId: "outlines", featureId: "plot" }],
+        });
+        const map = new Map({ layers: [dataset], showShareUrl: true });
+        const [group] = map.getAllLayers();
+        const flight = map.get("interactions").get("zoomTarget");
+        expect(map.featureRestoreSession.waitingForArrival).to.be.true;
+        map.removeAsset(group);
+        expect(map.featureRestoreSession).to.be.null;
+        flight.complete();
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+          [],
+        );
+        map.set("showShareUrl", false);
+      });
+
+      it("updates el when a view is switched off without moving the camera or hiding the dataset", async () => {
+        const layers = [dataset];
+        const map = new Map({ layers });
+        const [group] = map.getAllLayers();
+        map.get("interactions").setCameraPosition({ height: 100 });
+        map.set("showShareUrl", true);
+        map.updateSearchParams();
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
+          "outlines",
+          "summary",
+        ]);
+
+        group.assets.get("summary").setVisibility(false);
+        expect(group.get("visible")).to.be.true;
+        // Let the normal URL debounce run without another camera event.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
+          "outlines",
+        ]);
+        const reopened = new Map({ layers });
+        expect(reopened.getEnabledLayerIdsForUrlState()).to.deep.equal([
+          "outlines",
+        ]);
+      });
+
+      it("includes a failed view in el until the dataset is hidden", () => {
+        const layers = [dataset];
+        const map = new Map({ layers, showShareUrl: true });
+        const [group] = map.getAllLayers();
+        group.assets.get("summary").setVisibility(false);
+        group.assets.get("outlines").setError("Unavailable");
+        map.updateSearchParams();
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal([
+          "outlines",
+        ]);
+        group.setVisibility(false);
+        map.updateSearchParams();
+        expect(SearchParams.parseStateFromUrl().enabledLayerIds).to.deep.equal(
+          [],
+        );
+        const [hidden] = new Map({ layers }).getAllLayers();
+        hidden.show();
+        expect(hidden.assets.pluck("visible")).to.deep.equal([
+          true,
+          true,
+          true,
+        ]);
+        group.show();
+        expect(map.getEnabledLayerIdsForUrlState()).to.deep.equal(["outlines"]);
+        map.set("showShareUrl", false);
+      });
+
+      it("keeps the picked child's ID in f and restores its feature from the link", async () => {
+        const layers = [
+          {
+            ...dataset,
+            assets: [
+              {
+                layerId: "outlines",
+                type: "GeoJsonDataSource",
+                clickFeatureAction: "showDetails",
+                cesiumOptions: {
+                  data: {
+                    type: "Feature",
+                    properties: { id: "plot" },
+                    geometry: { type: "Point", coordinates: [-80, 45] },
+                  },
+                },
+              },
+              { layerId: "coverage" },
+            ],
+          },
+        ];
+        const config = {
+          layers,
+          showShareUrl: true,
+          clickFeatureAction: "zoom",
+        };
+        const sender = new Map(config);
+        const [outlines] = sender.getRenderLayers();
+        await outlines.whenReady();
+        const interactions = sender.get("interactions");
+        interactions.setHoveredFeatures([outlines.getFeatureById("plot")]);
+        interactions.handleClick(interactions, "LEFT_CLICK");
+        expect(sender.getSelectedFeatures().at(0).get("mapAsset")).to.equal(
+          outlines,
+        );
+        sender.updateSearchParams();
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal([
+          { layerId: "outlines", featureId: "plot" },
+        ]);
+
+        const recipient = new Map(config);
+        const [restored] = recipient.getRenderLayers();
+        await restored.whenReady();
+        expect(recipient.getSelectedFeatures().at(0).get("mapAsset")).to.equal(
+          restored,
+        );
+        expect(recipient.findFeature("plot", "outlines").layer).to.equal(
+          restored,
+        );
+        restored.compoundLayer.setVisibility(false);
+        expect(recipient.getSelectedFeatures()).to.have.length(0);
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+          [],
+        );
+        expect(restored.get("visible")).to.be.true;
+        recipient.set("showShareUrl", false);
+      });
+
+      for (const action of ["hide", "remove"]) {
+        it(`cancels lookups and clears only the dataset's features when you ${action} it`, () => {
+          const map = new Map({
+            layers: [dataset, { layerId: "roads" }],
+            showShareUrl: true,
+          });
+          const [group, roads] = map.getAllLayers();
+          const [outlines, , summary] = map.getRenderLayers();
+          const interactions = map.get("interactions");
+          interactions.setCameraPosition({ height: 99 });
+          const features = [outlines, roads].map((mapAsset) => ({
+            mapAsset,
+            featureID: "plot",
+            properties: { id: "plot" },
+          }));
+          interactions.setHoveredFeatures(features);
+          map.selectFeatures(features);
+          outlines.resetStatus();
+          outlines.getFeatureById = sinon.stub().returns(null);
+          outlines.getFeatureAttributes = () => ({
+            mapAsset: outlines,
+            properties: { id: "late" },
+          });
+          map.set("restoreState", {
+            activeFeatures: [
+              ...map.get("restoreState").activeFeatures,
+              { layerId: "outlines", featureId: "late" },
+            ],
+          });
+          map.applyFeatureRestoreState();
+          expect(map.featureRestoreSession).to.exist;
+          expect(map.get("isLoadingLayers")).to.be.true;
+          if (action === "hide") group.setVisibility(false);
+          else map.removeAsset(group);
+          expect(map.featureRestoreSession).to.be.null;
+          expect(map.get("isLoadingLayers")).to.be.false;
+          outlines.getFeatureById.returns({});
+          outlines.setReady();
+          expect(map.getSelectedFeatures().pluck("mapAsset")).to.deep.equal([
+            roads,
+          ]);
+          expect(
+            interactions.get("hoveredFeatures").pluck("mapAsset"),
+          ).to.deep.equal([roads]);
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [{ layerId: "roads", featureId: "plot" }],
+          );
+          expect(summary.get("visible")).to.be.true;
+          map.set("showShareUrl", false);
+        });
+      }
     });
 
     describe("Layer zoom ranges", () => {
@@ -1557,6 +1811,193 @@ define([
     });
 
     describe("setUpUrlStateListeners", () => {
+      it("restores the visible match when another category filters out the same feature", async () => {
+        const activeFeatures = [{ layerId: "roads", featureId: "main" }];
+        SearchParams.updateActiveFeatures(activeFeatures);
+        const roads = {
+          layerId: "roads",
+          type: "CzmlDataSource",
+          cesiumOptions: {
+            data: [
+              { id: "document", version: "1.0" },
+              { id: "main", properties: { id: "main", year: 2022 } },
+            ],
+          },
+        };
+        const filtered = {
+          ...roads,
+          filters: [{ property: "year", filterType: "numeric", max: 2020 }],
+        };
+        const map = new Map({
+          showShareUrl: true,
+          layerCategories: [{ layers: [filtered] }, { layers: [roads] }],
+        });
+        const [first, second] = map.getAllLayers();
+        await Promise.all([first.whenReady(), second.whenReady()]);
+
+        expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+          activeFeatures,
+        );
+        expect(map.getSelectedFeatures().at(0).get("mapAsset")).to.equal(
+          second,
+        );
+        map.set("showShareUrl", false);
+      });
+
+      for (const action of ["hide", "remove"]) {
+        it(`restores a feature if you ${action} another layer with the same ID while it loads`, async () => {
+          const activeFeatures = [{ layerId: "roads", featureId: "main" }];
+          SearchParams.updateActiveFeatures(activeFeatures);
+          const response = Cesium.when.defer();
+          const fetchJson = sinon
+            .stub(Cesium.Resource.prototype, "fetchJson")
+            .returns(response.promise);
+          const roads = {
+            layerId: "roads",
+            type: "GeoJsonDataSource",
+            cesiumOptions: { data: "roads.geojson" },
+          };
+          try {
+            state.model = new Map({
+              showShareUrl: true,
+              layerCategories: [
+                { layers: [roads] },
+                { layers: [{ layerId: "roads" }] },
+              ],
+            });
+            const [owner, other] = state.model.getAllLayers();
+            expect(fetchJson.calledOnce).to.be.true;
+            if (action === "hide") other.setVisibility(false);
+            else state.model.removeAsset(other);
+
+            expect(
+              SearchParams.parseStateFromUrl().activeFeatures,
+            ).to.deep.equal(activeFeatures);
+            response.resolve({
+              type: "Feature",
+              properties: { id: "main" },
+              geometry: { type: "Point", coordinates: [-80, 45] },
+            });
+            await owner.whenReady();
+            expect(
+              state.model.getSelectedFeatures().pluck("mapAsset"),
+            ).to.deep.equal([owner]);
+          } finally {
+            fetchJson.restore();
+            state.model.set("showShareUrl", false);
+          }
+        });
+
+        it(`keeps only the pending feature in the URL when you ${action} the selected feature's layer`, () => {
+          const roads = { layerId: "roads", status: "ready" };
+          const map = new Map({
+            showShareUrl: true,
+            layerCategories: [
+              { layers: [roads] },
+              { layers: [roads] },
+              { layers: [{ layerId: "slow", status: "loading" }] },
+            ],
+          });
+          const [owner, other, slow] = map.getAllLayers();
+          for (const layer of [owner, other, slow]) {
+            layer.getFeatureById = (id) =>
+              layer.get("status") === "ready" ? id : null;
+            layer.getFeatureAttributes = (id) => ({
+              mapAsset: layer,
+              featureID: id,
+              properties: { id },
+            });
+          }
+          const pending = { layerId: "slow", featureId: "station" };
+          map.set("restoreState", {
+            activeFeatures: [{ layerId: "roads", featureId: "main" }, pending],
+          });
+          map.applyFeatureRestoreState();
+          expect(map.getSelectedFeatures().pluck("mapAsset")).to.deep.equal([
+            owner,
+          ]);
+
+          const lookup = sinon.spy(slow, "getFeatureById");
+          if (action === "hide") owner.setVisibility(false);
+          else map.removeAsset(owner);
+
+          expect(lookup.calledOnce).to.be.true;
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [pending],
+          );
+          slow.setReady();
+          expect(map.getSelectedFeatures().pluck("mapAsset")).to.deep.equal([
+            slow,
+          ]);
+          map.set("showShareUrl", false);
+        });
+
+        it(`waits for tiles when you ${action} another layer with the same ID`, () => {
+          const roads = { layerId: "roads", status: "ready" };
+          const map = new Map({
+            showShareUrl: true,
+            layerCategories: [
+              { layers: [roads] },
+              { layers: [{ ...roads, visible: false }] },
+            ],
+          });
+          const [first, other] = map.getAllLayers();
+          const [firstTiles, otherTiles] = [first, other].map((layer) => {
+            const tiles = new Cesium.Event();
+            layer.getFeatureById = sinon.stub().returns(null);
+            layer.waitForFeatureById = (_id, retry) =>
+              tiles.addEventListener(retry);
+            return tiles;
+          });
+          map.set("restoreState", {
+            activeFeatures: [{ layerId: "roads", featureId: "main" }],
+          });
+          map.applyFeatureRestoreState();
+          expect(firstTiles.numberOfListeners).to.equal(1);
+          other.show();
+          if (action === "hide") first.setVisibility(false);
+          else map.removeAsset(first);
+
+          expect(firstTiles.numberOfListeners).to.equal(0);
+          other.getFeatureById.returns({});
+          other.getFeatureAttributes = () => ({
+            mapAsset: other,
+            featureID: "main",
+            properties: { id: "main" },
+          });
+          otherTiles.raiseEvent();
+          expect(map.getSelectedFeatures().pluck("mapAsset")).to.deep.equal([
+            other,
+          ]);
+          map.set("showShareUrl", false);
+        });
+
+        it(`keeps the URL selection when you ${action} another layer with the same ID`, () => {
+          const map = new Map({
+            showShareUrl: true,
+            layerCategories: [
+              { layers: [{ layerId: "roads" }] },
+              { layers: [{ layerId: "roads" }] },
+            ],
+          });
+          const [owner, other] = map.getAllLayers();
+          map.selectFeatures([
+            { mapAsset: owner, featureID: "main", properties: { id: "main" } },
+          ]);
+
+          if (action === "hide") other.setVisibility(false);
+          else map.removeAsset(other);
+
+          expect(map.getSelectedFeatures().at(0).get("mapAsset")).to.equal(
+            owner,
+          );
+          expect(SearchParams.parseStateFromUrl().activeFeatures).to.deep.equal(
+            [{ layerId: "roads", featureId: "main" }],
+          );
+          map.set("showShareUrl", false);
+        });
+      }
+
       it("does not duplicate selectedFeatures URL sync listeners on repeated setup", () => {
         const map = new Map({ showShareUrl: true });
         const originalUpdateActiveFeatures = SearchParams.updateActiveFeatures;
@@ -1626,9 +2067,11 @@ define([
     });
 
     describe("applyFeatureRestoreState", () => {
+      let layerCount = 0;
       const makeLayer = (overrides = {}) =>
         Object.assign(
           {
+            cid: `c${++layerCount}`,
             status: "ready",
             get(key) {
               return this[key];
@@ -2054,7 +2497,7 @@ define([
               JSON.stringify({ featureId: "a", layerId: null }),
               JSON.stringify({ featureId: "b,c", layerId: null }),
             ],
-            layerIds: ["layer-1"],
+            layerIds: [layer.cid],
           }),
           requestedFeatures: [
             { featureId: "a", layerId: null },

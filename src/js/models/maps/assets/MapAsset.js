@@ -33,6 +33,8 @@ define([
       "Invalid zoom range. The minimum camera height must be less than the maximum camera height.",
   };
   const OPACITY_OR_VISIBILITY_CHANGED = "opacityOrVisibilityChanged";
+  const LOAD_EVENTS =
+    "change:visible change:zoomRangeStatus parentVisibilityChanged";
   const INVALID_PALETTES_WARNING =
     "Ignored colorPalettes. Supply a non-empty array with a distinct property for each palette.";
 
@@ -132,12 +134,8 @@ define([
        * in a map.
        * @property {string} [layerId] A unique layer identifier, preserved in the
        * saved map config. The map editor assigns one when missing.
-       * @property {string} [icon] A PID for an SVG saved as a dataObject, or an SVG
-       * string. The SVG will be used as an icon that will be displayed next to the label
-       * in the layers list. It should be an SVG file that has no fills, borders, or styles
-       * set on it (since the icon will be shaded dynamically by the maps CSS using a fill
-       * attribute). It must use a viewbox property rather than a height and width. When
-       * not specified, a layer icon is used as default.
+       * @property {string} [icon] Lists without categories show the layer type's
+       * default SVG beside the name until a custom icon loads.
        * @property {string} [description = ''] A brief description about the asset, e.g.
        * which area it covers, the resolution, etc.
        * @property {string} [attribution = ''] A credit or attribution to display along
@@ -267,12 +265,10 @@ define([
        * in a map.
        * @property {string} [layerId] A unique layer identifier, preserved in the
        * saved map config. The map editor assigns one when missing.
-       * @property {string} [icon] - A PID for an SVG saved as a dataObject, or an SVG
-       * string. The SVG will be used as an icon that will be displayed next to the
-       * label in the layers list. It should be an SVG file that has no fills, borders,
-       * or styles set on it (since the icon will be shaded dynamically by the maps CSS
-       * using a fill attribute). It must use a viewbox property rather than a height
-       * and width.
+       * @property {string} [icon] An SVG string or the PID of an SVG data object.
+       * The icon appears beside the layer name in lists without categories.
+       * Use a viewBox instead of fixed dimensions and omit fills, borders and
+       * styles so the map CSS can colour the icon.
        * @property {number} [opacity=1] - A number between 0 and 1 indicating the
        * opacity of the layer on the map, with 0 representing fully transparent and 1
        * representing fully opaque. This applies to raster (imagery) and vector assets,
@@ -452,6 +448,7 @@ define([
        */
       initialize(assetConfig) {
         const model = this;
+        this.compoundLayer = this.collection?.compoundLayer;
 
         const assetConfigCopy =
           !assetConfig || typeof assetConfig !== "object" ? {} : assetConfig;
@@ -476,9 +473,10 @@ define([
         const configValues = {};
         CONFIG_FIELDS_FROM_INPUT.forEach((field) => {
           // Type may be normalized, and the URL may override live visibility.
-          // Save defaults for the other config fields before loading.
+          // A saved default icon would appear as a custom icon on reload.
           const defaultValue =
             field === "type" ||
+            field === "icon" ||
             field === "visible" ||
             field === "configuredVisibility"
               ? undefined
@@ -565,6 +563,20 @@ define([
           appearanceNeedsUpdate = false;
           this.trigger(OPACITY_OR_VISIBILITY_CHANGED);
         });
+        // A removed view can finish loading after it has left the map.
+        // Bind selection to map membership, independently of load completion.
+        if (typeof this.updateAppearance === "function") {
+          this.on("change:mapModel", () => {
+            const previous = this.previous("mapModel");
+            if (previous) {
+              this.stopListening(previous);
+              this.stopListening(previous.get("interactions"));
+              this.stopListening(previous.getSelectedFeatures());
+            }
+            this.listenToSelectedFeatures();
+          });
+          this.listenToSelectedFeatures();
+        }
         this.setListeners();
       },
 
@@ -608,6 +620,17 @@ define([
       },
 
       /**
+       * Keep the viewer's choice while a load error hides the layer.
+       * @returns {boolean} Whether the viewer has the layer switched on
+       * @since 0.0.0
+       */
+      isSwitchedOn() {
+        return this.get("status") === ERROR_STATUS
+          ? this.get("visibilityBeforeError")
+          : this.get("visible");
+      },
+
+      /**
        * Apply a selection from the filter dropdown or legend.
        * @param {VectorFilter} filter The categorical filter being edited
        * @param {(string[]|number[])} values The viewer's selected categories
@@ -629,6 +652,22 @@ define([
        * @since 0.0.0
        */
       setVisibility(visible, opacity) {
+        this.applyVisibility(visible, opacity);
+        const dataset = this.compoundLayer;
+        if (!dataset) return;
+        if (visible) dataset.show();
+        else if (!dataset.assets.some((view) => view.isSwitchedOn())) {
+          dataset.setVisibility(false);
+        }
+      },
+
+      /**
+       * Apply a choice without activating the dataset during Reset or recovery.
+       * @param {boolean} visible The requested on/off choice
+       * @param {number} [opacity] Opacity supplied by the slider or Reset
+       * @since 0.0.0
+       */
+      applyVisibility(visible, opacity) {
         const attributes = { visible };
         if (opacity !== undefined) {
           attributes.opacity = opacity;
@@ -669,7 +708,7 @@ define([
           .forEach((filter) => {
             filter.set("values", [...filter.get("defaultValues")]);
           });
-        this.setVisibility(
+        this.applyVisibility(
           this.get("configuredVisibility") && !this.startsTransparent(),
           this._configValues.opacity,
         );
@@ -709,13 +748,12 @@ define([
        */
       createCesiumModelWhenVisible() {
         if (this.get("cesiumModel")) return;
-        const events = "change:visible change:zoomRangeStatus";
         const loadWhenVisible = () => {
           if (!this.isEnabledAtCurrentHeight()) return;
-          this.off(events, loadWhenVisible);
+          this.off(LOAD_EVENTS, loadWhenVisible);
           if (!this.get("cesiumModel")) this.createCesiumModel();
         };
-        this.on(events, loadWhenVisible);
+        this.on(LOAD_EVENTS, loadWhenVisible);
         loadWhenVisible();
       },
 
@@ -760,7 +798,7 @@ define([
         let errorListener = new Backbone.Model();
         errorListener.listenTo(this, "change:status", () => {
           if (this.get("status") !== "error") {
-            this.setVisibility(
+            this.applyVisibility(
               this.get("visibilityBeforeError"),
               this.get("opacity"),
             );
@@ -792,8 +830,6 @@ define([
         this.listenTo(this.get("filters"), "change", () => {
           this.trigger("change:filters", this);
         });
-
-        this.listenToSelectedFeatures();
       },
 
       /**
@@ -812,20 +848,8 @@ define([
        * @since 2.27.0
        */
       listenToSelectedFeatures() {
-        if (typeof this.updateAppearance !== "function") {
-          return;
-        }
-
         const mapModel = this.get("mapModel");
-        if (!mapModel) {
-          this.listenToOnce(
-            this,
-            "change:mapModel",
-            this.listenToSelectedFeatures,
-          );
-          return;
-        }
-
+        if (!mapModel) return;
         const interactions = mapModel.get("interactions");
 
         if (!interactions) {
@@ -1319,7 +1343,11 @@ define([
        * @since 0.0.0
        */
       isEnabledAtCurrentHeight() {
-        return this.get("visible") && !this.has("zoomRangeStatus");
+        return (
+          this.get("visible") &&
+          this.compoundLayer?.get("visible") !== false &&
+          !this.has("zoomRangeStatus")
+        );
       },
 
       /** @returns {boolean} Whether the layer can currently be drawn */

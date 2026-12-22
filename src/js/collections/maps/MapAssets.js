@@ -5,6 +5,7 @@ define([
   "underscore",
   "backbone",
   "models/maps/assets/MapAsset",
+  "models/maps/assets/CompoundLayer",
   "models/maps/assets/Cesium3DTileset",
   "models/maps/assets/CesiumVectorData",
   "models/maps/assets/CesiumImagery",
@@ -15,12 +16,15 @@ define([
   _,
   Backbone,
   MapAsset,
+  CompoundLayer,
   Cesium3DTileset,
   CesiumVectorData,
   CesiumImagery,
   CesiumTerrain,
   CesiumGeohash,
 ) {
+  const COMPOUND_LAYER_TYPE = CompoundLayer.prototype.type;
+
   /**
    * @class MapAssets
    * @classdesc A MapAssets collection is a group of MapAsset models - models
@@ -51,24 +55,18 @@ define([
       },
 
       /**
-       * Creates the type of Map Asset based on the given type. This function is
-       * typically not called directly. It is used by Backbone.js when adding a
-       * new model to the collection.
-       * @param {MapConfig#MapAssetConfig} assetConfig - An object that
-       * configured the source the asset data, as well as metadata and display
-       * properties of the asset.
-       * @returns
-       * {(Cesium3DTileset|CesiumImagery|CesiumTerrain|CesiumVectorData)}
-       * Returns a MapAsset model
+       * Reuse an existing layer or build one from its configured type.
+       * @param {MapConfig#MapAssetConfig|MapAsset} assetConfig Layer config or model
+       * @param {object} options Backbone options including the owning collection
+       * @returns {MapAsset|undefined} The layer or dataset if construction succeeds
        */
-      model: function (assetConfig) {
-        try {
-          // Preserve existing model instances when flattening or reusing
-          // collections so visibility/selection state remains shared.
-          if (assetConfig instanceof MapAsset) {
-            return assetConfig;
-          }
+      model: function createAsset(assetConfig, options) {
+        if (assetConfig instanceof MapAsset) return assetConfig;
+        if (assetConfig.type === COMPOUND_LAYER_TYPE) {
+          return MapAssets.createCompoundLayer(assetConfig);
+        }
 
+        try {
           // Supported types: Matches each 'type' attribute to the appropriate
           // MapAsset model. See also CesiumWidgetView.mapAssetRenderFunctions
           var mapAssetTypes = [
@@ -112,22 +110,22 @@ define([
             return option.types.includes(type);
           });
 
-          // Don't add an unsupported type to  the collection
-          if (modelOption) {
-            return new modelOption.model(assetConfig);
-          } else {
-            // Return a generic MapAsset as a default
-            return new MapAsset(assetConfig);
-          }
+          const Asset = modelOption?.model || MapAsset;
+          return new Asset(assetConfig, options);
         } catch (e) {
           console.log("Failed to add a new model to a MapAssets collection", e);
+          return undefined;
         }
       },
 
       /**
-       * Executed when a new MapAssets collection is created.
+       * Record the dataset that owns these views and listen for layer selections.
+       * @param {object[]} models Layers to construct
+       * @param {object} [options] Collection options
+       * @param {CompoundLayer} [options.compoundLayer] Dataset owning these views
        */
-      initialize: function () {
+      initialize(models, options) {
+        this.compoundLayer = options?.compoundLayer;
         try {
           // Only allow one Map Asset in the collection to be selected at a
           // time. When a Map Asset model's 'selected' attribute is changed to
@@ -206,9 +204,9 @@ define([
             CesiumGeohash: CesiumGeohash,
           };
           if (assetType) {
-            return this.filter(function (assetModel) {
-              return assetModel instanceof assetTypeMap[assetType];
-            });
+            return this.models
+              .flatMap(MapAssets.renderLayersFor)
+              .filter((asset) => asset instanceof assetTypeMap[assetType]);
           } else {
             return this.models;
           }
@@ -278,6 +276,28 @@ define([
       },
     },
   );
+
+  /**
+   * Expand a dataset without copying its view models.
+   * @param {MapAsset} layer One row in the list or editor
+   * @returns {MapAsset[]} The dataset's views or the standalone layer itself
+   * @since 0.0.0
+   */
+  MapAssets.renderLayersFor = (layer) => layer.assets?.models || [layer];
+
+  /**
+   * Pass the collection constructor here to avoid a circular module dependency.
+   * @param {object} config Original dataset config
+   * @param {string[]} [enabledLayerIds] Explicit selection from a shared URL
+   * @returns {CompoundLayer} Dataset with its view models
+   * @since 0.0.0
+   */
+  MapAssets.createCompoundLayer = (config, enabledLayerIds) =>
+    new CompoundLayer(config, {
+      parse: true,
+      MapAssets,
+      enabledLayerIds,
+    });
 
   return MapAssets;
 });

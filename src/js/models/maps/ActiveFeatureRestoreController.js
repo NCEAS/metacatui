@@ -187,11 +187,10 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
   }
 
   /**
-   * Serialize a feature-restore scope without ambiguity between ids that may
-   * contain separator characters.
-   * @param {string[]} featureKeys Requested feature scope keys.
-   * @param {string[]} layerIds Searchable visible layer ids.
-   * @returns {string} Stable scope key.
+   * Use JSON so IDs can contain separator characters.
+   * @param {string[]} featureKeys Keys for the requested features
+   * @param {string[]} layerIds Client IDs of searchable layer models
+   * @returns {string} Key for this set of features and layers
    * @since 2.41.0
    */
   function serializeRestoreScopeKey(featureKeys, layerIds) {
@@ -304,17 +303,53 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
     },
 
     /**
-     * Stop restoring features from a hidden layer.
-     * @param {MapAsset} layer The layer that was hidden
-     * @returns {boolean} Whether any requests were removed
+     * Defer zoom checks until the camera reaches the shared location.
+     * @returns {MapAsset[]} Enabled layers that support feature lookup
+     * @since 0.0.0
+     */
+    getEnabledLayers() {
+      return this.mapModel
+        .getRenderLayers()
+        .filter(
+          (layer) =>
+            layer.get("visible") !== false &&
+            layer.compoundLayer?.get("visible") !== false &&
+            typeof layer.getFeatureById === "function" &&
+            layer.get("status") !== ERROR_STATUS,
+        );
+    },
+
+    /**
+     * Stop restoring features from hidden or removed layers.
+     * @param {MapAsset[]} layers The affected views
+     * @param {Feature[]} removed Selections cleared with these views
      * @since 2.41.0
      */
-    clearFeatureRestoreEntriesForLayer(layer) {
-      const layerId = normalizeId(
-        layer?.get ? layer.get("layerId") : layer?.layerId,
+    clearFeatureRestoreEntriesForLayers(layers, removed) {
+      const unavailableIds = new Set(
+        layers.map((layer) => normalizeId(layer.get("layerId"))),
       );
-      if (!layerId) return false;
-      return this.removeRestoreEntries((entry) => entry.layerId === layerId);
+      // Another category can still supply the feature. Check zoom limits only
+      // after the camera reaches the shared destination.
+      const waitingForArrival = this.getSession()?.waitingForArrival;
+      this.getEnabledLayers().forEach((layer) => {
+        if (waitingForArrival || !layer.get("zoomRangeStatus")) {
+          unavailableIds.delete(normalizeId(layer.get("layerId")));
+        }
+      });
+      // A cleared selection shouldn't reopen on a layer with the same ID.
+      const deselected = getFeatureStateFromSelections(removed);
+      const selected = this.mapModel.getSelectedFeatureStateForUrlState();
+      const requestsChanged = this.removeRestoreEntries((entry) => {
+        if (isFeatureResolved(entry, selected)) return false;
+        if (isFeatureResolved(entry, deselected)) return true;
+        return entry.layerId && unavailableIds.has(entry.layerId);
+      });
+      // Removing requests already restarts the lookup. Otherwise, update
+      // listeners when a different layer can still supply the same feature.
+      if (!requestsChanged && this.getSession()?.requestedFeatures.length) {
+        this.applyRestoreState();
+      }
     },
 
     /**
@@ -348,7 +383,8 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
       SearchParams.updateActiveFeatures(remainingFeatures);
       const session = this.getSession();
       if (session) session.requestedFeatures = remainingFeatures;
-      this.mapModel.applyFeatureRestoreState();
+      if (remainingFeatures.length) this.mapModel.applyFeatureRestoreState();
+      else this.clearSession();
       return true;
     },
 
@@ -358,7 +394,7 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
      * Viewfinder adds a feature to the URL only after selecting it.
      * @param {Array<{featureId: string, layerId: ?string}>} [activeFeatures]
      * Features to keep in the URL while they load
-     * @param {string[]} [searchableLayerIds] IDs of searchable layers in range
+     * @param {string[]} [searchableLayerIds] Client IDs of searchable layers in range
      * @returns {object} Current restore session
      * @since 2.40.0
      */
@@ -442,28 +478,26 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
               (layer) => normalizeId(layer.get("layerId")) === request.layerId,
             )
           : layers;
-        if (!candidates.length) {
-          hiddenKeys.add(getFeatureStateKey(request));
-          return;
-        }
-        const attrs = candidates.reduce((match, layer) => {
-          if (match) return match;
+        const unresolved = [];
+        for (let i = 0; i < candidates.length; i += 1) {
+          const layer = candidates[i];
           const feature = layer.getFeatureById(request.featureId);
-          return feature ? layer.getFeatureAttributes?.(feature) : null;
-        }, null);
-
-        if (!attrs) {
-          candidates.forEach((layer) => {
-            if (!missing.has(layer)) missing.set(layer, []);
-            missing.get(layer).push(request);
-          });
-        } else if (
-          attrs.mapAsset?.featureIsVisible?.(attrs.properties) === false
-        ) {
-          hiddenKeys.add(getFeatureStateKey(request));
-        } else {
-          found.push(attrs);
+          const attrs = feature && layer.getFeatureAttributes?.(feature);
+          if (!attrs) {
+            unresolved.push(layer);
+          } else if (
+            attrs.mapAsset?.featureIsVisible?.(attrs.properties) !== false
+          ) {
+            found.push(attrs);
+            return;
+          }
         }
+
+        if (!unresolved.length) hiddenKeys.add(getFeatureStateKey(request));
+        unresolved.forEach((layer) => {
+          if (!missing.has(layer)) missing.set(layer, []);
+          missing.get(layer).push(request);
+        });
       });
       return { found, hiddenKeys, missing };
     },
@@ -539,14 +573,7 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
         return;
       }
 
-      const enabledLayers = mapModel
-        .getAllLayers()
-        .filter(
-          (layer) =>
-            layer.get("visible") !== false &&
-            typeof layer.getFeatureById === "function" &&
-            layer.get("status") !== ERROR_STATUS,
-        );
+      const enabledLayers = this.getEnabledLayers();
       if (!enabledLayers.length) {
         this.clearSession();
         // Older links without layer IDs can use any layer the viewer shows.
@@ -576,10 +603,11 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
       const existingSession = this.getSession();
       let session;
       if (canWait) {
-        const layerIds = layers.map(
-          (layer) => normalizeId(layer.get("layerId")) || layer.cid,
+        // Layers can share a URL ID across categories but need separate listeners.
+        session = this.beginSession(
+          activeFeatures,
+          layers.map((layer) => layer.cid),
         );
-        session = this.beginSession(activeFeatures, layerIds);
       } else {
         this.clearSession();
       }
@@ -614,6 +642,9 @@ define(["backbone", "common/SearchParams"], (Backbone, SearchParams) => {
       listener.listenTo(mapModel.getSelectedFeatures(), "update", cancel);
       listener.listenTo(mapModel, "change:activeVisualizationUrl", cancel);
       listener.listenTo(layer, "change:visible remove", cancel);
+      if (layer.compoundLayer) {
+        listener.listenTo(layer.compoundLayer, "change:visible remove", cancel);
+      }
 
       const selectIfFound = () => {
         const { found, missing } = this.findFeatureAttributes(requests, layers);

@@ -98,6 +98,7 @@ define(["showdownXssFilter"], (sanitizeHTML) => {
   function isTrackedLayerLoading(layer) {
     if (!shouldTrackLayerLoading(layer)) return false;
     if (layer?.get("visible") !== true) return false;
+    if (layer.compoundLayer?.get("visible") === false) return false;
     if (layer.get("zoomRangeStatus")) return false;
     if (layer.get("status") === "error") return false;
     if (layer.get("status") === "loading") return true;
@@ -116,7 +117,7 @@ define(["showdownXssFilter"], (sanitizeHTML) => {
    */
   function getTrackedLoadingLayers(mapModel) {
     return mapModel
-      .getAllLayers()
+      .getRenderLayers()
       .filter((layer) => isTrackedLayerLoading(layer));
   }
 
@@ -132,7 +133,7 @@ define(["showdownXssFilter"], (sanitizeHTML) => {
   ) {
     const loadingLayerSet = new Set(loadingLayers);
 
-    mapModel.getAllLayers().forEach((layer) => {
+    mapModel.getRenderLayers().forEach((layer) => {
       if (!layer) return;
       const isLoadingLayer = loadingLayerSet.has(layer);
       if (layer.get("isLoadingLayer") === isLoadingLayer) return;
