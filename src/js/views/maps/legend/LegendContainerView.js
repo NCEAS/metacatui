@@ -8,6 +8,10 @@ define([
 ], (Backbone, _, LayerLegendView, Template) => {
   const BASE_CLASS = "legend-container";
   const LEGEND_LABEL = "Legend";
+  const LOADING_STATUS = "loading";
+  const LAYER_EVENTS =
+    "change:visible change:zoomRangeStatus change:hideInLegend change:colorPalette";
+  const VIEW_EVENTS = `${LAYER_EVENTS} parentVisibilityChanged change:status`;
   const CLASS_NAMES = {
     content: `${BASE_CLASS}__content`,
     header: `${BASE_CLASS}__header`,
@@ -60,18 +64,10 @@ define([
         );
 
         this.listenTo(this.model, "change:allLayers", this.render);
-        const layers =
-          typeof this.model.getAllLayers === "function"
-            ? this.model.getAllLayers()
-            : this.model.get("allLayers")?.models || [];
-
-        layers.forEach((layer, index) => {
+        this.model.getRenderLayers().forEach((layer, index) => {
           const update = () => this.updateLayerLegend(layer, index);
-          this.listenTo(
-            layer,
-            "change:visible change:zoomRangeStatus change:hideInLegend change:colorPalette",
-            update,
-          );
+          const events = layer.compoundLayer ? VIEW_EVENTS : LAYER_EVENTS;
+          this.listenTo(layer, events, update);
           update();
         });
       },
@@ -101,6 +97,7 @@ define([
         const palette = layer.get("colorPalette");
         if (
           !layer.isEnabledAtCurrentHeight() ||
+          (layer.compoundLayer && layer.get("status") === LOADING_STATUS) ||
           layer.get("hideInLegend") ||
           !palette ||
           palette.get("colors").isEmpty()
@@ -112,10 +109,13 @@ define([
           .get("filters")
           ?.getCategoricalFiltersWithChoices()
           .find((filter) => filter.matchesPalette(palette));
+        const label = layer.get("label");
         const view = new LayerLegendView({
           filterModel,
           model: palette,
-          layerName: layer.get("label"),
+          layerName: layer.compoundLayer
+            ? `${layer.compoundLayer.get("label")} · ${label}`
+            : label,
           layerModel: layer,
         });
         view.render();

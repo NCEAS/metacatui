@@ -19,6 +19,9 @@ define([
 ) => {
   const BASE_CLASS = "layer-controls";
   const PALETTE_ID_SUFFIX = "palette";
+  const PALETTE_LABEL_ID_SUFFIX = "label";
+  const DESCRIPTION_ID_SUFFIX = "description";
+  const OPACITY_ID_SUFFIX = "opacity";
   const PALETTE_INDEX_ATTRIBUTE = "data-palette-index";
   const PREVIEW_DIRECTION = "to right";
   const PREVIEW_LINES = 3;
@@ -60,11 +63,18 @@ define([
       classes: CLASS_NAMES,
       template: _.template(Template),
 
-      /** @inheritdoc */
-      render() {
+      /**
+       * Show the layer settings and label each view's controls with its name.
+       * @param {string} [viewLabelId] ID of the element with the view's name
+       * @returns {LayerControlsView} This view
+       */
+      render(viewLabelId) {
         this.onClose();
         const { model } = this;
         const description = model.get("description");
+        const showOpacity = model.assets
+          ? model.hasSharedOpacity
+          : !model.compoundLayer?.hasSharedOpacity;
         const hasPaletteChoices = model.get("colorPalettes")?.length > 1;
         const paletteId = `${this.cid}-${PALETTE_ID_SUFFIX}`;
         const hasEditableFilters = model
@@ -74,7 +84,8 @@ define([
           this.template({
             classNames: CLASS_NAMES,
             labels: LABELS,
-            notice: model.get("notification"),
+            notice: model.compoundLayer ? null : model.get("notification"),
+            showOpacity,
             hasPaletteChoices,
             paletteId,
             hasEditableFilters,
@@ -93,7 +104,7 @@ define([
         }
 
         if (hasEditableFilters) {
-          this.filter = new VectorFilterView({ model });
+          this.filter = new VectorFilterView({ model, viewLabelId });
           settings
             .querySelector(`.${CLASS_NAMES.filter}`)
             .append(this.filter.el);
@@ -101,12 +112,42 @@ define([
         }
         if (hasPaletteChoices) this.renderPaletteSelect(settings, paletteId);
 
-        this.opacity = new LayerOpacityView({ model });
-        settings
-          .querySelector(`.${CLASS_NAMES.opacity}`)
-          .append(this.opacity.el);
-        this.opacity.render();
+        if (showOpacity) {
+          this.opacity = new LayerOpacityView({ model });
+          settings
+            .querySelector(`.${CLASS_NAMES.opacity}`)
+            .append(this.opacity.el);
+          this.opacity.render();
+        }
 
+        if (viewLabelId) {
+          if (this.description) {
+            // Include the button so its label follows Read more and Read less.
+            const { button } = this.description;
+            button.id = `${this.cid}-${DESCRIPTION_ID_SUFFIX}`;
+            button.setAttribute(
+              "aria-labelledby",
+              `${viewLabelId} ${button.id}`,
+            );
+          }
+          if (this.opacity) {
+            const label = settings.querySelector(`.${CLASS_NAMES.opacity} h5`);
+            label.id = `${this.cid}-${OPACITY_ID_SUFFIX}`;
+            this.opacity.handle.setAttribute(
+              "aria-labelledby",
+              `${viewLabelId} ${label.id}`,
+            );
+          }
+          if (this.paletteSelect) {
+            const label = settings.querySelector(`label[for="${paletteId}"]`);
+            label.id = `${paletteId}-${PALETTE_LABEL_ID_SUFFIX}`;
+            const ids = `${viewLabelId} ${label.id}`;
+            this.paletteSelect.$search.attr("aria-labelledby", ids);
+            this.paletteSelect.menuEl.setAttribute("aria-labelledby", ids);
+          }
+        }
+
+        if (!settings.childElementCount) settings.remove();
         this.settingsEl = settings;
         return this;
       },
@@ -143,7 +184,9 @@ define([
           const palette = palettes.find(
             (candidate) => candidate.get("property") === selectedProperty,
           );
-          if (palette) layer.set("colorPalette", palette);
+          if (!palette || palette === layer.get("colorPalette")) return;
+          layer.set("colorPalette", palette);
+          layer.show();
         };
         this.listenTo(select.model, "change:selected", syncLayerFromSelection);
 

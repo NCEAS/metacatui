@@ -18,10 +18,12 @@
       <div class="<%= classNames.palette %>"></div>
     </div>
   <% } %>
-  <div class="<%= classNames.opacity %>">
-    <h5 class="<%= classNames.label %>">
-      <i class="<%= classNames.opacityIcon %>" aria-hidden="true"></i>
-      <%- labels.opacity %>
-    </h5>
-  </div>
+  <% if (showOpacity) { %>
+    <div class="<%= classNames.opacity %>">
+      <h5 class="<%= classNames.label %>">
+        <i class="<%= classNames.opacityIcon %>" aria-hidden="true"></i>
+        <%- labels.opacity %>
+      </h5>
+    </div>
+  <% } %>
 </div>

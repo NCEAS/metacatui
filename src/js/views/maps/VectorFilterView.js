@@ -7,6 +7,7 @@ define([
   "text!templates/maps/vector-filter-panel.html",
   "views/maps/LayerSelectView",
 ], (_, Backbone, Utilities, Template, LayerSelectView) => {
+  const CLEAR_BUTTON_ID_SUFFIX = "clear";
   const CLASS_NAMES = {
     filterPropertyDropdownContainer:
       "filter-by-attribute__attributes-container",
@@ -58,8 +59,18 @@ define([
        */
       classes: CLASS_NAMES,
 
-      /** Start with the first filter the viewer can edit */
-      initialize() {
+      /**
+       * Start with the first filter the viewer can edit.
+       * @param {object} [options] View options
+       * @param {string} [options.viewLabelId] ID of the element with the view's name
+       */
+      initialize({ viewLabelId } = {}) {
+        /**
+         * Include the view name in the labels for its filter controls.
+         * @type {string|undefined}
+         * @since 0.0.0
+         */
+        this.viewLabelId = viewLabelId;
         this.editableFilters =
           this.model?.get("filters")?.getEditableFilters() ?? [];
         [this.filterModel] = this.editableFilters;
@@ -196,7 +207,21 @@ define([
       renderSelect(containerClass, settings) {
         const select = new LayerSelectView(settings);
         this.el.querySelector(`.${containerClass}`).append(select.el);
-        return select.render();
+        select.render();
+        if (this.viewLabelId) {
+          const ids = `${this.viewLabelId} ${select.labelEl.id}`;
+          select.$search.attr("aria-labelledby", ids);
+          select.menuEl.setAttribute("aria-labelledby", ids);
+          const { clearButton } = select;
+          if (clearButton) {
+            clearButton.id = `${select.cid}-${CLEAR_BUTTON_ID_SUFFIX}`;
+            clearButton.setAttribute(
+              "aria-labelledby",
+              `${this.viewLabelId} ${clearButton.id}`,
+            );
+          }
+        }
+        return select;
       },
 
       /**
