@@ -1,4 +1,5 @@
 define([
+  "collections/maps/VectorFilters",
   "models/maps/assets/MapAsset",
   "models/maps/assets/CesiumImagery",
   "models/maps/assets/CesiumVectorData",
@@ -6,6 +7,7 @@ define([
   "common/IconUtilities",
   "cesium",
 ], (
+  VectorFilters,
   MapAsset,
   CesiumImagery,
   CesiumVectorData,
@@ -147,6 +149,139 @@ define([
       projected.colorPalette.colors[0].color = "#ffffff";
       expect(asset.toConfig().filters[0].values).to.deep.equal(["forest"]);
       expect(asset.toConfig().colorPalette.colors[0].color).to.equal("#008800");
+    });
+
+    it("applies and resets a single filter supplied as an object", () => {
+      const filters = {
+        property: "year",
+        allValues: [2019, 2020],
+        values: [2019],
+      };
+      for (const Layer of [CesiumVectorData, Cesium3DTileset]) {
+        const asset = new Layer({
+          visible: false,
+          configuredVisibility: false,
+          filters,
+        });
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.false;
+
+        asset.get("filters").at(0).set("values", [2020]);
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.true;
+        expect(asset.toConfig().filters).to.deep.equal(filters);
+
+        asset.resetVisibility();
+        expect(asset.featureIsVisible({ year: 2019 })).to.be.true;
+        expect(asset.featureIsVisible({ year: 2020 })).to.be.false;
+      }
+    });
+
+    it("adds palette choices without changing the selection or saved config", () => {
+      const asset = new CesiumVectorData({
+        visible: false,
+        filters: [{ property: "kind", values: ["tower"] }],
+        colorPalette: {
+          property: "kind",
+          colors: [
+            { value: "station", label: "Research Station", color: "#114477" },
+            { value: "tower", color: "#337788" },
+            { value: null, color: "#dddddd" },
+          ],
+        },
+      });
+      const filter = asset.get("filters").at(0);
+      expect(filter.get("allValues")).to.deep.equal(["station", "tower"]);
+      expect(asset.featureIsVisible({ kind: "station" })).to.be.false;
+      expect(asset.featureIsVisible({ kind: "tower" })).to.be.true;
+      filter.set("values", ["station"]);
+      expect(asset.toConfig().filters).to.deep.equal([
+        { property: "kind", values: ["tower"] },
+      ]);
+    });
+
+    it("keeps selected values missing from the palette when allValues is empty", () => {
+      const asset = new MapAsset({
+        filters: [{ property: "kind", allValues: [], values: ["tower"] }],
+        colorPalette: {
+          property: "kind",
+          colors: [{ value: "station", color: "#114477" }],
+        },
+      });
+      const filter = asset.get("filters").at(0);
+      expect(filter.get("allValues")).to.deep.equal(["station", "tower"]);
+      expect(filter.get("values")).to.deep.equal(["tower"]);
+    });
+
+    it("selects all palette values, including zero, when a tileset filter gives only the property", () => {
+      const colorPalette = {
+        property: "class",
+        colors: [
+          { value: 0, color: "#114477" },
+          { value: 1, color: "#337788" },
+        ],
+      };
+      const asset = new Cesium3DTileset({
+        visible: false,
+        filters: [{ property: "class" }, { property: "region" }],
+        colorPalette,
+      });
+      const filters = asset.get("filters");
+      expect(filters.getEditableFilters()).to.deep.equal([filters.at(0)]);
+      expect(filters.at(0).get("values")).to.deep.equal([0, 1]);
+      expect(asset.featureIsVisible({ class: 0 })).to.be.true;
+      expect(asset.featureIsVisible({ class: 2 })).to.be.false;
+      expect(asset.featureIsVisible({})).to.be.false;
+
+      const unfiltered = new Cesium3DTileset({ visible: false, colorPalette });
+      expect(unfiltered.get("filters").length).to.equal(0);
+      expect(unfiltered.featureIsVisible({ class: 2 })).to.be.true;
+    });
+
+    it("ignores continuous palettes when choosing categories", () => {
+      const asset = new CesiumVectorData({
+        visible: false,
+        filters: [{ property: "height", values: [5] }],
+        colorPalette: {
+          property: "height",
+          paletteType: "continuous",
+          colors: [
+            { value: 0, color: "#114477" },
+            { value: 10, color: "#337788" },
+          ],
+        },
+      });
+      expect(asset.get("filters").at(0).get("allValues")).to.deep.equal([5]);
+    });
+
+    it("warns about invalid selections and resets to the valid defaults", () => {
+      const filters = [
+        {
+          property: "kind",
+          allValues: ["station", "tower"],
+          values: ["tower", "misc"],
+        },
+        { property: "year", allValues: [2019, 2020], values: [2021] },
+      ];
+      const warn = sinon.stub(console, "warn");
+      try {
+        const asset = new CesiumVectorData({
+          filters,
+          visible: false,
+          configuredVisibility: false,
+        });
+        const [kinds, years] = asset.get("filters").models;
+        expect(kinds.get("values")).to.deep.equal(["tower"]);
+        expect(years.get("values")).to.deep.equal([2019, 2020]);
+        expect(warn.calledWithMatch(/kind.*misc/)).to.be.true;
+        expect(warn.calledWithMatch(/year.*2021/)).to.be.true;
+        kinds.set("values", ["station"]);
+        years.set("values", [2019]);
+        asset.resetVisibility();
+        expect(kinds.get("values")).to.deep.equal(["tower"]);
+        expect(years.get("values")).to.deep.equal([2019, 2020]);
+        expect(asset.toConfig().filters).to.deep.equal(filters);
+      } finally {
+        warn.restore();
+      }
     });
 
     it("keeps tileset filters as configured input", () => {
@@ -309,7 +444,10 @@ define([
       transparent.setVisibility(true);
       faint.setVisibility(true);
 
-      expect(transparent.attributes).to.include({ visible: true, opacity: 0.5 });
+      expect(transparent.attributes).to.include({
+        visible: true,
+        opacity: 0.5,
+      });
       expect(faint.attributes).to.include({ visible: true, opacity: 0.01 });
     });
 
@@ -322,6 +460,46 @@ define([
 
       expect(shown.attributes).to.include({ visible: true, opacity: 0.6 });
       expect(hidden.attributes).to.include({ visible: false, opacity: 0.8 });
+    });
+
+    it("restores cleared filters and keeps partial selections when showing a layer", () => {
+      const filters = new VectorFilters([
+        {
+          filterType: "categorical",
+          property: "year",
+          allValues: [2019, 2020],
+          values: [2019],
+        },
+        {
+          filterType: "categorical",
+          property: "sector",
+          allValues: ["North", "South"],
+          values: ["North"],
+        },
+      ]);
+      const [years, sectors] = filters.models;
+      const asset = new MapAsset({ visible: true, opacity: 0.4, filters });
+      asset.setVisibility(false);
+      years.set("values", []);
+      sectors.set("values", ["South"]);
+
+      asset.setVisibility(true, 0);
+      expect(asset.isVisible()).to.be.false;
+      expect(years.get("values")).to.deep.equal([]);
+
+      let selectionOnShow;
+      asset.once("change:visible", () => {
+        selectionOnShow = years.get("values");
+      });
+      asset.setVisibility(true, 0.4);
+
+      expect(asset.attributes).to.include({ visible: true, opacity: 0.4 });
+      expect(selectionOnShow).to.deep.equal([2019, 2020]);
+      expect(sectors.get("values")).to.deep.equal(["South"]);
+      expect(asset.featureIsVisible({ year: 2020, sector: "South" })).to.be
+        .true;
+      expect(asset.featureIsVisible({ year: 2021, sector: "South" })).to.be
+        .false;
     });
 
     it("keeps a failed layer hidden and applies the visibility when it recovers", () => {
@@ -339,6 +517,35 @@ define([
 
       expect(wasHidden.attributes).to.include({ visible: true, opacity: 0.5 });
       expect(wasShown.attributes).to.include({ visible: false, opacity: 0.8 });
+    });
+
+    it("restores cleared choices only if recovery actually shows the layer", () => {
+      const filters = new VectorFilters([
+        {
+          filterType: "categorical",
+          property: "year",
+          allValues: [2019, 2020],
+        },
+      ]);
+      const years = filters.at(0);
+      const asset = new MapAsset({ visible: false, opacity: 0.4, filters });
+      years.set("values", []);
+
+      asset.setError("Layer unavailable");
+      asset.show();
+      expect(asset.isVisible()).to.be.false;
+      expect(years.get("values")).to.deep.equal([]);
+      asset.setVisibility(false);
+      asset.setReady();
+      expect(asset.isVisible()).to.be.false;
+      expect(years.get("values")).to.deep.equal([]);
+
+      asset.setError("Layer unavailable again");
+      asset.show();
+      asset.setReady();
+
+      expect(asset.attributes).to.include({ visible: true, opacity: 0.4 });
+      expect(years.get("values")).to.deep.equal([2019, 2020]);
     });
 
     it("signals an opacity or visibility change once, after nested updates", () => {
@@ -443,9 +650,11 @@ define([
       // Styling reads only the filtered property, once per feature
       expect([yearReads.callCount, nameReads.callCount]).to.deep.equal([1, 0]);
 
-      asset.get("filters").reset([
-        { filterType: "categorical", property: "year", values: [2019] },
-      ]);
+      asset
+        .get("filters")
+        .reset([
+          { filterType: "categorical", property: "year", values: [2019] },
+        ]);
       expect([outline2019.show, outline2020.show]).to.deep.equal([true, false]);
     });
 
@@ -549,7 +758,11 @@ define([
       const getProperty = sinon.spy(feature, "getProperty");
 
       const { red, green, blue } = asset.getColor({ cover: "forest" });
-      expect(color.evaluateColor(feature)).to.deep.include({ red, green, blue });
+      expect(color.evaluateColor(feature)).to.deep.include({
+        red,
+        green,
+        blue,
+      });
       expect(getProperty.args).to.deep.equal([["cover"]]);
 
       getProperty.resetHistory();
@@ -587,7 +800,11 @@ define([
       // Cesium styles featureless content without passing a feature
       const { color, show } = cesiumModel.style;
       const { red, green, blue } = asset.get("colorPalette").getDefaultColor();
-      expect(color.evaluateColor(undefined)).to.deep.include({ red, green, blue });
+      expect(color.evaluateColor(undefined)).to.deep.include({
+        red,
+        green,
+        blue,
+      });
       // Static custom properties don't describe a missing feature
       expect(show.evaluate(undefined)).to.be.false;
     });

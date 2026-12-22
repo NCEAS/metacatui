@@ -111,11 +111,6 @@ define([
         try {
           if (!assetConfig) assetConfig = {};
 
-          if (assetConfig.filters) {
-            const filters = new VectorFilters(assetConfig.filters);
-            this.set("filters", filters);
-          }
-
           MapAsset.prototype.initialize.call(this, assetConfig);
 
           // displayReady will be updated by the Cesium map within which the
@@ -247,7 +242,7 @@ define([
         MapAsset.prototype.setListeners.call(this);
         const appearanceEvents = `${MapAsset.OPACITY_OR_VISIBILITY_CHANGED} change:color change:outlineColor change:temporarilyHidden change:filters`;
         this.stopListening(this, appearanceEvents);
-        this.listenTo(this, appearanceEvents, this.updateAppearance);
+        this.listenTo(this, appearanceEvents, this.requestAppearanceUpdate);
         const filters = this.get("filters");
         this.stopListening(filters, "update reset");
         this.listenTo(filters, "update reset", this.updateAppearance);

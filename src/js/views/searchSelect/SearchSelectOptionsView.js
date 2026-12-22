@@ -58,9 +58,17 @@ define([
        * @param {object} opts - The options for the view
        * @param {SearchSelectOptions} opts.collection - The collection of options
        * @param {string} opts.mode - The initial layout mode for the menu
+       * @param {boolean} [opts.useListbox] Render the menu as a listbox
+       * @param {boolean} [opts.useOptionId] Use option IDs as dropdown values
        */
       initialize(opts = {}) {
         this.collection = opts?.collection || new SearchSelectOptions();
+        this.useListbox = opts.useListbox;
+        this.useOptionId = opts.useOptionId;
+        if (this.useListbox) {
+          this.el.id = this.cid;
+          this.el.setAttribute("role", "listbox");
+        }
         this.listenTo(this.collection, "add", (option) =>
           this.addOption(option, true),
         );
@@ -97,6 +105,8 @@ define([
         }
         const optionView = new SearchSelectOptionView({
           model: option,
+          useListbox: this.useListbox,
+          useOptionId: this.useOptionId,
         }).render();
 
         // Add the option to the view in the correct order

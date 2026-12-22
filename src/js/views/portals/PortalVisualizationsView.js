@@ -136,17 +136,19 @@ define([
           MapView,
           Map,
         ) {
+          // The portal may have closed while the map modules loaded.
+          if (!thisView.el.isConnected) return;
           let mapModel = thisView.model.get("mapModel");
           if (!mapModel) {
             mapModel = new Map();
             thisView.model.set("mapModel", mapModel);
           }
-          const mapView = new MapView({
+          thisView.mapView = new MapView({
             model: mapModel,
             isPortalMap: true,
           });
-          thisView.$el.html(mapView.el);
-          mapView.render();
+          thisView.$el.html(thisView.mapView.el);
+          thisView.mapView.render();
         });
       },
 
@@ -244,10 +246,11 @@ define([
         this.$("iframe").css("height", remainingHeight + "px");
       },
 
-      /**
-       * Clean up
-       */
+      /** Close the map and stop watching for size changes */
       onClose: function () {
+        this.mapView?.onClose();
+        this.mapView?.remove();
+        this.mapView = null;
         $(window).off("resize", this.adjustVizHeight);
         this.resizeObserver?.disconnect();
       },

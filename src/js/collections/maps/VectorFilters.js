@@ -1,11 +1,6 @@
 "use strict";
 
-define([
-  "jquery",
-  "underscore",
-  "backbone",
-  "models/maps/VectorFilter",
-], function ($, _, Backbone, VectorFilter) {
+define(["backbone", "models/maps/VectorFilter"], (Backbone, VectorFilter) => {
   /**
    * @class VectorFilters
    * @classdesc A VectorFilters collection is a set of conditions used to show or hide
@@ -23,6 +18,24 @@ define([
        * @type {Backbone.Model}
        */
       model: VectorFilter,
+
+      /**
+       * Get the filters the viewer can edit, in layer order.
+       * @returns {VectorFilter[]} Categorical filters with at least two choices
+       * @since 0.0.0
+       */
+      getEditableFilters() {
+        return this.filter((filter) => filter.isEditable());
+      },
+
+      /**
+       * Include fixed categories when resetting the layer or building its legend.
+       * @returns {VectorFilter[]} Categorical filters with at least one choice
+       * @since 0.0.0
+       */
+      getCategoricalFiltersWithChoices() {
+        return this.filter((filter) => filter.getChoiceCount() > 0);
+      },
 
       /**
        * Checks if there are any active filters in the collection.

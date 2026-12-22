@@ -49,9 +49,17 @@ define([
       );
     }
 
-    it("shows a hidden layer before zooming to its extent", () => {
+    it("shows the layer and restores cleared filters when zooming to its extent", () => {
       const zoomTo = sinon.stub();
-      const asset = new MapAsset({ visible: false, mapModel: { zoomTo } });
+      const filters = new VectorFilters([
+        { property: "year", allValues: [2019, 2020], values: [2019] },
+      ]);
+      const asset = new MapAsset({
+        visible: false,
+        filters,
+        mapModel: { zoomTo },
+      });
+      filters.at(0).set("values", []);
       openPanel(asset);
       expect(asset.isVisible()).to.be.false;
       const shown = sinon.spy();
@@ -60,6 +68,7 @@ define([
       view.el.querySelector(zoomButton).click();
 
       expect(asset.isVisible()).to.be.true;
+      expect(filters.at(0).get("values")).to.deep.equal([2019, 2020]);
       expect(zoomTo.calledOnceWithExactly(asset)).to.be.true;
       expect(shown.calledBefore(zoomTo)).to.be.true;
     });
@@ -112,7 +121,9 @@ define([
       const lakes = new MapAsset({
         label: "Lakes",
         status: "ready",
-        filters: new VectorFilters([{ property: "depth" }]),
+        filters: new VectorFilters([
+          { property: "depth", allValues: [10, 20], values: [10] },
+        ]),
       });
       openPanel(rivers);
       view.updateModel(lakes);
@@ -127,7 +138,7 @@ define([
       expect(view.$(filterValues).is(":visible")).to.be.true;
     });
 
-    it("stops updating the previous layer's filter values after switching layers", () => {
+    it("stops rebuilding the previous layer's value menu after a switch", () => {
       const renderValues = sinon.spy(
         VectorFilterView.prototype,
         "renderValueSelect",
@@ -140,7 +151,7 @@ define([
         view.updateModel(new MapAsset({ status: "ready" }));
         renderValues.resetHistory();
 
-        filters.at(0).set("values", [2021]);
+        filters.at(0).set("allValues", [2020, 2021, 2022]);
 
         expect(renderValues.called).to.be.false;
       } finally {
@@ -148,7 +159,7 @@ define([
       }
     });
 
-    it("applies the new filter property and values together", () => {
+    it("shows the saved selection when switching filter properties", () => {
       const filters = new VectorFilters([
         {
           filterType: "categorical",
@@ -156,26 +167,115 @@ define([
           allValues: [2020, 2021],
           values: [2020],
         },
-        { filterType: "categorical", property: "depth", values: [10, 20] },
-        { filterType: "categorical", property: "depth", values: [2020] },
+        {
+          filterType: "categorical",
+          property: "depth",
+          allValues: [10, 20, 30],
+          values: [20, 30],
+        },
       ]);
       const asset = new MapAsset({ status: "ready", filters, visible: false });
       openPanel(asset);
-      const filter = filters.at(0);
-      expect(filter.get("active")).to.be.true;
-      const changes = [];
-      asset.on("change:filters", () => {
-        changes.push(filter.pick("property", "allValues", "values", "active"));
-      });
+      const filtersChanged = sinon.spy();
+      asset.on("change:filters", filtersChanged);
 
       view
         .$(`${filterProperty} .ui.dropdown`)
         .dropdown("set selected", "depth");
 
-      expect(changes).to.deep.equal([
-        { property: "depth", allValues: [2020], values: [2020], active: false },
+      const valueSelect = view.$(`${filterValues} .ui.dropdown`).data("view");
+      expect(valueSelect.model.get("selected")).to.deep.equal([20, 30]);
+      expect(
+        filters.map((filter) => filter.pick("property", "allValues", "values")),
+      ).to.deep.equal([
+        { property: "year", allValues: [2020, 2021], values: [2020] },
+        { property: "depth", allValues: [10, 20, 30], values: [20, 30] },
       ]);
+      expect(filtersChanged.called).to.be.false;
       expect(asset.isVisible()).to.be.false;
+    });
+
+    it("updates only the filter with a property name that contains a quote", () => {
+      const asset = new MapAsset({
+        filters: [
+          { property: "year", allValues: [2020, 2021] },
+          { property: 'depth (")', allValues: [10, 20] },
+        ],
+      });
+      openPanel(asset);
+      const select = view.$(`${filterProperty} .ui.dropdown`).data("view");
+      select.$selectUI.dropdown("setting", "transition", "none");
+      select.$search[0].click();
+      select.menuEl.querySelectorAll('[role="option"]')[1].click();
+      const values = view.$(`${filterValues} .ui.dropdown`).data("view");
+      values.$search[0].click();
+      values.menuEl.querySelector('[role="option"]').click();
+
+      const [years, depths] = asset.get("filters").models;
+      expect(years.get("values")).to.deep.equal([2020, 2021]);
+      expect(depths.get("values")).to.deep.equal([20]);
+    });
+
+    it("starts on an editable property and keeps the numeric filter in effect", () => {
+      const asset = new MapAsset({
+        status: "ready",
+        filters: new VectorFilters([
+          { filterType: "numeric", property: "area", max: 10000 },
+          { property: "region", allValues: [] },
+          { property: "year", allValues: [2020, 2021], values: [2020] },
+          { property: "depth", allValues: [10, 20], values: [10] },
+        ]),
+      });
+      openPanel(asset);
+
+      const propertySelect = view.$(`${filterProperty} .ui.dropdown`);
+      expect(propertySelect.dropdown("get value")).to.equal("year");
+      expect(
+        propertySelect
+          .find(".menu .item")
+          .get()
+          .map((item) => item.dataset.value),
+      ).to.deep.equal(["year", "depth"]);
+      expect(asset.featureIsVisible({ area: 5000, year: 2020, depth: 10 })).to
+        .be.true;
+      expect(asset.featureIsVisible({ area: 12000, year: 2020, depth: 10 })).to
+        .be.false;
+    });
+
+    it("labels the year dropdown and still shows only towers", () => {
+      const asset = new MapAsset({
+        status: "ready",
+        filters: [
+          { property: "kind", values: ["tower"] },
+          { property: "year", allValues: [2020, 2021] },
+        ],
+      });
+      openPanel(asset);
+
+      const label = view.el.querySelector(`${filterProperty} label`);
+      expect(label.textContent).to.equal("year");
+      expect(view.$(`${filterProperty} .ui.dropdown`)).to.have.lengthOf(0);
+      const { search } = $.fn.dropdown.settings.selector;
+      const input = view.$(filterValues).find(search)[0];
+      expect(input.getAttribute("aria-labelledby")).to.equal(label.id);
+      expect(asset.featureIsVisible({ year: 2020, kind: "tower" })).to.be.true;
+      expect(asset.featureIsVisible({ year: 2020, kind: "station" })).to.be
+        .false;
+    });
+
+    it("omits the filter section when no filter offers a choice", () => {
+      const asset = new MapAsset({
+        status: "ready",
+        filters: new VectorFilters([
+          { filterType: "numeric", property: "depth", min: 10 },
+          { property: "kind", allValues: ["tower"] },
+        ]),
+      });
+      openPanel(asset);
+
+      expect(view.$(filterProperty).length).to.equal(0);
+      expect(view.el.textContent).not.to.include("Filter by Property");
+      expectControlsVisible(true);
     });
 
     it("hides the layer before clearing the filter values", () => {
@@ -210,7 +310,11 @@ define([
     });
 
     it("updates opacity and visibility together when the slider crosses 0%", () => {
-      const asset = new MapAsset({ opacity: 0 });
+      const filters = new VectorFilters([
+        { property: "year", allValues: [2018, 2019], values: [2018] },
+      ]);
+      const asset = new MapAsset({ opacity: 0, filters });
+      filters.at(0).set("values", []);
       openPanel(asset);
       const handle = view.$(`.${opacityClasses.handle}`);
       const states = [];
@@ -220,6 +324,7 @@ define([
 
       const { RIGHT, LEFT } = $.ui.keyCode;
       handle.trigger({ type: "keydown", keyCode: RIGHT }).trigger("keyup");
+      expect(filters.at(0).get("values")).to.deep.equal([2018, 2019]);
       handle.trigger({ type: "keydown", keyCode: LEFT }).trigger("keyup");
 
       expect(states).to.deep.equal([

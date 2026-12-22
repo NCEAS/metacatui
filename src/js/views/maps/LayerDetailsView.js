@@ -124,7 +124,8 @@ define([
           collapsible: false,
           showTitle: true,
           hideIfError: true,
-          renderIf: (model) => model?.get("filters")?.length > 0,
+          renderIf: (model) =>
+            Boolean(model?.get("filters")?.getEditableFilters().length),
         },
         {
           label: "Opacity",
@@ -297,25 +298,22 @@ define([
       },
 
       /**
-       * Call the existing sections' onClose hooks, replace the model, and
-       * render the panel again. This view must have been rendered first so that
-       * renderedSections exists.
-       * @param {MapAsset|null} newModel The asset to display. Pass null to
-       * render the panel without an asset
+       * Close the sections and stop listening to the current layer.
+       * @since 0.0.0
+       */
+      onClose() {
+        this.renderedSections?.forEach((section) =>
+          section?.renderedView.onClose(),
+        );
+        this.stopListening();
+      },
+
+      /**
+       * Show the new layer's details.
+       * @param {MapAsset|null} newModel The layer to display, or null to clear the panel
        */
       updateModel(newModel) {
-        // Remove listeners from sub-views
-        this.renderedSections.forEach((section) => {
-          if (
-            // Some sections dynamically render their views, so check if the
-            // renderedView exists
-            section?.renderedView &&
-            typeof section.renderedView.onClose === "function"
-          ) {
-            section.renderedView.onClose();
-          }
-        });
-        this.stopListening(this.model, "change:status");
+        this.onClose();
         this.model = newModel;
         this.render();
       },

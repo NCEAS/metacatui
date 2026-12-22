@@ -119,7 +119,7 @@ define([
             if (this.model?.get("status") === "error") {
               event.preventDefault();
             } else {
-              this.model?.set({ opacity: value, visible: value > 0 });
+              this.model?.setVisibility(value > 0, value);
             }
           },
         });

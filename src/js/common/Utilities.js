@@ -1,11 +1,17 @@
 "use strict";
 
-define(["collections/ObjectFormats", "common/ValueUtilities", "md5"], (
+define(["collections/ObjectFormats", "common/ValueUtilities", "md5", "xss"], (
   ObjectFormats,
   ValueUtilities,
   md5,
+  filterXSS,
 ) => {
   const DEFAULT_MAX_CONCURRENT = 4;
+  const EMPTY_VALUE_LABEL = "(empty)";
+  const LABEL_FORMATTING = {
+    allowList: { b: [], em: [], i: [], strong: [], sub: [], sup: [], u: [] },
+    stripIgnoreTag: true,
+  };
 
   /**
    * @namespace Utilities
@@ -32,6 +38,23 @@ define(["collections/ObjectFormats", "common/ValueUtilities", "md5"], (
         .replace(/>/g, "&gt;")
         .replace(/'/g, "&apos;")
         .replace(/"/g, "&quot;");
+    },
+
+    /**
+     * Keep inline formatting in buttons and menu options. If the label has
+     * no text, show the value as plain text.
+     * @param {HTMLElement} element Where to show the label
+     * @param {?string} label The configured label
+     * @param {string|number|null} value The value the label represents
+     * @since 0.0.0
+     */
+    setInlineLabel(element, label, value) {
+      const el = element;
+      if (label) {
+        el.innerHTML = filterXSS(label, LABEL_FORMATTING);
+        if (el.textContent.trim()) return;
+      }
+      el.textContent = value === "" ? EMPTY_VALUE_LABEL : value;
     },
 
     DEFAULT_MAX_CONCURRENT,
