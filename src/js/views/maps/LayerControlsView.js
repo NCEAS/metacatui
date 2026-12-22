@@ -131,7 +131,9 @@ define([
             );
           }
           if (this.opacity) {
-            const label = settings.querySelector(`.${CLASS_NAMES.opacity} h5`);
+            const label = settings.querySelector(
+              `.${CLASS_NAMES.opacity} .${CLASS_NAMES.label}`,
+            );
             label.id = `${this.cid}-${OPACITY_ID_SUFFIX}`;
             this.opacity.handle.setAttribute(
               "aria-labelledby",

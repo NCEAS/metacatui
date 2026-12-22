@@ -1075,6 +1075,10 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   padding: 0 1.5rem;
   cursor: pointer;
 
+  &:has(> .list-item__visibility-toggle[aria-disabled="true"]) {
+    cursor: default;
+  }
+
   .list-item__visibility-toggle,
   .list-item__filter-icon,
   .assets-editor__move {
@@ -1403,25 +1407,28 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 .layer-controls {
   display: grid;
   grid-template-columns: 100%;
-  gap: 1rem;
+  gap: 0.5rem;
 }
 
-/* Compact rows keep the eye accessible even when the settings disappear. */
 .layer-details__view {
   border-top: 1px solid var(--portal-col-neutral-2);
+  padding-top: 0.5rem;
   min-width: 0;
 
   .list-item {
     padding: 0;
     grid-template-columns: min-content minmax(0, 1fr);
+  }
+
+  .list-item__label-text {
+    font-size: 1rem;
     font-weight: 600;
   }
-}
 
-/* Avoid a grid gap when the dataset has no shared settings or actions. */
-.layer-details__body > :not(:has(> *)),
-.layer-details__body > :has(> [hidden]:only-child) {
-  display: none;
+  .layer-controls {
+    /* Align the controls with the view name beside the eye button. */
+    margin-inline-start: 3rem;
+  }
 }
 
 .layer-controls__color-by,
@@ -1438,9 +1445,8 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   gap: 0.25rem 0.75rem;
 }
 
-.layer-controls__palette,
-.layer-controls__filter > div {
-  flex: 1 1 19rem;
+.layer-controls__palette {
+  flex: 1 1 18rem;
   min-width: 0;
 }
 
@@ -1471,22 +1477,23 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  /* the important is needed to overwrite more specific styles set on portal title tags */
-  color: var(--portal-col-neutral-7, var(--map-col-text__deprecate)) !important;
+  color: var(--portal-col-neutral-7, var(--map-col-text__deprecate));
   margin: 0;
   font-weight: 500;
   width: 4.75rem;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   line-height: 2rem;
 }
 
 .layer-controls__label > i {
   flex: 0 0 0.875rem;
   text-align: center;
+  color: var(--portal-col-neutral-6, currentColor);
 }
 
 .layer-controls__description {
-  font-size: 1rem;
+  color: var(--portal-col-neutral-6, var(--map-col-text__deprecate));
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -1500,6 +1507,14 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
   align-items: center;
   flex-wrap: wrap;
   gap: 0.375rem;
+  border-top: 1px solid var(--portal-col-neutral-2);
+  padding-top: 1rem;
+}
+
+/* Keep this after the layout rules so empty rows leave no gap or divider. */
+.layer-details__body > :not(:has(> *)),
+.layer-details__body > :has(> [hidden]:only-child) {
+  display: none;
 }
 
 .layer-details__actions > .map-view__button {
@@ -1546,7 +1561,7 @@ to/from an intrinsic content height without needing to measure pixels in JS. */
 }
 
 .layer-opacity {
-  flex: 1 1 9rem;
+  flex: 1 1 8rem;
   height: 2rem;
   display: grid;
   grid-template-columns: 1fr 2.5rem;
@@ -2186,11 +2201,10 @@ other class: .ui-slider-range */
   --filter-focus-color: var(--portal-col-primary-6, var(--map-col-blue));
 }
 
+/* Keep "Filter by" and the property together when the values wrap. */
+.layer-controls__filter > div,
 .filter-by-attribute-controls__grid-container {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
-  align-items: end;
+  display: contents;
 }
 
 .layer-controls__palette .ui.dropdown:focus-within,
@@ -2218,7 +2232,7 @@ other class: .ui-slider-range */
 }
 
 .filter-by-attribute__attributes-container {
-  flex: 1 1 6rem;
+  flex: 1 1 5rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }

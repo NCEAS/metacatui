@@ -120,7 +120,7 @@ Use numbers for the heights. If you set both limits, the minimum must be less th
 
 The eye shows whether the layer is on or off. In lists without categories, the layer type's default icon appears beside the name. A custom `icon` replaces it once loaded. Categorized lists hide both default and custom layer icons. The funnel appears only when a filter limits a visible layer.
 
-Status text appears below the name. Outside the zoom range, the eye turns grey and **Zoom in** or **Zoom out** tells the viewer how to make the control available again. A crossed-out eye indicates an error. A configured notification badge stays beside the layer name in every state.
+Status text appears below the name. Outside the zoom range, the eye turns grey and the status reads **Available when zoomed in** or **Available when zoomed out**. A crossed-out eye indicates an error. A configured notification badge stays beside the layer name in every state.
 
 Outside its range, a layer disappears from the map and legend. The map keeps the viewer's visibility, opacity and filter settings. Only layers the viewer left on reappear when the camera returns to range.
 

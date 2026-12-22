@@ -53,8 +53,8 @@ define([
     "change:visible change:visibilityBeforeError change:zoomRangeStatus change:status change:isLoadingLayer";
   const VIEW_STATUS_EVENTS = `${STATUS_EVENTS} change:colorPalette`;
   const ZOOM_HINTS = {
-    tooHigh: "Zoom in",
-    tooLow: "Zoom out",
+    tooHigh: "Available when zoomed in",
+    tooLow: "Available when zoomed out",
   };
   const MESSAGES = {
     filtersApplied: "Filters applied",
@@ -316,7 +316,7 @@ define([
           const hint = ZOOM_HINTS[range];
           if (hint) {
             this.statusEl.textContent = hint;
-            this.describeUnavailable(`${hint} to see this layer`);
+            this.describeUnavailable(hint);
           }
         } else if (this.model.get("isLoadingLayer")) {
           this.showLoading();
@@ -375,7 +375,7 @@ define([
           const target = selected || working[0];
           const hint = ZOOM_HINTS[target.get("zoomRangeStatus")];
           if (!hint) return;
-          message = `${hint} for ${target.get("label")}`;
+          message = `${target.get("label")} · ${hint}`;
         }
         this.statusEl.innerHTML = sanitizeHTML(message);
         if (outsideRange) this.describeUnavailable(this.statusEl.textContent);

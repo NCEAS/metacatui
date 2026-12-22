@@ -181,7 +181,7 @@ define([
             document.querySelector(
               `.${CLASS_NAMES.TOOLTIP} .${CLASS_NAMES.TOOLTIP_INNER}`,
             );
-          const hint = "Zoom in to see this layer";
+          const hint = "Available when zoomed in";
 
           view.model.set("maxCameraHeight", 200);
           view.model.updateCameraHeight(200);
@@ -190,7 +190,8 @@ define([
           expect(eye.getAttribute("aria-pressed")).to.equal("true");
           expect(open.checkVisibility()).to.be.true;
           expect(error.checkVisibility()).to.be.false;
-          expect(view.el.innerText).to.include("Zoom in");
+          expect(view.statusEl.innerText).to.equal(hint);
+          expect(getComputedStyle(view.labelEl).cursor).to.equal("default");
           expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.false;
           expect(descriptionFor(eye)).to.equal(hint);
 
@@ -214,7 +215,8 @@ define([
           expect(eye.getAttribute("aria-disabled")).to.equal("false");
           expect(eye.hasAttribute("aria-describedby")).to.be.false;
           expect(tooltip()).to.be.null;
-          expect(view.el.innerText).not.to.include("Zoom in");
+          expect(view.statusEl.innerText).to.equal("");
+          expect(getComputedStyle(view.labelEl).cursor).to.equal("pointer");
           expect(error.checkVisibility()).to.be.false;
           expect(open.checkVisibility()).to.be.true;
           expect(view.el.classList.contains(CLASS_NAMES.SHOWN)).to.be.true;
@@ -231,12 +233,13 @@ define([
 
           view.model.set({ minCameraHeight: 100, visible: false });
           view.model.updateCameraHeight(99);
+          const hint = "Available when zoomed out";
           const disabledColor = getComputedStyle(eye).color;
           eye.click();
           expect(view.model.get("visible")).to.be.false;
           expect(eye.getAttribute("aria-pressed")).to.equal("false");
-          expect(descriptionFor(eye)).to.equal("Zoom out to see this layer");
-          expect(view.statusEl.innerText).to.equal("Zoom out");
+          expect(descriptionFor(eye)).to.equal(hint);
+          expect(view.statusEl.innerText).to.equal(hint);
           expect(error.checkVisibility()).to.be.false;
           expect(closed.checkVisibility()).to.be.true;
 
@@ -247,8 +250,8 @@ define([
           expect(error.checkVisibility()).to.be.true;
 
           view.model.setReady();
-          expect(descriptionFor(eye)).to.equal("Zoom out to see this layer");
-          expect(view.statusEl.innerText).to.equal("Zoom out");
+          expect(descriptionFor(eye)).to.equal(hint);
+          expect(view.statusEl.innerText).to.equal(hint);
 
           view.model.updateCameraHeight(100);
           expect(view.model.get("visible")).to.be.false;
@@ -275,7 +278,12 @@ define([
           expect(model.get("status")).to.equal("error");
         }
 
-        view.el.querySelector(`.${CLASS_NAMES.SETTINGS_TOGGLE}`).click();
+        const settings = view.el.querySelector(
+          `.${CLASS_NAMES.SETTINGS_TOGGLE}`,
+        );
+        expect(getComputedStyle(view.el).cursor).to.equal("default");
+        expect(getComputedStyle(settings).cursor).to.equal("pointer");
+        settings.click();
         expect(model.get("selected")).to.be.true;
         expect(model.get("visible")).to.be.false;
       });
@@ -356,7 +364,7 @@ define([
         eye.click();
         expect(model.get("visible")).to.be.false;
         model.updateCameraHeight(100);
-        expect(el.innerText).to.include("Zoom in");
+        expect(el.innerText).to.include("Available when zoomed in");
         expect(eye.getAttribute("aria-pressed")).to.equal("false");
       });
 
@@ -384,7 +392,7 @@ define([
           expect(badge.left).to.be.at.least(title.right);
           expect(badge.top).to.be.below(title.bottom);
           expect(badge.bottom).to.be.above(title.top);
-          expect(view.statusEl.innerText).to.equal("Zoom in");
+          expect(view.statusEl.innerText).to.equal("Available when zoomed in");
           expect(status.top).to.be.at.least(title.bottom);
           expect(status.left).to.equal(title.left);
 
@@ -519,7 +527,7 @@ define([
           expect(document.activeElement).to.equal(eye);
           expect(eye.getAttribute("aria-pressed")).to.equal("false");
           expect(eye.getAttribute("aria-disabled")).to.equal("true");
-          expect(delayed.innerText).to.include("Zoom out");
+          expect(delayed.innerText).to.include("Available when zoomed out");
 
           for (const row of rows) {
             expect(row.querySelector(icon).checkVisibility()).to.equal(
@@ -564,7 +572,8 @@ define([
         move(50);
         expect(eye.getAttribute("aria-pressed")).to.equal("true");
         expect(eye.getAttribute("aria-disabled")).to.equal("false");
-        expect(statusEl.innerText).to.equal("Zoom out for Summary");
+        const hint = "Summary · Available when zoomed out";
+        expect(statusEl.innerText).to.equal(hint);
 
         eye.click();
         move(150);
@@ -572,7 +581,7 @@ define([
         expect(eye.getAttribute("aria-disabled")).to.equal("true");
         expect(eye.hasAttribute("data-error")).to.be.false;
         eye.focus();
-        expect(descriptionFor(eye)).to.equal("Zoom out for Summary");
+        expect(descriptionFor(eye)).to.equal(hint);
         eye.click();
         move(200);
         expect(statusEl.innerText).to.equal("");
@@ -611,7 +620,9 @@ define([
         expect(descriptionFor(eye)).to.equal("Summary unavailable");
 
         rivers.show();
-        expect(statusEl.innerText).to.equal("Zoom in for Rivers");
+        expect(statusEl.innerText).to.equal(
+          "Rivers · Available when zoomed in",
+        );
       });
     });
 

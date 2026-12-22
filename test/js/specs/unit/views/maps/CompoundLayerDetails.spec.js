@@ -92,18 +92,37 @@ define([
     after(() => MetacatUI.appModel.removeCSS("compoundStyles"));
     afterEach(() => panel.remove());
 
-    it("moves focus to the view's eye when zooming hides the focused control", () => {
+    it("aligns descriptions and controls with the view headings", () => {
       openPanel();
       expect(
         panel
-          .$(`.${itemClasses.LABEL_TEXT}`)
+          .$(`.${panel.classes.view} :is(h5, h6, [role="heading"])`)
           .get()
           .map((el) => el.textContent.trim()),
       ).to.deep.equal(["Overview", "Rivers", "Lakes"]);
+      const { item, controls } = panel.views[1];
+      const name = item.el.querySelector(`.${itemClasses.LABEL_TEXT}`);
+      const left = name.getBoundingClientRect().left;
+      expect(controls.description.el.getBoundingClientRect().left).to.equal(
+        left,
+      );
+      const icons = controls.$(
+        `.${controls.classes.label} > i[aria-hidden="true"]`,
+      );
+      expect(icons).to.have.length(2);
+      icons.each((_, icon) => {
+        expect(icon.getBoundingClientRect().left).to.equal(left);
+      });
+      const body = panel.el.querySelector(`.${panel.classes.body}`);
+      expect(body.scrollWidth).to.be.at.most(body.clientWidth);
+    });
+
+    it("moves focus to the view's eye when zooming hides the focused control", () => {
+      openPanel();
       const [overview, rivers] = eyes();
       expect(overview.getAttribute("aria-disabled")).to.equal("true");
       expect(panel.el.innerText)
-        .to.include("Zoom out")
+        .to.include("Available when zoomed out")
         .and.include("Annual surveys");
       expect(sliders()).to.have.length(2);
       const stableSlider = sliders()[1];
@@ -111,7 +130,7 @@ define([
       setHeight(20000);
       expect(document.activeElement).to.equal(stableSlider);
       expect(panel.el.innerText)
-        .to.include("Zoom in")
+        .to.include("Available when zoomed in")
         .and.not.include("Annual surveys");
       const select = palette();
       select.$selectUI.dropdown("setting", "transition", "none");
@@ -233,6 +252,16 @@ define([
       openPanel();
       expect(panel.$(`.${panel.classes.cite}:visible`)).to.have.length(1);
       expect(panel.$(`.${panel.classes.zoom}:visible`)).to.have.length(0);
+    });
+
+    it("hides the action row and divider when there are no actions", () => {
+      openPanel({
+        downloadLink: null,
+        moreInfoLink: null,
+        assets: [{ label: "Rivers" }, { label: "Lakes" }],
+      });
+      const actions = panel.el.querySelector(`.${panel.classes.actions}`);
+      expect(getComputedStyle(actions).display).to.equal("none");
     });
 
     it("zooms to the configured view and disables Zoom if that view fails", () => {

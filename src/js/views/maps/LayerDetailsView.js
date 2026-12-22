@@ -185,6 +185,8 @@ define([
           `.${LayerItemView.CLASS_NAMES.LABEL_TEXT}`,
         );
         name.id = `${item.cid}-${VIEW_NAME_ID_SUFFIX}`;
+        name.setAttribute("role", "heading");
+        name.setAttribute("aria-level", "6");
         section.setAttribute("aria-labelledby", name.id);
 
         const view = { item };
