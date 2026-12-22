@@ -93,7 +93,9 @@ define(["underscore", "models/maps/assets/MapAsset", "common/EventLog"], (
         }));
         this.assets = new MapAssets(views, { compoundLayer: this });
         this.bindViews();
-        if (enabledLayerIds) this.applyLayerIds(enabledLayerIds);
+        if (enabledLayerIds) {
+          this.applyLayerIds(enabledLayerIds, { fromUrl: true });
+        }
 
         if (config.zoomToLayerId !== undefined) {
           this.zoomTarget = this.assets.findWhere({
@@ -154,14 +156,24 @@ define(["underscore", "models/maps/assets/MapAsset", "common/EventLog"], (
       },
 
       /**
-       * Replace the retained selection with the views in a shared link or card.
+       * Apply the views selected by a shared link or Viewfinder card.
        * @param {string[]} ids Enabled layer IDs across the map
+       * @param {object} [options] Selection options
+       * @param {boolean} [options.fromUrl] Keep the defaults for views without IDs
        */
-      applyLayerIds(ids) {
+      applyLayerIds(ids, { fromUrl = false } = {}) {
         this.assets.each((view) => {
-          view.applyVisibility(ids.includes(view.get("layerId")));
+          const id = view.get("layerId");
+          if (fromUrl && !id) return;
+          view.applyVisibility(ids.includes(id));
         });
-        this.applyVisibility(this.assets.some((view) => view.isSwitchedOn()));
+        const showDataset = this.assets.some((view) => {
+          if (!view.isSwitchedOn()) return false;
+          if (view.get("layerId")) return true;
+          // A view without an ID can't switch on a dataset that starts hidden.
+          return this.get("configuredVisibility") && !this.startsTransparent();
+        });
+        this.applyVisibility(showDataset);
       },
 
       /**

@@ -478,6 +478,8 @@ define([
           expect(dataset.get("selected")).to.be.true;
           expect(hidden.assets.at(0).isVisible()).to.be.true;
           expect(list.search("Water")).to.be.true;
+          expect(list.search("Streams")).to.be.false;
+          expect(list.search("rivers")).to.be.true;
           expect(row.innerText).to.include("Rivers, Lakes");
 
           dataset.assets.each((view) => view.setError("Offline"));

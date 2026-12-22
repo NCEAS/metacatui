@@ -386,6 +386,7 @@ define([
           group = map.addAsset({
             type: "CompoundLayer",
             layerId: "survey",
+            label: "Survey",
             visible: false,
             assets: [
               {
@@ -394,7 +395,7 @@ define([
                 maxCameraHeight: 100,
                 status: "loading",
               },
-              { layerId: "coverage" },
+              { label: "Coverage" },
               { layerId: "summary", label: "Summary", minCameraHeight: 100 },
             ],
           });
@@ -436,8 +437,8 @@ define([
 
         it("selects the feature when its view loads and keeps only the listed views enabled as you zoom", () => {
           expect(card.get("enabledLayerLabels")).to.deep.equal([
-            "Outlines",
-            "Summary",
+            "Survey · Outlines",
+            "Survey · Summary",
           ]);
           expect(card.get("featureLayer")).to.equal(outlines);
           applyActionAndArrive();

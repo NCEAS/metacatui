@@ -13,6 +13,7 @@ define([
   const DEFAULT_HEIGHT = 800;
   const LEO_THUMBNAIL_PATH_SEGMENT = "/thumbnail/";
   const LEO_RESIZED_PATH_SEGMENT = "/resized/";
+  const LAYER_LABEL_SEPARATOR = " · ";
   /**
    * Determine if array is non-empty.
    * @param {Array} a The array in question.
@@ -208,7 +209,11 @@ define([
             const layerId = layer.get("layerId");
             if (uniqueMapLayerIds.includes(layerId)) {
               enabledLayerIds.push(layerId);
-              enabledLayerLabels.push(layer.get("label"));
+              enabledLayerLabels.push(
+                [layer.compoundLayer?.get("label"), layer.get("label")]
+                  .filter(Boolean)
+                  .join(LAYER_LABEL_SEPARATOR),
+              );
             }
             if (cardObj.featureLayerId && cardObj.featureLayerId === layerId) {
               featureLayer = layer;

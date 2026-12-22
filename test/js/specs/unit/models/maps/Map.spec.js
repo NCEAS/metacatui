@@ -432,6 +432,29 @@ define([
         }
       });
 
+      it("keeps the configured visibility of views without IDs when el is empty", () => {
+        const water = { label: "Water" };
+        const roads = { label: "Roads", visible: false };
+        const sites = { layerId: "sites" };
+        SearchParams.updateStateInUrl({ enabledLayerIds: [] });
+        const map = new Map({
+          layers: [
+            { ...dataset, assets: [water, roads, sites] },
+            { ...dataset, layerId: "hidden", visible: false, assets: [water] },
+            { ...dataset, layerId: "transparent", opacity: 0, assets: [water] },
+          ],
+        });
+        const [survey, hidden, transparent] = map.getAllLayers();
+        expect(survey.assets.pluck("visible")).to.deep.equal([
+          true,
+          false,
+          false,
+        ]);
+        expect(survey.get("visible")).to.be.true;
+        expect(hidden.get("visible")).to.be.false;
+        expect(transparent.get("opacity")).to.equal(0);
+      });
+
       it("applies mixed IDs to a transparent dataset and saves the configured defaults", () => {
         const config = { ...dataset, opacity: 0 };
         const layerCategories = [{ layers: [config, { layerId: "roads" }] }];

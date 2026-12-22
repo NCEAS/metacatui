@@ -208,7 +208,11 @@ Copy this JSON into the portal's [mapConfig option](cesium-for-portals#how-to-co
 
 #### Shared links and Viewfinder
 
-Use standalone layer IDs and **view IDs** in the URL's `el` parameter and each Viewfinder map action's `layerIds`. The map ignores dataset IDs. An explicit list selects exactly those views, including ones outside the current zoom range. A link without `el` uses the portal defaults. An empty `el=` switches off all views and standalone layers with IDs.
+Use standalone layer IDs and **view IDs** in the URL's `el` parameter and each Viewfinder map action's `layerIds`. Both can select views outside the current zoom range. The map ignores dataset IDs.
+
+A link without `el` uses the portal defaults. For layers and views with IDs, `el` switches on only those listed. An empty `el=` switches them all off. Layers and views without IDs keep their configured visibility.
+
+Viewfinder map actions switch off all unlisted layers and views, including those without IDs.
 
 For example, `el=darts-outlines,darts-hex` enables both views so the map can switch between them as you zoom. The URL's `f` parameter pairs each selected feature's ID with its view ID.
 

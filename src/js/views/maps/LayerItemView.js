@@ -452,10 +452,10 @@ define([
       },
 
       /**
-       * Searches and only displays self if layer label matches the text. Highlights the
-       * matched text.
-       * @param {string} [text] - The search text from user input.
-       * @returns {boolean} - True if a layer label matches the text
+       * Show the row if the layer or any of its views matches the search.
+       * Highlight matches in the layer name.
+       * @param {string} [text] Search text
+       * @returns {boolean} Whether to show the row
        */
       search(text) {
         const label = this.labelEl.querySelector(`.${CLASS_NAMES.LABEL_TEXT}`);
@@ -479,6 +479,13 @@ define([
               range.surroundContents(highlight);
             });
           });
+          if (!matched && this.model.assets) {
+            const viewLabel = document.createElement("template");
+            matched = this.model.assets.some((view) => {
+              viewLabel.innerHTML = sanitizeHTML(view.get("label"));
+              return viewLabel.content.textContent.search(regex) !== -1;
+            });
+          }
           if (!matched) {
             this.$el.hide();
             return false;
