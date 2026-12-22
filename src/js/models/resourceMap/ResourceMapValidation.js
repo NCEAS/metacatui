@@ -3,6 +3,7 @@
 /**
  * Check Resource Map identity, structure, documentation, dates, and provenance.
  * @module ResourceMapValidation
+ * @classcategory Models/ResourceMap
  * @since 2.39.0
  */
 

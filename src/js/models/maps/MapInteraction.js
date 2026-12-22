@@ -76,6 +76,15 @@ define([
        * this property and zoom to the specified feature or map asset when this
        * property is set. The property should be cleared after the map widget
        * has zoomed to the specified feature or map asset.
+       * @property {boolean} layerDetailsDisabled - When true, layers cannot be
+       * selected from the layer list to open their details, and the settings
+       * buttons in the layer list are shown as disabled. Set while the map is
+       * being exported.
+       * @property {boolean} featureInteractionDisabled - When true, features
+       * cannot be hovered, clicked or selected, and selected features are not
+       * highlighted. Set with {@link MapInteraction#disableFeatureInteraction}
+       * and {@link MapInteraction#enableFeatureInteraction} while the map is
+       * being exported.
        */
       defaults: function () {
         return {
@@ -90,6 +99,8 @@ define([
           firstInteraction: false,
           previousAction: null,
           zoomTarget: null,
+          layerDetailsDisabled: false,
+          featureInteractionDisabled: false,
         };
       },
 
@@ -177,6 +188,7 @@ define([
       handleClick: function (m, action) {
         // updated by Shirly - testing
         if (action !== "LEFT_CLICK" && action !== "LEFT_DOUBLE_CLICK") return;
+        if (this.get("featureInteractionDisabled")) return;
         // Clone the models in hovered features and set them as clicked features
         const hoveredFeatures = this.get("hoveredFeatures").models;
         this.setClickedFeatures(hoveredFeatures);
@@ -216,6 +228,43 @@ define([
       /** Enable click actions on features if previous prevented */
       enableClickAction() {
         this.set("preventClickAction", false);
+      },
+
+      /**
+       * Stop features from being hovered, clicked or selected, by the user or by
+       * code such as search or URL restore, and stop selected features from being
+       * highlighted in the map. Used while exporting the map. Any current
+       * selection is kept, but code can still clear it with `selectFeatures()`.
+       * @since 0.0.0
+       */
+      disableFeatureInteraction() {
+        this.set("featureInteractionDisabled", true);
+        this.setFeatures([], "hoveredFeatures", true);
+        this.restyleSelectedLayers();
+      },
+
+      /**
+       * Allow features to be hovered, clicked and selected again, and highlight
+       * the selected features.
+       * @since 0.0.0
+       */
+      enableFeatureInteraction() {
+        this.set("featureInteractionDisabled", false);
+        this.restyleSelectedLayers();
+      },
+
+      /**
+       * Update the appearance of the layers that have selected features, since
+       * whether those features are highlighted may have changed.
+       * @since 0.0.0
+       */
+      restyleSelectedLayers() {
+        const layers = new Set(
+          (this.get("selectedFeatures")?.models || []).map((feature) =>
+            feature.get("mapAsset"),
+          ),
+        );
+        layers.forEach((layer) => layer?.updateAppearance?.());
       },
 
       /**
@@ -322,6 +371,7 @@ define([
        * An array of feature objects selected directly from the map view.
        */
       setHoveredFeatures: function (features) {
+        if (this.get("featureInteractionDisabled")) return;
         this.setFeatures(features, "hoveredFeatures", true);
       },
 
@@ -342,7 +392,11 @@ define([
        * view.
        */
       selectFeatures: function (features) {
-        const model = this;
+        // While feature interaction is disabled, a selection can be cleared
+        // but not made, so that one cleared during the export does not return
+        // when it ends.
+        const clears = !features || features.length === 0;
+        if (this.get("featureInteractionDisabled") && !clears) return;
         this.setFeatures(features, "selectedFeatures", true);
       },
 

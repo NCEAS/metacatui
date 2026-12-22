@@ -61,6 +61,7 @@ define([
        */
       initialize: function (options) {
         PortalSectionView.prototype.initialize.call(this, options);
+        this.portalModel = options?.portalModel || null;
         this.adjustVizHeight = this.adjustVizHeight.bind(this);
       },
 
@@ -144,6 +145,7 @@ define([
           const mapView = new MapView({
             model: mapModel,
             isPortalMap: true,
+            portalModel: thisView.portalModel,
           });
           thisView.$el.html(mapView.el);
           mapView.render();

@@ -1,3 +1,8 @@
 url: "/metacatui"
 highlighter: "rouge"
 version: "2.41.0"
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor

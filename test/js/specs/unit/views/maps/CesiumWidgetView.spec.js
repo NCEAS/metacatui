@@ -235,6 +235,100 @@ define([
       });
     });
 
+    describe("orientation lock", () => {
+      const makeController = () => ({
+        enableTilt: true,
+        enableLook: true,
+        enableInputs: true,
+      });
+
+      it("disables tilt and look while locked, and restores them", () => {
+        const controller = makeController();
+        state.view.scene = {
+          mode: Cesium.SceneMode.SCENE2D,
+          screenSpaceCameraController: controller,
+          isDestroyed: () => false,
+        };
+        state.view.camera = {};
+
+        state.view.setOrientationLock({ tolerance: 0.01 });
+        expect(controller.enableTilt).to.equal(false);
+        expect(controller.enableLook).to.equal(false);
+        expect(state.view.orientationLock.pitch).to.equal(
+          -Cesium.Math.PI_OVER_TWO,
+        );
+
+        state.view.setOrientationLock(null);
+        expect(controller.enableTilt).to.equal(true);
+        expect(controller.enableLook).to.equal(true);
+        expect(state.view.orientationLock).to.equal(null);
+      });
+
+      it("corrects a camera that has drifted from the locked pitch", () => {
+        const setView = sinon.spy();
+        state.view.scene = { mode: Cesium.SceneMode.SCENE3D };
+        state.view.camera = { pitch: -1, roll: 0, heading: 0.5, setView };
+        state.view.orientationLock = {
+          pitch: -Cesium.Math.PI_OVER_TWO,
+          tolerance: 0.01,
+        };
+
+        state.view.enforceOrientationLock();
+        expect(setView.callCount).to.equal(1);
+        expect(setView.firstCall.args[0].orientation).to.deep.equal({
+          heading: 0.5,
+          pitch: -Cesium.Math.PI_OVER_TWO,
+          roll: 0,
+        });
+
+        state.view.camera.pitch = -Cesium.Math.PI_OVER_TWO + 0.005;
+        state.view.enforceOrientationLock();
+        expect(setView.callCount).to.equal(1);
+      });
+
+      it("keeps flights to an object target at the locked pitch", () => {
+        const flyTo = sinon.spy();
+        state.view.camera = { flyTo, heading: 1 };
+        state.view.orientationLock = {
+          pitch: -Cesium.Math.PI_OVER_TWO,
+          tolerance: 0,
+        };
+        const destination = new Cesium.Cartesian3(1, 2, 3);
+
+        state.view.completeFlight({ destination });
+
+        const target = flyTo.firstCall.args[0];
+        expect(target.destination).to.equal(destination);
+        expect(target.orientation.pitch).to.equal(-Cesium.Math.PI_OVER_TWO);
+        expect(target.orientation.heading).to.equal(1);
+      });
+
+      it("keeps bounding sphere flights at the locked pitch", () => {
+        const flyToBoundingSphere = sinon.spy();
+        state.view.camera = { flyToBoundingSphere, heading: 1 };
+        state.view.orientationLock = { pitch: -1.2, tolerance: 0 };
+
+        state.view.completeFlight(new Cesium.BoundingSphere(), {
+          offset: new Cesium.HeadingPitchRange(0.3, -0.5, 100),
+        });
+
+        const { offset } = flyToBoundingSphere.firstCall.args[1];
+        expect(offset.pitch).to.equal(-1.2);
+        expect(offset.heading).to.equal(0.3);
+        expect(offset.range).to.equal(100);
+      });
+
+      it("leaves flights alone when not locked", () => {
+        const flyTo = sinon.spy();
+        state.view.camera = { flyTo, heading: 1 };
+        const target = { destination: new Cesium.Cartesian3(1, 2, 3) };
+
+        state.view.completeFlight(target);
+
+        expect(flyTo.firstCall.args[0].orientation).to.equal(undefined);
+      });
+    });
+
     describe("cleanup", () => {
       it("destroys the Cesium widget on close", () => {
         state.view.render();
